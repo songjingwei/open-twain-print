@@ -12,6 +12,8 @@ export type {
   JobEventType,
   JobStatus,
   Kind,
+  MockPrintScenario,
+  MockScanScenario,
   Page,
   PrintMediaSize,
   PrintOffsetMm,

@@ -1,12 +1,19 @@
-import { createSignal, onCleanup, Show, type Component } from "solid-js";
-import type { PrintOptions } from "@open-twain-print/sdk";
+import { createEffect, createSignal, For, onCleanup, Show, type Component } from "solid-js";
+import type { MockPrintScenario, PrintOptions } from "@open-twain-print/sdk";
 import type { ConsoleStore } from "../hooks/useConsole";
+import { resolvedPrintPaperTray } from "../lib/deviceOptions";
 import { protocolLabel } from "../lib/labels";
+import {
+  declaredMockScenarios,
+  mockPrintScenarioHint,
+  mockPrintScenarioLabel,
+} from "../lib/mockScenarios";
 import { pdfPrecheck, validatePdfFile } from "../lib/pdfFile";
 
 export type PrintFormState = {
   offsetX: number;
   offsetY: number;
+  mockScenario: MockPrintScenario | "";
 };
 
 function formatSize(bytes: number): string {
@@ -41,9 +48,16 @@ function clampOffset(n: number): number {
   return Math.min(10, Math.max(-10, Math.round(n * 10) / 10));
 }
 
-export function printOptionsFromForm(form: PrintFormState): PrintOptions {
-  return {
-    paperTray: "byPassTray",
+export function printOptionsFromForm(
+  form: PrintFormState,
+  ctx?: {
+    mockDevice: boolean;
+    mockPrintScenarios?: string[];
+    caps: import("../hooks/useConsole").Capabilities | null;
+  },
+): PrintOptions {
+  const base: PrintOptions = {
+    paperTray: resolvedPrintPaperTray(ctx?.caps ?? null),
     mediaSize: { widthMm: 210, heightMm: 297 },
     scaling: "none",
     offsetMm: { x: clampOffset(form.offsetX), y: clampOffset(form.offsetY) },
@@ -51,6 +65,13 @@ export function printOptionsFromForm(form: PrintFormState): PrintOptions {
     duplex: false,
     color: true,
   };
+  if (!ctx?.mockDevice) return base;
+  const scenarios = declaredMockScenarios(ctx.mockPrintScenarios);
+  const scenario = form.mockScenario || "normal";
+  if (scenarios && scenario !== "normal" && scenarios.includes(scenario)) {
+    base.mockScenario = scenario;
+  }
+  return base;
 }
 
 export const PrintPanel: Component<{
@@ -68,11 +89,22 @@ export const PrintPanel: Component<{
   const [dragOver, setDragOver] = createSignal(false);
   let pickSeq = 0;
 
-  const trayLabel = () => {
-    const trays = props.c.capabilities()?.paperTrays;
-    const id = "byPassTray";
-    return protocolLabel(trays?.includes(id) ? id : (trays?.[0] ?? id));
-  };
+  const trayId = () =>
+    resolvedPrintPaperTray(props.c.capabilities() ?? null);
+  const trayLabel = () => protocolLabel(trayId());
+
+  const scenarioChoices = () =>
+    props.c.device()?.mock === true
+      ? declaredMockScenarios(props.c.capabilities()?.mockPrintScenarios)
+      : null;
+
+  createEffect(() => {
+    if (!props.c.device()?.mock) {
+      if (props.form.mockScenario) {
+        props.onChange({ mockScenario: "" });
+      }
+    }
+  });
 
   const beginPick = async (file: File | undefined) => {
     const seq = ++pickSeq;
@@ -186,6 +218,46 @@ export const PrintPanel: Component<{
             {msg()}
           </p>
         )}
+      </Show>
+
+      <Show when={scenarioChoices()}>
+        <div class="ctl-row">
+          <span class="ctl-row-label" id="ctl-print-scenario-label">
+            模拟场景
+          </span>
+          <div class="ctl-row-ctrl ctl-scenario-grid">
+            <For each={scenarioChoices()!}>
+              {(id) => (
+                <button
+                  type="button"
+                  class={`ctl-opt ctl-opt--compact ${
+                    (props.form.mockScenario || "") === id ||
+                    (!props.form.mockScenario && id === "normal")
+                      ? "ctl-opt--on"
+                      : ""
+                  }`}
+                  disabled={props.disabled}
+                  onClick={() =>
+                    props.onChange({ mockScenario: id as MockPrintScenario })
+                  }
+                >
+                  {mockPrintScenarioLabel(id)}
+                </button>
+              )}
+            </For>
+          </div>
+        </div>
+        <Show
+          when={mockPrintScenarioHint(
+            (props.form.mockScenario || "normal") as MockPrintScenario,
+          )}
+        >
+          {(hint) => (
+            <p class="ctl-scenario-hint" role="note">
+              {hint()}
+            </p>
+          )}
+        </Show>
       </Show>
 
       <div class="ctl-field">

@@ -3,7 +3,11 @@ import type { Job, JobEvent, Kind } from "@open-twain-print/sdk";
 export type WsState = "connecting" | "connected" | "degraded";
 
 export function isActiveStatus(status: Job["status"]): boolean {
-  return status === "accepted" || status === "running";
+  return (
+    status === "accepted" ||
+    status === "running" ||
+    status === "paused"
+  );
 }
 
 export function sortJobs(jobs: Job[]): Job[] {
@@ -48,6 +52,7 @@ export function formatJobStatus(status: Job["status"]): string {
   const map: Record<Job["status"], string> = {
     accepted: "已受理",
     running: "执行中",
+    paused: "已暂停",
     completed: "已完成",
     cancelled: "已取消",
     failed: "失败",

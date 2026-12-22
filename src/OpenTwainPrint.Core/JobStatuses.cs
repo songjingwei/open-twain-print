@@ -7,6 +7,7 @@ internal static class JobStatuses
     public const string Completed = "completed";
     public const string Cancelled = "cancelled";
     public const string Failed = "failed";
+    public const string Paused = "paused";
     public const string Unknown = "unknown";
 }
 

@@ -26,6 +26,8 @@ export function capabilitiesSignature(caps: {
   formats: string[];
   paperTrays: string[];
   maxPages: number;
+  mockScanScenarios?: string[];
+  mockPrintScenarios?: string[];
 }): string {
   return JSON.stringify(caps);
 }

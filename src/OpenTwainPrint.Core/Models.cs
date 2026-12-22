@@ -7,7 +7,8 @@ public record Job(
     string Status,
     long Revision,
     int PageCount,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    string? ErrorCode = null);
 
 public record Page(string PageId, int Sequence);
 

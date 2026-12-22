@@ -104,6 +104,113 @@ describe("http client", () => {
     await http.printJob(new Blob(["pdf"]), {}, "k2");
   });
 
+  it("omits mockPages when deviceId is explicit; keeps legacy default mock-01", async () => {
+    const fetchImpl = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/scan/jobs")) {
+        const body = JSON.parse(String(init?.body));
+        expect(body.deviceId).toBe("mock-02");
+        expect(body.options.mockPages).toBeUndefined();
+        expect(body.options.mockScenario).toBe("jam");
+        expect(body.options.mockFaultPage).toBe(2);
+        return new Response(
+          JSON.stringify({
+            jobId: "s2",
+            kind: "scan",
+            deviceId: "mock-02",
+            status: "accepted",
+            revision: 1,
+            pageCount: 0,
+            createdAt: "t",
+          }),
+          { status: 202 },
+        );
+      }
+      throw new Error(url);
+    });
+    const http = createHttp({
+      baseUrl: "http://127.0.0.1:19876",
+      console: true,
+      fetchImpl: fetchImpl as typeof fetch,
+    });
+    await http.scanJob(
+      {
+        deviceId: "mock-02",
+        mockScenario: "jam",
+        mockFaultPage: 2,
+      },
+      "k",
+    );
+  });
+
+  it("posts print resume and returns job snapshot", async () => {
+    const fetchImpl = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/print/jobs/job-print-1/resume")) {
+        expect(init?.method).toBe("POST");
+        const headers = new Headers(init?.headers);
+        expect(headers.get("X-OTP-Console")).toBe("1");
+        return new Response(
+          JSON.stringify({
+            jobId: "job-print-1",
+            deviceId: "mock-01",
+            status: "running",
+            revision: 4,
+            pageCount: 0,
+            createdAt: "t",
+            errorCode: null,
+          }),
+          { status: 200 },
+        );
+      }
+      throw new Error(url);
+    });
+    const http = createHttp({
+      baseUrl: "http://127.0.0.1:19876",
+      console: true,
+      fetchImpl: fetchImpl as typeof fetch,
+    });
+    const job = await http.resumePrint("job-print-1");
+    expect(job.kind).toBe("print");
+    expect(job.status).toBe("running");
+    expect(job.errorCode).toBeNull();
+  });
+
+  it("forwards print mockScenario in options and deviceId on metadata top level", async () => {
+    const fetchImpl = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
+      if (String(input).endsWith("/api/v1/print/jobs")) {
+        const form = init?.body as FormData;
+        const metadata = JSON.parse(String(form.get("metadata")));
+        expect(metadata.deviceId).toBe("mock-02");
+        expect(metadata.options.mockScenario).toBe("outOfPaper");
+        expect(metadata.options).not.toHaveProperty("deviceId");
+        return new Response(
+          JSON.stringify({
+            jobId: "p",
+            kind: "print",
+            deviceId: "mock-02",
+            status: "accepted",
+            revision: 1,
+            pageCount: 0,
+            createdAt: "t",
+          }),
+          { status: 202 },
+        );
+      }
+      throw new Error(String(input));
+    });
+    const http = createHttp({
+      baseUrl: "http://127.0.0.1:19876",
+      console: true,
+      fetchImpl: fetchImpl as typeof fetch,
+    });
+    await http.printJob(
+      new Blob(["pdf"]),
+      { deviceId: "mock-02", mockScenario: "outOfPaper" },
+      "k",
+    );
+  });
+
   it("does not attach console header to health", async () => {
     const fetchImpl = vi.fn(async () => {
       return new Response(JSON.stringify({ status: "ok", mode: "mock" }), {

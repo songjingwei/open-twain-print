@@ -2,45 +2,34 @@ using System.Text.Json;
 
 namespace OpenTwainPrint.Core;
 
-internal sealed record ValidatedScanRequest(
-    string DeviceId,
+internal sealed record MockScanOptions(
     int Dpi,
     string ColorMode,
-    string PaperSource,
-    string PageSizeName,
-    string Format,
     int MockPages,
+    int MockFaultPage,
     int JpegQuality,
-    string CanonicalOptionsJson);
+    string MockScenario);
 
-internal sealed record ValidatedPrintRequest(
-    string DeviceId,
-    string PaperTray,
-    double WidthMm,
-    double HeightMm,
-    string Scaling,
-    double OffsetXmm,
-    double OffsetYmm,
-    int Copies,
-    bool Duplex,
-    bool Color,
-    string CanonicalOptionsJson);
+internal sealed record MockPrintOptions(string MockScenario);
 
-internal static class RequestValidator
+internal static class MockRequestValidation
 {
-    public const string MockDeviceId = "mock-01";
+    public static readonly string[] AllowedScanScenarios =
+        ["normal", "jam", "offline", "busy"];
 
-    public static ValidatedScanRequest ValidateScan(JsonElement request)
+    public static readonly string[] AllowedPrintScenarios =
+        ["normal", "offline", "outOfPaper", "unknown", "busy"];
+
+    public static void ValidateScan(JsonElement request)
+    {
+        _ = GetScanOptions(request);
+    }
+
+    public static MockScanOptions GetScanOptions(JsonElement request)
     {
         if (request.ValueKind != JsonValueKind.Object)
         {
             throw new JobException(400, "validation.invalidRequest", "Scan request must be a JSON object.");
-        }
-
-        var deviceId = RequireString(request, "deviceId");
-        if (!string.Equals(deviceId, MockDeviceId, StringComparison.Ordinal))
-        {
-            throw new JobException(400, "device.notFound", "Only mock-01 is available in mock mode.");
         }
 
         if (!request.TryGetProperty("options", out var options) || options.ValueKind != JsonValueKind.Object)
@@ -86,58 +75,64 @@ internal static class RequestValidator
         var mockPages = options.TryGetProperty("mockPages", out var mockPagesElement)
             ? RequireInt(mockPagesElement)
             : 3;
-        if (mockPages is < 1 or > 50)
+        if (mockPages < 1 || mockPages > 50)
         {
             throw new JobException(400, "validation.invalidRequest", "mockPages must be between 1 and 50.");
+        }
+
+        var scenario = ParseScenario(options, "mockScenario", AllowedScanScenarios);
+
+        var mockFaultPage = 1;
+        if (options.TryGetProperty("mockFaultPage", out var faultElement))
+        {
+            mockFaultPage = RequireInt(faultElement);
+            if (mockFaultPage < 1 || mockFaultPage > mockPages)
+            {
+                throw new JobException(400, "validation.invalidRequest", "mockFaultPage must be between 1 and mockPages.");
+            }
+
+            if (scenario is not ("jam" or "offline"))
+            {
+                throw new JobException(400, "validation.invalidRequest", "mockFaultPage applies only to jam and offline scenarios.");
+            }
         }
 
         var jpegQuality = options.TryGetProperty("jpegQuality", out var jpegQualityElement)
             ? RequireInt(jpegQualityElement)
             : 85;
-        if (jpegQuality is < 1 or > 100)
+        if (jpegQuality < 1 || jpegQuality > 100)
         {
             throw new JobException(400, "validation.invalidRequest", "jpegQuality must be between 1 and 100.");
         }
 
-        var canonical = RequestCanonicalizer.CanonicalizeJson(request);
-        return new ValidatedScanRequest(
-            deviceId,
-            dpi,
-            colorMode,
-            paperSource,
-            pageSizeName,
-            format,
-            mockPages,
-            jpegQuality,
-            canonical);
+        if (scenario is "busy")
+        {
+            throw new JobException(409, JobErrorCodes.DeviceBusy, "Mock scanner is busy.");
+        }
+
+        return new MockScanOptions(dpi, colorMode, mockPages, mockFaultPage, jpegQuality, scenario);
     }
 
-    public static ValidatedPrintRequest ValidatePrint(JsonElement request, byte[]? pdf)
+    public static void ValidatePrint(JsonElement request)
     {
-        if (pdf is null or { Length: 0 })
-        {
-            throw new JobException(400, "validation.invalidRequest", "Print jobs require a PDF payload.");
-        }
+        _ = GetPrintOptions(request);
+    }
 
-        if (!IsPdf(pdf))
-        {
-            throw new JobException(400, "validation.invalidRequest", "PDF payload is not a valid PDF document.");
-        }
-
+    public static MockPrintOptions GetPrintOptions(JsonElement request)
+    {
         if (request.ValueKind != JsonValueKind.Object)
         {
             throw new JobException(400, "validation.invalidRequest", "Print metadata must be a JSON object.");
         }
 
-        var deviceId = RequireString(request, "deviceId");
-        if (!string.Equals(deviceId, MockDeviceId, StringComparison.Ordinal))
-        {
-            throw new JobException(400, "device.notFound", "Only mock-01 is available in mock mode.");
-        }
-
         if (!request.TryGetProperty("options", out var options) || options.ValueKind != JsonValueKind.Object)
         {
             throw new JobException(400, "validation.invalidRequest", "Print options are required.");
+        }
+
+        if (options.TryGetProperty("mockPages", out _) || options.TryGetProperty("mockFaultPage", out _))
+        {
+            throw new JobException(400, "validation.invalidRequest", "Print options cannot include mockPages or mockFaultPage.");
         }
 
         var paperTray = RequireString(options, "paperTray");
@@ -171,7 +166,7 @@ internal static class RequestValidator
 
         var offsetX = RequireDouble(offsetMm, "x");
         var offsetY = RequireDouble(offsetMm, "y");
-        if (offsetX is < -10 or > 10 || offsetY is < -10 or > 10)
+        if (offsetX < -10 || offsetX > 10 || offsetY < -10 || offsetY > 10)
         {
             throw new JobException(400, "device.capabilityMismatch", "offsetMm must be within -10..10 mm.");
         }
@@ -194,27 +189,36 @@ internal static class RequestValidator
             throw new JobException(400, "device.capabilityMismatch", "color must be true for mock print.");
         }
 
-        var canonical = RequestCanonicalizer.CanonicalizeJson(request);
-        return new ValidatedPrintRequest(
-            deviceId,
-            paperTray,
-            widthMm,
-            heightMm,
-            scaling,
-            offsetX,
-            offsetY,
-            copies,
-            duplex,
-            color,
-            canonical);
+        var scenario = ParseScenario(options, "mockScenario", AllowedPrintScenarios);
+
+        if (scenario is "busy")
+        {
+            throw new JobException(409, JobErrorCodes.DeviceBusy, "Mock printer is busy.");
+        }
+
+        return new MockPrintOptions(scenario);
     }
 
-    private static bool IsPdf(byte[] pdf) =>
-        pdf.Length >= 5 &&
-        pdf[0] == (byte)'%' &&
-        pdf[1] == (byte)'P' &&
-        pdf[2] == (byte)'D' &&
-        pdf[3] == (byte)'F';
+    private static string ParseScenario(JsonElement options, string name, string[] allowed)
+    {
+        if (!options.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null)
+        {
+            return "normal";
+        }
+
+        if (value.ValueKind != JsonValueKind.String)
+        {
+            throw new JobException(400, "validation.invalidRequest", $"{name} must be a string.");
+        }
+
+        var scenario = value.GetString()!;
+        if (allowed.Contains(scenario, StringComparer.Ordinal))
+        {
+            return scenario;
+        }
+
+        throw new JobException(400, "validation.invalidRequest", $"{name} value is not supported.");
+    }
 
     private static string RequireString(JsonElement parent, string name)
     {

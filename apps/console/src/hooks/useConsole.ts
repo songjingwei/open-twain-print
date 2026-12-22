@@ -19,6 +19,8 @@ import {
 import { formatUserError } from "../lib/errors";
 import { capabilitiesSignature } from "../lib/labels";
 
+const POLL_MS = 2500;
+
 /** UI-normalized device capabilities (defaults for optional API fields). */
 export interface Capabilities {
   dpi: number[];
@@ -28,6 +30,8 @@ export interface Capabilities {
   formats: string[];
   paperTrays: string[];
   maxPages: number;
+  mockScanScenarios?: string[];
+  mockPrintScenarios?: string[];
 }
 
 function normalizeCapabilities(caps: ApiCapabilities): Capabilities {
@@ -39,11 +43,10 @@ function normalizeCapabilities(caps: ApiCapabilities): Capabilities {
     formats: caps.formats,
     paperTrays: caps.paperTrays?.length ? caps.paperTrays : ["byPassTray"],
     maxPages: caps.maxPages ?? 50,
+    mockScanScenarios: caps.mockScanScenarios,
+    mockPrintScenarios: caps.mockPrintScenarios,
   };
 }
-
-const DEVICE_ID = "mock-01";
-const POLL_MS = 2500;
 
 function randomKey(prefix: string): string {
   const bytes = new Uint8Array(8);
@@ -117,7 +120,6 @@ export function useConsole() {
     setPreviewUrls((prev) => ({ ...prev, [page.pageId]: url }));
   }
 
-  /** Refresh page list; download blobs only for pages not yet cached. */
   async function syncPagesForJob(jobId: string) {
     const gen = pagesOpGen;
     const hadAny = pages().length > 0;
@@ -148,6 +150,24 @@ export function useConsole() {
     }
   }
 
+  async function loadCapabilitiesForDevice(dev: Device, gen: number) {
+    const caps = normalizeCapabilities(await client.capabilities(dev.deviceId));
+    if (gen !== deviceOpGen) return;
+    setCapabilities((prev) => {
+      if (prev && capabilitiesSignature(prev) === capabilitiesSignature(caps)) {
+        return prev;
+      }
+      return caps;
+    });
+  }
+
+  async function applySelectedDevice(dev: Device | null, gen: number) {
+    setDevice(dev);
+    setCapabilities(null);
+    if (!dev) return;
+    await loadCapabilitiesForDevice(dev, gen);
+  }
+
   async function refreshService() {
     try {
       const h = await client.health();
@@ -166,22 +186,13 @@ export function useConsole() {
     try {
       const list = await client.discover();
       if (gen !== deviceOpGen) return;
-      const dev = list.find((d) => d.deviceId === DEVICE_ID) ?? list[0] ?? null;
-      setDevice(dev);
-      if (dev) {
-        const caps = normalizeCapabilities(
-          await client.capabilities(dev.deviceId),
-        );
-        if (gen !== deviceOpGen) return;
-        setCapabilities((prev) => {
-          if (prev && capabilitiesSignature(prev) === capabilitiesSignature(caps)) {
-            return prev;
-          }
-          return caps;
-        });
-      } else {
-        setCapabilities(null);
-      }
+
+      const currentId = device()?.deviceId;
+      const dev =
+        (currentId ? list.find((d) => d.deviceId === currentId) : null) ??
+        list[0] ??
+        null;
+      await applySelectedDevice(dev, gen);
       setLastRefreshAt(new Date());
     } catch (e) {
       if (gen === deviceOpGen) setUserError(e);
@@ -226,6 +237,12 @@ export function useConsole() {
     return [...scanJobs(), ...printJobs()].some((j) => isActiveStatus(j.status));
   }
 
+  function shouldSyncScanPages(job: Job | undefined): boolean {
+    if (!job) return false;
+    if (job.status === "cancelled") return false;
+    return true;
+  }
+
   function startPolling() {
     stopPolling();
     pollTimer = setInterval(async () => {
@@ -234,7 +251,7 @@ export function useConsole() {
       const id = selectedScanJobId();
       if (!id) return;
       const job = scanJobs().find((j) => j.jobId === id);
-      if (job && job.status !== "failed" && job.status !== "cancelled") {
+      if (shouldSyncScanPages(job)) {
         await syncPagesForJob(id);
       }
     }, POLL_MS);
@@ -271,11 +288,7 @@ export function useConsole() {
     if (event.type === "scan.jobStatusChanged") {
       const job =
         updatedJob ?? scanJobs().find((j) => j.jobId === event.jobId);
-      if (
-        job &&
-        selectedScanJobId() === event.jobId &&
-        (job.status === "completed" || job.status === "failed")
-      ) {
+      if (job && selectedScanJobId() === event.jobId && shouldSyncScanPages(job)) {
         await syncPagesForJob(event.jobId);
       }
     }
@@ -312,12 +325,16 @@ export function useConsole() {
   });
 
   async function submitScan(options: ScanOptions) {
-    if (busy() === "scan") return;
+    const dev = device();
+    if (!dev || busy() === "scan") return;
     setBusy("scan");
     clearError();
     const key = randomKey("scan");
     try {
-      const job = await client.scan(options, key);
+      const job = await client.scan(
+        { ...options, deviceId: dev.deviceId },
+        key,
+      );
       setScanJobs((list) => mergeJobList(list, [job]));
       resetScanPreviewState();
       setSelectedScanJobId(job.jobId);
@@ -331,12 +348,17 @@ export function useConsole() {
   }
 
   async function submitPrint(pdf: Blob, options: PrintOptions) {
-    if (busy() === "print") return;
+    const dev = device();
+    if (!dev || busy() === "print") return;
     setBusy("print");
     clearError();
     const key = randomKey("print");
     try {
-      const job = await client.print(pdf, options, key);
+      const job = await client.print(
+        pdf,
+        { ...options, deviceId: dev.deviceId },
+        key,
+      );
       setPrintJobs((list) => mergeJobList(list, [job]));
       startPolling();
     } catch (e) {
@@ -365,6 +387,22 @@ export function useConsole() {
     }
   }
 
+  async function resumePrint(jobId: string) {
+    const token = `resume-${jobId}`;
+    if (busy() === token) return;
+    setBusy(token);
+    clearError();
+    try {
+      const job = await client.resumePrint(jobId);
+      setPrintJobs((list) => mergeJobList(list, [job]));
+      startPolling();
+    } catch (e) {
+      setUserError(e);
+    } finally {
+      setBusy((b) => releaseBusy(b, token));
+    }
+  }
+
   function selectScanJob(jobId: string | null) {
     if (jobId === selectedScanJobId()) return;
     resetScanPreviewState();
@@ -373,7 +411,6 @@ export function useConsole() {
   }
 
   return {
-    DEVICE_ID,
     serviceOk,
     serviceMode,
     wsState,
@@ -394,6 +431,7 @@ export function useConsole() {
     submitScan,
     submitPrint,
     cancelJob,
+    resumePrint,
     selectScanJob,
   };
 }

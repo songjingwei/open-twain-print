@@ -3,6 +3,7 @@ export type Kind = "scan" | "print";
 export type JobStatus =
   | "accepted"
   | "running"
+  | "paused"
   | "completed"
   | "cancelled"
   | "failed"
@@ -16,6 +17,8 @@ export interface Job {
   revision: number;
   pageCount: number;
   createdAt: string;
+  /** Present on failed, paused, or unknown outcomes; cleared after successful resume. */
+  errorCode?: string | null;
 }
 
 export interface Page {
@@ -48,15 +51,30 @@ export interface ScanPageSize {
   name: string;
 }
 
+export type MockScanScenario = "normal" | "jam" | "offline" | "busy";
+
+export type MockPrintScenario =
+  | "normal"
+  | "busy"
+  | "offline"
+  | "outOfPaper"
+  | "unknown";
+
 export interface ScanOptions {
+  /** Target device; default `mock-01` when omitted (legacy). */
+  deviceId?: string;
   dpi?: number;
   colorMode?: "grayscale" | "color";
   paperSource?: string;
   pageSize?: ScanPageSize | string;
   format?: string;
   jpegQuality?: number;
-  /** Mock-only: number of pages to simulate (1–50, default 3). */
+  /** Mock-only: 1–50. Server default is 3 when omitted; SDK also sends 3 when deviceId is omitted. */
   mockPages?: number;
+  /** Mock-only fault scenario for scan. */
+  mockScenario?: MockScanScenario;
+  /** Mock-only: page index (1..mockPages) where jam/offline triggers; default 1. */
+  mockFaultPage?: number;
 }
 
 export interface PrintMediaSize {
@@ -70,6 +88,8 @@ export interface PrintOffsetMm {
 }
 
 export interface PrintOptions {
+  /** Target device; default `mock-01` when omitted (legacy). */
+  deviceId?: string;
   paperTray?: string;
   mediaSize?: PrintMediaSize;
   scaling?: "none" | string;
@@ -77,6 +97,8 @@ export interface PrintOptions {
   copies?: number;
   duplex?: boolean;
   color?: boolean;
+  /** Mock-only fault scenario for print. */
+  mockScenario?: MockPrintScenario;
 }
 
 export interface HealthResponse {
@@ -92,6 +114,10 @@ export interface Capabilities {
   formats: string[];
   paperTrays?: string[];
   maxPages?: number;
+  /** Mock device: supported scan simulation scenarios. */
+  mockScanScenarios?: string[];
+  /** Mock device: supported print simulation scenarios. */
+  mockPrintScenarios?: string[];
 }
 
 export type WatchState = "connecting" | "connected" | "degraded";

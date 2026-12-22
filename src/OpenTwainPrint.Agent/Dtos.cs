@@ -9,7 +9,9 @@ public sealed record CapabilitiesDto(
     string[] PageSizes,
     string[] Formats,
     string[] PaperTrays,
-    int MaxPages);
+    int MaxPages,
+    string[]? MockScanScenarios = null,
+    string[]? MockPrintScenarios = null);
 
 public sealed record HealthDto(string Status, string Mode);
 

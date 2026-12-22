@@ -24,15 +24,22 @@ function joinUrl(baseUrl: string, path: string): string {
   return `${base}${path}`;
 }
 
-function normalizeScanOptions(options: ScanOptions): Record<string, unknown> {
-  const { pageSize: pageSizeIn, mockPages: mockPagesIn, ...rest } = options;
+function resolveDeviceId(deviceId?: string): string {
+  return deviceId ?? MOCK_DEVICE_ID;
+}
+
+function normalizeScanOptions(
+  options: ScanOptions,
+): { deviceId: string; options: Record<string, unknown> } {
+  const { deviceId: deviceIdIn, pageSize: pageSizeIn, mockPages: mockPagesIn, ...rest } =
+    options;
   const pageSize =
     pageSizeIn === undefined
       ? { name: "A4" }
       : typeof pageSizeIn === "string"
         ? { name: pageSizeIn }
         : pageSizeIn;
-  return {
+  const scanOptions: Record<string, unknown> = {
     dpi: 300,
     colorMode: "grayscale",
     paperSource: "feeder",
@@ -40,20 +47,31 @@ function normalizeScanOptions(options: ScanOptions): Record<string, unknown> {
     jpegQuality: 85,
     ...rest,
     pageSize,
-    mockPages: mockPagesIn ?? 3,
   };
+  if (deviceIdIn === undefined) {
+    scanOptions.mockPages = mockPagesIn ?? 3;
+  } else if (mockPagesIn !== undefined) {
+    scanOptions.mockPages = mockPagesIn;
+  }
+  return { deviceId: resolveDeviceId(deviceIdIn), options: scanOptions };
 }
 
-function normalizePrintOptions(options: PrintOptions): Record<string, unknown> {
+function normalizePrintOptions(
+  options: PrintOptions,
+): { deviceId: string; options: Record<string, unknown> } {
+  const { deviceId: deviceIdIn, ...rest } = options;
   return {
-    paperTray: "byPassTray",
-    mediaSize: { widthMm: 210, heightMm: 297 },
-    scaling: "none",
-    offsetMm: { x: 0, y: 0 },
-    copies: 1,
-    duplex: false,
-    color: true,
-    ...options,
+    deviceId: resolveDeviceId(deviceIdIn),
+    options: {
+      paperTray: "byPassTray",
+      mediaSize: { widthMm: 210, heightMm: 297 },
+      scaling: "none",
+      offsetMm: { x: 0, y: 0 },
+      copies: 1,
+      duplex: false,
+      color: true,
+      ...rest,
+    },
   };
 }
 
@@ -78,8 +96,11 @@ async function readJson<T>(response: Response): Promise<T> {
   return (await response.json()) as T;
 }
 
-function jobFromWire(kind: Kind, row: Job): Job {
-  return row.kind ? row : { ...row, kind };
+function jobFromWire(
+  kind: Kind,
+  row: Omit<Job, "kind"> & { kind?: Kind },
+): Job {
+  return row.kind ? (row as Job) : { ...row, kind };
 }
 
 export function createHttp(runtime: HttpRuntime) {
@@ -140,8 +161,8 @@ export function createHttp(runtime: HttpRuntime) {
         ),
         { headers: protectedHeaders(runtime) },
       );
-      const row = await readJson<Omit<Job, "kind">>(response);
-      return { ...row, kind };
+      const row = await readJson<Omit<Job, "kind"> & { kind?: Kind }>(response);
+      return jobFromWire(kind, row);
     },
 
     async pages(jobId: string): Promise<Page[]> {
@@ -173,9 +194,10 @@ export function createHttp(runtime: HttpRuntime) {
       options: ScanOptions,
       idempotencyKey: string,
     ): Promise<Job> {
+      const { deviceId, options: scanOptions } = normalizeScanOptions(options);
       const body = {
-        deviceId: MOCK_DEVICE_ID,
-        options: normalizeScanOptions(options),
+        deviceId,
+        options: scanOptions,
       };
       const response = await fetchImpl(
         joinUrl(runtime.baseUrl, `${API_PREFIX}/scan/jobs`),
@@ -197,9 +219,10 @@ export function createHttp(runtime: HttpRuntime) {
       options: PrintOptions,
       idempotencyKey: string,
     ): Promise<Job> {
+      const { deviceId, options: printOptions } = normalizePrintOptions(options);
       const metadata = {
-        deviceId: MOCK_DEVICE_ID,
-        options: normalizePrintOptions(options),
+        deviceId,
+        options: printOptions,
       };
       const form = new FormData();
       form.append("metadata", JSON.stringify(metadata));
@@ -218,6 +241,21 @@ export function createHttp(runtime: HttpRuntime) {
       return jobFromWire("print", row);
     },
 
+    async resumePrint(jobId: string): Promise<Job> {
+      const response = await fetchImpl(
+        joinUrl(
+          runtime.baseUrl,
+          `${API_PREFIX}/print/jobs/${encodeURIComponent(jobId)}/resume`,
+        ),
+        {
+          method: "POST",
+          headers: protectedHeaders(runtime),
+        },
+      );
+      const row = await readJson<Omit<Job, "kind"> & { kind?: Kind }>(response);
+      return jobFromWire("print", row);
+    },
+
     async cancel(kind: Kind, jobId: string): Promise<Job> {
       const response = await fetchImpl(
         joinUrl(
@@ -229,8 +267,8 @@ export function createHttp(runtime: HttpRuntime) {
           headers: protectedHeaders(runtime),
         },
       );
-      const row = await readJson<Omit<Job, "kind">>(response);
-      return { ...row, kind };
+      const row = await readJson<Omit<Job, "kind"> & { kind?: Kind }>(response);
+      return jobFromWire(kind, row);
     },
 
     async wsTicket(): Promise<string> {

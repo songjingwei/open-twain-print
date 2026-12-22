@@ -246,6 +246,34 @@
   font-size: 14px;
 }
 
+.ctl-num--wide {
+  max-width: 168px;
+}
+
+.ctl-scenario-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 360px) {
+  .ctl-scenario-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ctl-opt--compact {
+  min-height: 34px;
+  font-size: 12px;
+  padding: 0 8px;
+}
+
+.ctl-scenario-hint {
+  margin: -4px 0 12px;
+  padding: 0 2px;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
 .ctl-drop {
   position: relative;
   margin-bottom: 14px;

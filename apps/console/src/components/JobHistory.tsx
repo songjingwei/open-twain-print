@@ -8,6 +8,7 @@ import {
 import type { Job, Kind } from "@open-twain-print/sdk";
 import type { ConsoleStore } from "../hooks/useConsole";
 import { formatJobStatus, isActiveStatus } from "../lib/jobs";
+import { jobStatusDetail } from "../lib/mockScenarios";
 import "./history.css";
 
 const PAGE_SIZE = 5;
@@ -26,6 +27,10 @@ function statusDotClass(status: Job["status"]): string {
     case "running":
     case "accepted":
       return "jh-status-dot--active";
+    case "paused":
+      return "jh-status-dot--warn";
+    case "unknown":
+      return "jh-status-dot--warn";
     case "cancelled":
       return "jh-status-dot--muted";
     case "failed":
@@ -112,8 +117,17 @@ const HistoryRowItem: Component<{
     kind() === "scan" && props.c.selectedScanJobId() === job().jobId;
 
   const cancelBusy = () => props.c.busy() === `cancel-${job().jobId}`;
+  const resumeBusy = () => props.c.busy() === `resume-${job().jobId}`;
 
   const active = () => isActiveStatus(job().status);
+  const pausedPrint = () =>
+    kind() === "print" && job().status === "paused";
+  const statusNote = () =>
+    jobStatusDetail({
+      kind: kind(),
+      status: job().status,
+      errorCode: job().errorCode,
+    });
 
   const canPreview = () => kind() === "scan" && job().pageCount > 0;
 
@@ -152,7 +166,12 @@ const HistoryRowItem: Component<{
             class={`jh-status-dot ${statusDotClass(job().status)}`}
             aria-hidden="true"
           />
-          <span>{formatJobStatus(job().status)}</span>
+          <span class="jh-status-text">
+            <span>{formatJobStatus(job().status)}</span>
+            <Show when={statusNote()}>
+              {(note) => <span class="jh-status-note">· {note()}</span>}
+            </Show>
+          </span>
         </div>
       </div>
       <div class="jh-col-actions">
@@ -164,6 +183,16 @@ const HistoryRowItem: Component<{
           >
             <span class="jh-link-long">查看预览</span>
             <span class="jh-link-short">预览</span>
+          </button>
+        </Show>
+        <Show when={pausedPrint()}>
+          <button
+            type="button"
+            class="jh-link"
+            disabled={resumeBusy()}
+            onClick={() => void props.c.resumePrint(job().jobId)}
+          >
+            {resumeBusy() ? "继续中…" : "补纸继续"}
           </button>
         </Show>
         <Show when={active()}>

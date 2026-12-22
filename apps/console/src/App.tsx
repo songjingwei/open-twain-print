@@ -113,7 +113,7 @@ const AppShell: Component<{ c: ConsoleStore }> = (props) => {
   const [consoleRefreshing, setConsoleRefreshing] = createSignal(false);
   let previewAnchor: HTMLDivElement | undefined;
 
-  const deviceName = () => props.c.device()?.name ?? "模拟复合机";
+  const deviceName = () => props.c.device()?.name ?? "未发现设备";
   const deviceOnline = () => props.c.device()?.status === "online";
   const devicesBusy = () => props.c.busy() === "devices" || consoleRefreshing();
 
@@ -176,7 +176,13 @@ const AppShell: Component<{ c: ConsoleStore }> = (props) => {
                   </span>
                 )}
               </div>
-              <p class="otp-deviceHint">模拟模式，不会实际扫描或打印</p>
+              <p class="otp-deviceHint">
+                {props.c.device()?.mock
+                  ? "模拟设备，不会实际扫描或打印"
+                  : props.c.device()
+                    ? "已连接设备"
+                    : "请刷新以发现可用设备"}
+              </p>
             </div>
           </div>
           <button

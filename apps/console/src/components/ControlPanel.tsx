@@ -10,6 +10,7 @@ import {
   printOptionsFromForm,
   type PrintFormState,
 } from "./PrintPanel";
+import { scanSubmitBlockedReason } from "../lib/deviceOptions";
 import "./controls.css";
 
 export type ControlMode = "scan" | "print";
@@ -19,11 +20,14 @@ const defaultScanForm = (): ScanFormState => ({
   colorMode: "grayscale",
   mockPages: 3,
   jpegQuality: 85,
+  mockScenario: "",
+  mockFaultPage: 1,
 });
 
 const defaultPrintForm = (): PrintFormState => ({
   offsetX: 0,
   offsetY: 0,
+  mockScenario: "",
 });
 
 function IconScan(props: { class?: string }) {
@@ -111,7 +115,8 @@ export const ControlPanel: Component<{
   const printBusy = () => props.c.busy() === "print";
   const noDevice = () => !props.c.device();
 
-  const canSubmitScan = () => !!props.c.capabilities() && !noDevice();
+  const canSubmitScan = () =>
+    !noDevice() && !scanSubmitBlockedReason(props.c.capabilities());
   const canSubmitPrint = () =>
     !!props.pdf && !noDevice() && !fileError() && !pdfValidating();
 
@@ -121,27 +126,46 @@ export const ControlPanel: Component<{
     return printBusy() || !canSubmitPrint();
   };
 
+  const isMockDevice = () => props.c.device()?.mock === true;
+
   const primaryLabel = () => {
     if (props.mode === "scan") {
       return scanBusy() ? "扫描中…" : "开始扫描";
     }
-    return printBusy() ? "提交中…" : "提交模拟打印";
+    if (printBusy()) return "提交中…";
+    return isMockDevice() ? "提交模拟打印" : "提交打印";
+  };
+
+  const mockCtx = () => {
+    const dev = props.c.device();
+    const caps = props.c.capabilities();
+    return {
+      mockDevice: dev?.mock === true,
+      mockScanScenarios: caps?.mockScanScenarios,
+      mockPrintScenarios: caps?.mockPrintScenarios,
+      caps: caps ?? null,
+    };
   };
 
   const runPrimary = () => {
     if (primaryDisabled()) return;
+    const ctx = mockCtx();
     if (props.mode === "scan") {
-      void props.c.submitScan(
-        scanOptionsFromForm(
-          scanForm(),
-          props.c.capabilities()?.maxPages ?? 50,
-        ),
+      const options = scanOptionsFromForm(
+        scanForm(),
+        props.c.capabilities()?.maxPages ?? 50,
+        ctx,
       );
+      if (!options) return;
+      void props.c.submitScan(options);
       return;
     }
     const file = props.pdf;
     if (!file) return;
-    void props.c.submitPrint(file, printOptionsFromForm(printForm()));
+    void props.c.submitPrint(
+      file,
+      printOptionsFromForm(printForm(), ctx),
+    );
   };
 
   return (

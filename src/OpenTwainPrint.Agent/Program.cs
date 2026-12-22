@@ -18,8 +18,10 @@ builder.WebHost.ConfigureKestrel(options =>
 });
 
 var options = new OtpOptions();
+var devices = new MockDeviceProvider();
 builder.Services.AddSingleton(options);
-builder.Services.AddSingleton(new JobService(options.DataDirectory));
+builder.Services.AddSingleton<IDeviceProvider>(devices);
+builder.Services.AddSingleton(new JobService(options.DataDirectory, devices));
 builder.Services.AddSingleton<WsTicketService>();
 builder.Services.AddSingleton<EventsHub>();
 builder.Services.AddHostedService<JobWorkerHostedService>();
@@ -45,28 +47,27 @@ api.MapGet("/version", () => Results.Json(
 api.MapPost("/auth/ws-ticket", (WsTicketService tickets) =>
     Results.Json(new TicketDto(tickets.Issue()), OtpJsonContext.Default.TicketDto));
 
-api.MapGet("/devices", () => Results.Json(MockDevices.All, OtpJsonContext.Default.DeviceDtoArray));
+api.MapGet("/devices", (IDeviceProvider devices) =>
+    Results.Json(devices.Discover().Select(DeviceMapping.ToDto).ToArray(), OtpJsonContext.Default.DeviceDtoArray));
 
-api.MapPost("/devices/discover", () => Results.Json(MockDevices.All, OtpJsonContext.Default.DeviceDtoArray));
+api.MapPost("/devices/discover", (IDeviceProvider devices) =>
+    Results.Json(devices.Discover().Select(DeviceMapping.ToDto).ToArray(), OtpJsonContext.Default.DeviceDtoArray));
 
-api.MapGet("/devices/{deviceId}/capabilities", (string deviceId) =>
-    MockDevices.Find(deviceId) is null
+api.MapGet("/devices/{deviceId}/capabilities", (string deviceId, IDeviceProvider devices) =>
+    devices.Find(deviceId) is not { } device
         ? Results.Json(
             new ErrorEnvelope(new ErrorBody("device.notFound", "Device was not found.")),
             OtpJsonContext.Default.ErrorEnvelope,
             statusCode: StatusCodes.Status404NotFound)
-        : Results.Json(MockDevices.Capabilities, OtpJsonContext.Default.CapabilitiesDto));
+        : Results.Json(DeviceMapping.ToCapabilities(device.Capabilities), OtpJsonContext.Default.CapabilitiesDto));
 
-api.MapGet("/devices/{deviceId}/status", (string deviceId) =>
-{
-    var device = MockDevices.Find(deviceId);
-    return device is null
+api.MapGet("/devices/{deviceId}/status", (string deviceId, IDeviceProvider devices) =>
+    devices.Find(deviceId) is not { } device
         ? Results.Json(
             new ErrorEnvelope(new ErrorBody("device.notFound", "Device was not found.")),
             OtpJsonContext.Default.ErrorEnvelope,
             statusCode: StatusCodes.Status404NotFound)
-        : Results.Json(device, OtpJsonContext.Default.DeviceDto);
-});
+        : Results.Json(DeviceMapping.ToDto(device), OtpJsonContext.Default.DeviceDto));
 
 api.MapPost("/scan/jobs", async (HttpRequest request, JobService jobs) =>
     await CreateScanJobAsync(request, jobs, "scan").ConfigureAwait(false));
@@ -107,6 +108,9 @@ api.MapGet("/print/jobs/{jobId}", (string jobId, JobService jobs) =>
 
 api.MapDelete("/print/jobs/{jobId}", (string jobId, JobService jobs) =>
     SafeJobResult(() => jobs.Cancel("print", jobId)));
+
+api.MapPost("/print/jobs/{jobId}/resume", (string jobId, JobService jobs) =>
+    SafeJobResult(() => jobs.ResumePrint(jobId)));
 
 app.Map("/api/v1/events", async (HttpContext context, EventsHub hub, WsTicketService tickets) =>
 {

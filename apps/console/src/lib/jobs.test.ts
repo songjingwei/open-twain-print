@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Job, JobEvent } from "@open-twain-print/sdk";
 import {
+  formatJobStatus,
   isActiveStatus,
   mergeJobList,
   shouldRefreshJob,
@@ -67,9 +68,16 @@ describe("sortJobs", () => {
 });
 
 describe("isActiveStatus", () => {
-  it("marks accepted and running as active", () => {
+  it("marks accepted, running and paused as active", () => {
     expect(isActiveStatus("accepted")).toBe(true);
     expect(isActiveStatus("running")).toBe(true);
+    expect(isActiveStatus("paused")).toBe(true);
     expect(isActiveStatus("completed")).toBe(false);
+  });
+});
+
+describe("formatJobStatus", () => {
+  it("includes paused label", () => {
+    expect(formatJobStatus("paused")).toBe("已暂停");
   });
 });

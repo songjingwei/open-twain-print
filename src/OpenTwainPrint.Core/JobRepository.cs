@@ -28,7 +28,8 @@ internal sealed class JobRepository
               page_count INTEGER NOT NULL,
               created_at TEXT NOT NULL,
               request_json TEXT NOT NULL,
-              pending_execution INTEGER NOT NULL DEFAULT 0
+              pending_execution INTEGER NOT NULL DEFAULT 0,
+              error_code TEXT
             );
             CREATE TABLE IF NOT EXISTS pages (
               page_id TEXT PRIMARY KEY,
@@ -47,6 +48,7 @@ internal sealed class JobRepository
             );
             """;
         command.ExecuteNonQuery();
+        EnsureErrorCodeColumn(connection);
     }
 
     public IdempotencyLookup? FindIdempotency(string kind, string idempotencyKey)
@@ -80,8 +82,8 @@ internal sealed class JobRepository
         {
             jobCommand.Transaction = transaction;
             jobCommand.CommandText = """
-                INSERT INTO jobs(job_id, kind, device_id, status, revision, page_count, created_at, request_json, pending_execution)
-                VALUES ($jobId, $kind, $deviceId, $status, $revision, $pageCount, $createdAt, $requestJson, $pending);
+                INSERT INTO jobs(job_id, kind, device_id, status, revision, page_count, created_at, request_json, pending_execution, error_code)
+                VALUES ($jobId, $kind, $deviceId, $status, $revision, $pageCount, $createdAt, $requestJson, $pending, $errorCode);
                 """;
             jobCommand.Parameters.AddWithValue("$jobId", insert.JobId);
             jobCommand.Parameters.AddWithValue("$kind", insert.Kind);
@@ -92,6 +94,7 @@ internal sealed class JobRepository
             jobCommand.Parameters.AddWithValue("$createdAt", insert.CreatedAt.ToString("O"));
             jobCommand.Parameters.AddWithValue("$requestJson", insert.RequestJson);
             jobCommand.Parameters.AddWithValue("$pending", insert.PendingExecution ? 1 : 0);
+            jobCommand.Parameters.AddWithValue("$errorCode", (object?)insert.ErrorCode ?? DBNull.Value);
             jobCommand.ExecuteNonQuery();
         }
 
@@ -118,7 +121,7 @@ internal sealed class JobRepository
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT job_id, kind, device_id, status, revision, page_count, created_at
+            SELECT job_id, kind, device_id, status, revision, page_count, created_at, error_code
             FROM jobs WHERE job_id = $jobId AND kind = $kind;
             """;
         command.Parameters.AddWithValue("$jobId", jobId);
@@ -132,7 +135,7 @@ internal sealed class JobRepository
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT job_id, kind, device_id, status, revision, page_count, created_at
+            SELECT job_id, kind, device_id, status, revision, page_count, created_at, error_code
             FROM jobs WHERE job_id = $jobId;
             """;
         command.Parameters.AddWithValue("$jobId", jobId);
@@ -145,7 +148,7 @@ internal sealed class JobRepository
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT job_id, kind, device_id, status, revision, page_count, created_at
+            SELECT job_id, kind, device_id, status, revision, page_count, created_at, error_code
             FROM jobs WHERE kind = $kind ORDER BY created_at DESC;
             """;
         command.Parameters.AddWithValue("$kind", kind);
@@ -285,7 +288,7 @@ internal sealed class JobRepository
         return job is not null;
     }
 
-    public bool TrySetTerminalStatus(string jobId, string terminalStatus, int? pageCount, out Job? job)
+    public bool TrySetTerminalStatus(string jobId, string terminalStatus, int? pageCount, string? errorCode, out Job? job)
     {
         job = null;
         using var connection = Open();
@@ -294,7 +297,7 @@ internal sealed class JobRepository
         {
             command.CommandText = """
                 UPDATE jobs
-                SET status = $status, revision = revision + 1, page_count = $pageCount
+                SET status = $status, revision = revision + 1, page_count = $pageCount, error_code = $errorCode
                 WHERE job_id = $jobId AND status = $running;
                 """;
             command.Parameters.AddWithValue("$pageCount", pageCount.Value);
@@ -303,7 +306,7 @@ internal sealed class JobRepository
         {
             command.CommandText = """
                 UPDATE jobs
-                SET status = $status, revision = revision + 1
+                SET status = $status, revision = revision + 1, error_code = $errorCode
                 WHERE job_id = $jobId AND status = $running;
                 """;
         }
@@ -311,8 +314,57 @@ internal sealed class JobRepository
         command.Parameters.AddWithValue("$status", terminalStatus);
         command.Parameters.AddWithValue("$jobId", jobId);
         command.Parameters.AddWithValue("$running", JobStatuses.Running);
+        command.Parameters.AddWithValue("$errorCode", (object?)errorCode ?? DBNull.Value);
         if (command.ExecuteNonQuery() == 0)
         {
+            return false;
+        }
+
+        job = GetJobById(jobId);
+        return job is not null;
+    }
+
+    public bool TryPausePrint(string jobId, string errorCode, out Job? job)
+    {
+        job = null;
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE jobs
+            SET status = $paused, revision = revision + 1, error_code = $errorCode
+            WHERE job_id = $jobId AND status = $running AND kind = $print;
+            """;
+        command.Parameters.AddWithValue("$paused", JobStatuses.Paused);
+        command.Parameters.AddWithValue("$errorCode", errorCode);
+        command.Parameters.AddWithValue("$jobId", jobId);
+        command.Parameters.AddWithValue("$running", JobStatuses.Running);
+        command.Parameters.AddWithValue("$print", JobKinds.Print);
+        if (command.ExecuteNonQuery() == 0)
+        {
+            return false;
+        }
+
+        job = GetJobById(jobId);
+        return job is not null;
+    }
+
+    public bool TryResumePausedPrint(string jobId, out Job? job)
+    {
+        job = null;
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE jobs
+            SET status = $running, revision = revision + 1, error_code = NULL
+            WHERE job_id = $jobId AND status = $paused AND kind = $print;
+            """;
+        command.Parameters.AddWithValue("$running", JobStatuses.Running);
+        command.Parameters.AddWithValue("$paused", JobStatuses.Paused);
+        command.Parameters.AddWithValue("$jobId", jobId);
+        command.Parameters.AddWithValue("$print", JobKinds.Print);
+        if (command.ExecuteNonQuery() == 0)
+        {
+            job = GetJob(JobKinds.Print, jobId);
             return false;
         }
 
@@ -345,10 +397,11 @@ internal sealed class JobRepository
         using var select = connection.CreateCommand();
         select.CommandText = """
             SELECT job_id, kind, revision FROM jobs
-            WHERE status IN ($accepted, $running);
+            WHERE status IN ($accepted, $running, $paused);
             """;
         select.Parameters.AddWithValue("$accepted", JobStatuses.Accepted);
         select.Parameters.AddWithValue("$running", JobStatuses.Running);
+        select.Parameters.AddWithValue("$paused", JobStatuses.Paused);
         using var reader = select.ExecuteReader();
         var targets = new List<(string JobId, string Kind, long Revision)>();
         while (reader.Read())
@@ -362,13 +415,20 @@ internal sealed class JobRepository
             using var update = connection.CreateCommand();
             update.CommandText = """
                 UPDATE jobs
-                SET status = $unknown, revision = revision + 1, pending_execution = 0
-                WHERE job_id = $jobId AND status IN ($accepted, $running);
+                SET status = $unknown, revision = revision + 1, pending_execution = 0,
+                    error_code = CASE
+                      WHEN kind = $print THEN $printUnknown
+                      ELSE error_code
+                    END
+                WHERE job_id = $jobId AND status IN ($accepted, $running, $paused);
                 """;
             update.Parameters.AddWithValue("$unknown", JobStatuses.Unknown);
             update.Parameters.AddWithValue("$accepted", JobStatuses.Accepted);
             update.Parameters.AddWithValue("$running", JobStatuses.Running);
+            update.Parameters.AddWithValue("$paused", JobStatuses.Paused);
             update.Parameters.AddWithValue("$jobId", target.JobId);
+            update.Parameters.AddWithValue("$print", JobKinds.Print);
+            update.Parameters.AddWithValue("$printUnknown", JobErrorCodes.PrintOutcomeUnknown);
             if (update.ExecuteNonQuery() == 0)
             {
                 continue;
@@ -391,14 +451,15 @@ internal sealed class JobRepository
         using var command = connection.CreateCommand();
         command.CommandText = """
             UPDATE jobs
-            SET status = $cancelled, revision = revision + 1, pending_execution = 0
-            WHERE job_id = $jobId AND kind = $kind AND status IN ($accepted, $running);
+            SET status = $cancelled, revision = revision + 1, pending_execution = 0, error_code = NULL
+            WHERE job_id = $jobId AND kind = $kind AND status IN ($accepted, $running, $paused);
             """;
         command.Parameters.AddWithValue("$cancelled", JobStatuses.Cancelled);
         command.Parameters.AddWithValue("$jobId", jobId);
         command.Parameters.AddWithValue("$kind", kind);
         command.Parameters.AddWithValue("$accepted", JobStatuses.Accepted);
         command.Parameters.AddWithValue("$running", JobStatuses.Running);
+        command.Parameters.AddWithValue("$paused", JobStatuses.Paused);
         if (command.ExecuteNonQuery() == 0)
         {
             job = GetJob(kind, jobId);
@@ -409,15 +470,38 @@ internal sealed class JobRepository
         return true;
     }
 
-    private static Job ReadJob(SqliteDataReader reader) =>
-        new(
+    private static void EnsureErrorCodeColumn(SqliteConnection connection)
+    {
+        using var pragma = connection.CreateCommand();
+        pragma.CommandText = "PRAGMA table_info(jobs);";
+        using var reader = pragma.ExecuteReader();
+        while (reader.Read())
+        {
+            if (string.Equals(reader.GetString(1), "error_code", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+        }
+
+        reader.Close();
+        using var alter = connection.CreateCommand();
+        alter.CommandText = "ALTER TABLE jobs ADD COLUMN error_code TEXT;";
+        alter.ExecuteNonQuery();
+    }
+
+    private static Job ReadJob(SqliteDataReader reader)
+    {
+        var errorCode = reader.IsDBNull(7) ? null : reader.GetString(7);
+        return new Job(
             reader.GetString(0),
             reader.GetString(1),
             reader.GetString(2),
             reader.GetString(3),
             reader.GetInt64(4),
             reader.GetInt32(5),
-            DateTimeOffset.Parse(reader.GetString(6)));
+            DateTimeOffset.Parse(reader.GetString(6)),
+            errorCode);
+    }
 
     private SqliteConnection Open()
     {
@@ -438,6 +522,7 @@ internal sealed record JobInsert(
     int PageCount,
     DateTimeOffset CreatedAt,
     string RequestJson,
-    bool PendingExecution);
+    bool PendingExecution,
+    string? ErrorCode = null);
 
 internal sealed record PendingJob(string JobId, string Kind, string RequestJson, long Revision);
