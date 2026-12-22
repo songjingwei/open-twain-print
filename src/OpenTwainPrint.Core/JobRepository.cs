@@ -1,0 +1,443 @@
+using Microsoft.Data.Sqlite;
+
+namespace OpenTwainPrint.Core;
+
+internal sealed class JobRepository
+{
+    private readonly string _connectionString;
+
+    public JobRepository(string databasePath)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(databasePath)!);
+        _connectionString = new SqliteConnectionStringBuilder { DataSource = databasePath }.ToString();
+        Initialize();
+    }
+
+    public void Initialize()
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            PRAGMA journal_mode=WAL;
+            CREATE TABLE IF NOT EXISTS jobs (
+              job_id TEXT PRIMARY KEY,
+              kind TEXT NOT NULL,
+              device_id TEXT NOT NULL,
+              status TEXT NOT NULL,
+              revision INTEGER NOT NULL,
+              page_count INTEGER NOT NULL,
+              created_at TEXT NOT NULL,
+              request_json TEXT NOT NULL,
+              pending_execution INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE IF NOT EXISTS pages (
+              page_id TEXT PRIMARY KEY,
+              job_id TEXT NOT NULL,
+              sequence INTEGER NOT NULL,
+              UNIQUE(job_id, sequence)
+            );
+            CREATE INDEX IF NOT EXISTS idx_jobs_pending ON jobs(pending_execution, created_at);
+            CREATE TABLE IF NOT EXISTS idempotency (
+              kind TEXT NOT NULL,
+              idempotency_key TEXT NOT NULL,
+              request_hash TEXT NOT NULL,
+              job_id TEXT NOT NULL,
+              created_at TEXT NOT NULL,
+              PRIMARY KEY (kind, idempotency_key)
+            );
+            """;
+        command.ExecuteNonQuery();
+    }
+
+    public IdempotencyLookup? FindIdempotency(string kind, string idempotencyKey)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT request_hash, job_id FROM idempotency
+            WHERE kind = $kind AND idempotency_key = $key;
+            """;
+        command.Parameters.AddWithValue("$kind", kind);
+        command.Parameters.AddWithValue("$key", idempotencyKey);
+        using var reader = command.ExecuteReader();
+        if (!reader.Read())
+        {
+            return null;
+        }
+
+        return new IdempotencyLookup(reader.GetString(0), reader.GetString(1));
+    }
+
+    public void InsertJobWithIdempotency(
+        JobInsert insert,
+        string kind,
+        string idempotencyKey,
+        string requestHash)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        using (var jobCommand = connection.CreateCommand())
+        {
+            jobCommand.Transaction = transaction;
+            jobCommand.CommandText = """
+                INSERT INTO jobs(job_id, kind, device_id, status, revision, page_count, created_at, request_json, pending_execution)
+                VALUES ($jobId, $kind, $deviceId, $status, $revision, $pageCount, $createdAt, $requestJson, $pending);
+                """;
+            jobCommand.Parameters.AddWithValue("$jobId", insert.JobId);
+            jobCommand.Parameters.AddWithValue("$kind", insert.Kind);
+            jobCommand.Parameters.AddWithValue("$deviceId", insert.DeviceId);
+            jobCommand.Parameters.AddWithValue("$status", insert.Status);
+            jobCommand.Parameters.AddWithValue("$revision", insert.Revision);
+            jobCommand.Parameters.AddWithValue("$pageCount", insert.PageCount);
+            jobCommand.Parameters.AddWithValue("$createdAt", insert.CreatedAt.ToString("O"));
+            jobCommand.Parameters.AddWithValue("$requestJson", insert.RequestJson);
+            jobCommand.Parameters.AddWithValue("$pending", insert.PendingExecution ? 1 : 0);
+            jobCommand.ExecuteNonQuery();
+        }
+
+        using (var idempotencyCommand = connection.CreateCommand())
+        {
+            idempotencyCommand.Transaction = transaction;
+            idempotencyCommand.CommandText = """
+                INSERT INTO idempotency(kind, idempotency_key, request_hash, job_id, created_at)
+                VALUES ($kind, $key, $hash, $jobId, $createdAt);
+                """;
+            idempotencyCommand.Parameters.AddWithValue("$kind", kind);
+            idempotencyCommand.Parameters.AddWithValue("$key", idempotencyKey);
+            idempotencyCommand.Parameters.AddWithValue("$hash", requestHash);
+            idempotencyCommand.Parameters.AddWithValue("$jobId", insert.JobId);
+            idempotencyCommand.Parameters.AddWithValue("$createdAt", insert.CreatedAt.ToString("O"));
+            idempotencyCommand.ExecuteNonQuery();
+        }
+
+        transaction.Commit();
+    }
+
+    public Job? GetJob(string kind, string jobId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT job_id, kind, device_id, status, revision, page_count, created_at
+            FROM jobs WHERE job_id = $jobId AND kind = $kind;
+            """;
+        command.Parameters.AddWithValue("$jobId", jobId);
+        command.Parameters.AddWithValue("$kind", kind);
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? ReadJob(reader) : null;
+    }
+
+    public Job? GetJobById(string jobId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT job_id, kind, device_id, status, revision, page_count, created_at
+            FROM jobs WHERE job_id = $jobId;
+            """;
+        command.Parameters.AddWithValue("$jobId", jobId);
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? ReadJob(reader) : null;
+    }
+
+    public Job[] ListJobs(string kind)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT job_id, kind, device_id, status, revision, page_count, created_at
+            FROM jobs WHERE kind = $kind ORDER BY created_at DESC;
+            """;
+        command.Parameters.AddWithValue("$kind", kind);
+        using var reader = command.ExecuteReader();
+        var jobs = new List<Job>();
+        while (reader.Read())
+        {
+            jobs.Add(ReadJob(reader));
+        }
+
+        return jobs.ToArray();
+    }
+
+    public string? GetRequestJson(string jobId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT request_json FROM jobs WHERE job_id = $jobId;";
+        command.Parameters.AddWithValue("$jobId", jobId);
+        var result = command.ExecuteScalar();
+        return result as string;
+    }
+
+    public PendingJob? ClaimNextPendingJob()
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        using var select = connection.CreateCommand();
+        select.Transaction = transaction;
+        select.CommandText = """
+            SELECT job_id, kind, request_json FROM jobs
+            WHERE pending_execution = 1 AND status = $accepted
+            ORDER BY created_at ASC
+            LIMIT 1;
+            """;
+        select.Parameters.AddWithValue("$accepted", JobStatuses.Accepted);
+        using var reader = select.ExecuteReader();
+        if (!reader.Read())
+        {
+            transaction.Commit();
+            return null;
+        }
+
+        var jobId = reader.GetString(0);
+        var kind = reader.GetString(1);
+        var requestJson = reader.GetString(2);
+        reader.Close();
+
+        using var update = connection.CreateCommand();
+        update.Transaction = transaction;
+        update.CommandText = """
+            UPDATE jobs SET status = $running, revision = revision + 1, pending_execution = 0
+            WHERE job_id = $jobId AND status = $accepted;
+            """;
+        update.Parameters.AddWithValue("$running", JobStatuses.Running);
+        update.Parameters.AddWithValue("$accepted", JobStatuses.Accepted);
+        update.Parameters.AddWithValue("$jobId", jobId);
+        var rows = update.ExecuteNonQuery();
+        transaction.Commit();
+        if (rows == 0)
+        {
+            return null;
+        }
+
+        var revision = GetRevision(jobId);
+        return new PendingJob(jobId, kind, requestJson, revision);
+    }
+
+    public long GetRevision(string jobId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT revision FROM jobs WHERE job_id = $jobId;";
+        command.Parameters.AddWithValue("$jobId", jobId);
+        return (long)(command.ExecuteScalar() ?? 0L);
+    }
+
+    public string? GetJobStatus(string jobId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT status FROM jobs WHERE job_id = $jobId;";
+        command.Parameters.AddWithValue("$jobId", jobId);
+        return command.ExecuteScalar() as string;
+    }
+
+    public bool TryRecordScanPage(string jobId, string pageId, int sequence, out Job? job)
+    {
+        job = null;
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        using (var statusCommand = connection.CreateCommand())
+        {
+            statusCommand.Transaction = transaction;
+            statusCommand.CommandText = "SELECT status FROM jobs WHERE job_id = $jobId;";
+            statusCommand.Parameters.AddWithValue("$jobId", jobId);
+            var status = statusCommand.ExecuteScalar() as string;
+            if (!string.Equals(status, JobStatuses.Running, StringComparison.Ordinal))
+            {
+                transaction.Commit();
+                return false;
+            }
+        }
+
+        using (var pageCommand = connection.CreateCommand())
+        {
+            pageCommand.Transaction = transaction;
+            pageCommand.CommandText = """
+                INSERT INTO pages(page_id, job_id, sequence) VALUES ($pageId, $jobId, $sequence);
+                """;
+            pageCommand.Parameters.AddWithValue("$pageId", pageId);
+            pageCommand.Parameters.AddWithValue("$jobId", jobId);
+            pageCommand.Parameters.AddWithValue("$sequence", sequence);
+            pageCommand.ExecuteNonQuery();
+        }
+
+        using (var updateCommand = connection.CreateCommand())
+        {
+            updateCommand.Transaction = transaction;
+            updateCommand.CommandText = """
+                UPDATE jobs
+                SET status = $running, revision = revision + 1, page_count = $pageCount
+                WHERE job_id = $jobId AND status = $running;
+                """;
+            updateCommand.Parameters.AddWithValue("$running", JobStatuses.Running);
+            updateCommand.Parameters.AddWithValue("$pageCount", sequence);
+            updateCommand.Parameters.AddWithValue("$jobId", jobId);
+            if (updateCommand.ExecuteNonQuery() == 0)
+            {
+                transaction.Rollback();
+                return false;
+            }
+        }
+
+        transaction.Commit();
+        job = GetJobById(jobId);
+        return job is not null;
+    }
+
+    public bool TrySetTerminalStatus(string jobId, string terminalStatus, int? pageCount, out Job? job)
+    {
+        job = null;
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        if (pageCount.HasValue)
+        {
+            command.CommandText = """
+                UPDATE jobs
+                SET status = $status, revision = revision + 1, page_count = $pageCount
+                WHERE job_id = $jobId AND status = $running;
+                """;
+            command.Parameters.AddWithValue("$pageCount", pageCount.Value);
+        }
+        else
+        {
+            command.CommandText = """
+                UPDATE jobs
+                SET status = $status, revision = revision + 1
+                WHERE job_id = $jobId AND status = $running;
+                """;
+        }
+
+        command.Parameters.AddWithValue("$status", terminalStatus);
+        command.Parameters.AddWithValue("$jobId", jobId);
+        command.Parameters.AddWithValue("$running", JobStatuses.Running);
+        if (command.ExecuteNonQuery() == 0)
+        {
+            return false;
+        }
+
+        job = GetJobById(jobId);
+        return job is not null;
+    }
+
+    public Page[] ListPages(string jobId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT page_id, sequence FROM pages WHERE job_id = $jobId ORDER BY sequence ASC;
+            """;
+        command.Parameters.AddWithValue("$jobId", jobId);
+        using var reader = command.ExecuteReader();
+        var pages = new List<Page>();
+        while (reader.Read())
+        {
+            pages.Add(new Page(reader.GetString(0), reader.GetInt32(1)));
+        }
+
+        return pages.ToArray();
+    }
+
+    public List<JobEvent> MarkInterruptedJobsUnknown()
+    {
+        var events = new List<JobEvent>();
+        using var connection = Open();
+        using var select = connection.CreateCommand();
+        select.CommandText = """
+            SELECT job_id, kind, revision FROM jobs
+            WHERE status IN ($accepted, $running);
+            """;
+        select.Parameters.AddWithValue("$accepted", JobStatuses.Accepted);
+        select.Parameters.AddWithValue("$running", JobStatuses.Running);
+        using var reader = select.ExecuteReader();
+        var targets = new List<(string JobId, string Kind, long Revision)>();
+        while (reader.Read())
+        {
+            targets.Add((reader.GetString(0), reader.GetString(1), reader.GetInt64(2)));
+        }
+
+        reader.Close();
+        foreach (var target in targets)
+        {
+            using var update = connection.CreateCommand();
+            update.CommandText = """
+                UPDATE jobs
+                SET status = $unknown, revision = revision + 1, pending_execution = 0
+                WHERE job_id = $jobId AND status IN ($accepted, $running);
+                """;
+            update.Parameters.AddWithValue("$unknown", JobStatuses.Unknown);
+            update.Parameters.AddWithValue("$accepted", JobStatuses.Accepted);
+            update.Parameters.AddWithValue("$running", JobStatuses.Running);
+            update.Parameters.AddWithValue("$jobId", target.JobId);
+            if (update.ExecuteNonQuery() == 0)
+            {
+                continue;
+            }
+
+            var revision = GetRevision(target.JobId);
+            var eventType = target.Kind == JobKinds.Scan
+                ? EventTypes.ScanJobStatusChanged
+                : EventTypes.PrintJobStatusChanged;
+            events.Add(new JobEvent(eventType, target.JobId, revision));
+        }
+
+        return events;
+    }
+
+    public bool TryCancel(string kind, string jobId, out Job? job)
+    {
+        job = null;
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE jobs
+            SET status = $cancelled, revision = revision + 1, pending_execution = 0
+            WHERE job_id = $jobId AND kind = $kind AND status IN ($accepted, $running);
+            """;
+        command.Parameters.AddWithValue("$cancelled", JobStatuses.Cancelled);
+        command.Parameters.AddWithValue("$jobId", jobId);
+        command.Parameters.AddWithValue("$kind", kind);
+        command.Parameters.AddWithValue("$accepted", JobStatuses.Accepted);
+        command.Parameters.AddWithValue("$running", JobStatuses.Running);
+        if (command.ExecuteNonQuery() == 0)
+        {
+            job = GetJob(kind, jobId);
+            return false;
+        }
+
+        job = GetJob(kind, jobId);
+        return true;
+    }
+
+    private static Job ReadJob(SqliteDataReader reader) =>
+        new(
+            reader.GetString(0),
+            reader.GetString(1),
+            reader.GetString(2),
+            reader.GetString(3),
+            reader.GetInt64(4),
+            reader.GetInt32(5),
+            DateTimeOffset.Parse(reader.GetString(6)));
+
+    private SqliteConnection Open()
+    {
+        var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        return connection;
+    }
+}
+
+internal sealed record IdempotencyLookup(string RequestHash, string JobId);
+
+internal sealed record JobInsert(
+    string JobId,
+    string Kind,
+    string DeviceId,
+    string Status,
+    long Revision,
+    int PageCount,
+    DateTimeOffset CreatedAt,
+    string RequestJson,
+    bool PendingExecution);
+
+internal sealed record PendingJob(string JobId, string Kind, string RequestJson, long Revision);

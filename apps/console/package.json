@@ -1,0 +1,22 @@
+{
+  "name": "@open-twain-print/console",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@open-twain-print/sdk": "workspace:*",
+    "solid-js": "^1.9.5"
+  },
+  "devDependencies": {
+    "jsdom": "^26.0.0",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.2",
+    "vite-plugin-solid": "^2.11.6",
+    "vitest": "^3.0.9"
+  }
+}

@@ -1,0 +1,75 @@
+import { describe, expect, it } from "vitest";
+import type { Job, JobEvent } from "@open-twain-print/sdk";
+import {
+  isActiveStatus,
+  mergeJobList,
+  shouldRefreshJob,
+  sortJobs,
+} from "./jobs";
+
+const base = (partial: Partial<Job> & Pick<Job, "jobId">): Job => ({
+  kind: "scan",
+  deviceId: "mock-01",
+  status: "running",
+  revision: 1,
+  pageCount: 0,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  ...partial,
+});
+
+describe("mergeJobList", () => {
+  it("keeps newer revision", () => {
+    const a = base({ jobId: "j1", revision: 2, status: "running" });
+    const b = base({ jobId: "j1", revision: 5, status: "completed" });
+    const merged = mergeJobList([a], [b]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0].revision).toBe(5);
+    expect(merged[0].status).toBe("completed");
+  });
+});
+
+describe("shouldRefreshJob", () => {
+  it("ignores stale status events", () => {
+    const jobs = [base({ jobId: "j1", revision: 10 })];
+    const ev: JobEvent = {
+      type: "scan.jobStatusChanged",
+      jobId: "j1",
+      revision: 8,
+    };
+    expect(shouldRefreshJob(jobs, ev)).toBeNull();
+  });
+
+  it("accepts page completed for same revision", () => {
+    const jobs = [base({ jobId: "j1", revision: 3 })];
+    const ev: JobEvent = {
+      type: "scan.pageCompleted",
+      jobId: "j1",
+      revision: 3,
+      pageId: "p1",
+      sequence: 1,
+    };
+    expect(shouldRefreshJob(jobs, ev)).toEqual({ kind: "scan", jobId: "j1" });
+  });
+});
+
+describe("sortJobs", () => {
+  it("orders by createdAt desc", () => {
+    const older = base({
+      jobId: "a",
+      createdAt: "2026-01-01T00:00:00.000Z",
+    });
+    const newer = base({
+      jobId: "b",
+      createdAt: "2026-01-02T00:00:00.000Z",
+    });
+    expect(sortJobs([older, newer]).map((j) => j.jobId)).toEqual(["b", "a"]);
+  });
+});
+
+describe("isActiveStatus", () => {
+  it("marks accepted and running as active", () => {
+    expect(isActiveStatus("accepted")).toBe(true);
+    expect(isActiveStatus("running")).toBe(true);
+    expect(isActiveStatus("completed")).toBe(false);
+  });
+});

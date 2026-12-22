@@ -1,0 +1,320 @@
+.otp-app {
+  min-width: 0;
+}
+
+.otp-topbarWrap {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.otp-topbar {
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: 0 20px;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.otp-topbarInner {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.otp-shell {
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: 0 20px 28px;
+  min-width: 0;
+}
+
+.otp-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+
+.otp-brandMark {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+}
+
+.otp-brandTitle {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  min-width: 0;
+}
+
+.otp-productName {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.otp-brandSep {
+  color: var(--line);
+  font-weight: 400;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.otp-pageLabel {
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.otp-deviceStrip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 16px 0 12px;
+  padding: 10px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  min-width: 0;
+}
+
+.otp-deviceMain {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+
+.otp-deviceArt {
+  flex-shrink: 0;
+  width: 64px;
+  height: 64px;
+}
+
+.otp-deviceCopy {
+  min-width: 0;
+}
+
+.otp-deviceTitleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.otp-deviceName {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.otp-onlineBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px 2px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--green);
+  background: #e8f6f0;
+  border-radius: 999px;
+  border: 1px solid #c5e8d8;
+}
+
+.otp-onlineBadge i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--green);
+}
+
+.otp-deviceHint {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.otp-deviceRefresh {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.otp-deviceRefresh:hover:not(:disabled) {
+  background: var(--bg);
+}
+
+.otp-deviceRefresh:disabled {
+  color: var(--muted);
+}
+
+.otp-deviceRefreshIcon {
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.otp-alert {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--danger);
+  background: #fdf2f4;
+  border: 1px solid #f0c8d0;
+  border-radius: var(--radius);
+}
+
+.otp-alertDismiss {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--danger);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.otp-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 380px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.otp-workspace > * {
+  min-width: 0;
+  min-height: 0;
+}
+
+@media (min-width: 841px) {
+  .otp-workspace > * {
+    min-height: 460px;
+  }
+}
+
+.otp-previewAnchor {
+  scroll-margin-top: 72px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.otp-previewAnchor > * {
+  flex: 1;
+}
+
+.otp-history {
+  margin-top: 20px;
+  min-width: 0;
+}
+
+@media (max-width: 840px) {
+  .otp-deviceStrip {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .otp-workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .otp-workspace > * {
+    min-height: 0;
+  }
+
+  .otp-workspace > .otp-previewAnchor {
+    min-height: 410px;
+  }
+}
+
+@media (max-width: 600px) {
+  .otp-topbar {
+    height: 64px;
+    flex-wrap: nowrap;
+  }
+
+  .otp-pageLabel,
+  .otp-brandSep {
+    display: none;
+  }
+
+  .otp-deviceStrip {
+    margin-top: 12px;
+    padding: 8px 10px;
+  }
+
+  .otp-deviceArt {
+    width: 52px;
+    height: 52px;
+  }
+
+  .otp-deviceName {
+    font-size: 16px;
+  }
+
+  .otp-deviceHint {
+    font-size: 11px;
+    margin-top: 2px;
+  }
+
+  .otp-deviceRefresh {
+    padding: 8px;
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .otp-deviceRefreshLabel {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    border: 0;
+  }
+
+  .otp-deviceRefreshText {
+    display: none;
+  }
+}
+
+@media (min-width: 601px) {
+  .otp-deviceRefreshLabel {
+    display: none;
+  }
+}

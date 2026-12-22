@@ -1,0 +1,391 @@
+.jh-card {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 16px 14px 14px;
+}
+
+.jh-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.jh-title-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.jh-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text);
+  letter-spacing: -0.02em;
+}
+
+.jh-count {
+  font-size: 12px;
+  color: var(--muted);
+  background: #f0f3f8;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 1px 8px;
+  line-height: 1.5;
+}
+
+.jh-filters {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.jh-filter {
+  appearance: none;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  color: var(--muted);
+  padding: 4px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.jh-filter:hover {
+  color: var(--text);
+  background: #f4f6fa;
+}
+
+.jh-filter--on {
+  color: var(--blue);
+  background: var(--blue-soft);
+  font-weight: 600;
+}
+
+.jh-filter:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.jh-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.jh-row {
+  display: grid;
+  grid-template-columns:
+    minmax(68px, 0.9fr)
+    minmax(72px, 1fr)
+    minmax(40px, 0.55fr)
+    minmax(72px, 1fr)
+    minmax(64px, auto);
+  align-items: center;
+  gap: 6px 8px;
+  padding: 8px 4px;
+  border-radius: 10px;
+  min-width: 0;
+}
+
+.jh-col-meta {
+  display: contents;
+}
+
+.jh-row:hover {
+  background: #f8fafc;
+}
+
+.jh-row--selected {
+  background: var(--blue-soft);
+}
+
+.jh-col-type {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.jh-type-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  flex-shrink: 0;
+}
+
+.jh-col-type--scan .jh-type-icon {
+  color: var(--blue);
+  background: #edf3ff;
+}
+
+.jh-col-type--print .jh-type-icon {
+  color: #0b7a8a;
+  background: #e8f6f8;
+}
+
+.jh-type-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.jh-type-svg {
+  display: block;
+}
+
+.jh-col-time {
+  font-size: 12px;
+  color: var(--text);
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.jh-col-detail {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.jh-col-status {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text);
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.jh-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.jh-status-dot--ok {
+  background: var(--green);
+}
+
+.jh-status-dot--active {
+  background: var(--blue);
+}
+
+.jh-status-dot--danger {
+  background: var(--danger);
+}
+
+.jh-status-dot--muted {
+  background: #9aa8bc;
+}
+
+.jh-status-dot--warn {
+  background: #d4a017;
+}
+
+.jh-col-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.jh-link {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 4px 2px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--blue);
+  cursor: pointer;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.jh-link:hover {
+  text-decoration: underline;
+}
+
+.jh-link:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  text-decoration: none;
+}
+
+.jh-link--danger {
+  color: var(--danger);
+}
+
+.jh-link:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.jh-link-short {
+  display: none;
+}
+
+.jh-more {
+  appearance: none;
+  border: none;
+  background: transparent;
+  width: 100%;
+  margin-top: 6px;
+  padding: 8px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--muted);
+  cursor: pointer;
+  border-radius: 8px;
+}
+
+.jh-more:hover {
+  color: var(--blue);
+  background: #f4f6fa;
+}
+
+.jh-more:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.jh-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 28px 12px 20px;
+  gap: 6px;
+}
+
+.jh-empty-svg {
+  color: #c5d0e0;
+  margin-bottom: 4px;
+}
+
+.jh-empty-text {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.jh-empty-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  max-width: 280px;
+  line-height: 1.5;
+}
+
+@media (max-width: 520px) {
+  .jh-link-long {
+    display: none;
+  }
+
+  .jh-link-short {
+    display: inline;
+  }
+
+  .jh-col-actions {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+  }
+}
+
+@media (max-width: 420px) {
+  .jh-card {
+    padding: 14px 10px 12px;
+  }
+
+  .jh-row {
+    grid-template-columns: minmax(56px, auto) minmax(0, 1fr) minmax(52px, auto);
+    grid-template-rows: auto auto;
+    gap: 4px 6px;
+    padding: 8px 2px;
+  }
+
+  .jh-col-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    grid-column: 2;
+    grid-row: 2;
+    min-width: 0;
+  }
+
+  .jh-col-detail,
+  .jh-col-status {
+    grid-column: unset;
+    grid-row: unset;
+  }
+
+  .jh-col-type {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    align-self: start;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  .jh-type-label {
+    font-size: 12px;
+  }
+
+  .jh-col-time {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .jh-col-actions {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+
+  .jh-head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .jh-filter {
+    font-size: 12px;
+    padding: 4px 8px;
+  }
+}

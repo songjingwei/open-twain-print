@@ -1,0 +1,226 @@
+import { createSignal, type Component } from "solid-js";
+import type { ConsoleStore } from "../hooks/useConsole";
+import {
+  ScanPanel,
+  scanOptionsFromForm,
+  type ScanFormState,
+} from "./ScanPanel";
+import {
+  PrintPanel,
+  printOptionsFromForm,
+  type PrintFormState,
+} from "./PrintPanel";
+import "./controls.css";
+
+export type ControlMode = "scan" | "print";
+
+const defaultScanForm = (): ScanFormState => ({
+  dpi: 300,
+  colorMode: "grayscale",
+  mockPages: 3,
+  jpegQuality: 85,
+});
+
+const defaultPrintForm = (): PrintFormState => ({
+  offsetX: 0,
+  offsetY: 0,
+});
+
+function IconScan(props: { class?: string }) {
+  return (
+    <svg
+      class={props.class}
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.8"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 7V5a1 1 0 011-1h14a1 1 0 011 1v2" />
+      <path d="M7 21h10" />
+      <path d="M7 17h10" />
+      <rect x="5" y="7" width="14" height="10" rx="1" />
+    </svg>
+  );
+}
+
+function IconPrint(props: { class?: string }) {
+  return (
+    <svg
+      class={props.class}
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.8"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M7 9V4h10v5" />
+      <rect x="5" y="9" width="14" height="9" rx="1" />
+      <path d="M7 14h10v7H7z" />
+    </svg>
+  );
+}
+
+function IconPlay(props: { class?: string }) {
+  return (
+    <svg
+      class={props.class}
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.8"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <polygon points="8,5 19,12 8,19" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+export const ControlPanel: Component<{
+  c: ConsoleStore;
+  mode: ControlMode;
+  onMode: (m: ControlMode) => void;
+  pdf: File | null;
+  onPdf: (file: File | null) => void;
+}> = (props) => {
+  const [scanForm, setScanForm] = createSignal<ScanFormState>(defaultScanForm());
+  const [printForm, setPrintForm] = createSignal<PrintFormState>(
+    defaultPrintForm(),
+  );
+  const [fileError, setFileError] = createSignal<string | null>(null);
+  const [pdfValidating, setPdfValidating] = createSignal(false);
+
+  const patchScan = (patch: Partial<ScanFormState>) =>
+    setScanForm((prev) => ({ ...prev, ...patch }));
+  const patchPrint = (patch: Partial<PrintFormState>) =>
+    setPrintForm((prev) => ({ ...prev, ...patch }));
+
+  const scanBusy = () => props.c.busy() === "scan";
+  const printBusy = () => props.c.busy() === "print";
+  const noDevice = () => !props.c.device();
+
+  const canSubmitScan = () => !!props.c.capabilities() && !noDevice();
+  const canSubmitPrint = () =>
+    !!props.pdf && !noDevice() && !fileError() && !pdfValidating();
+
+  const primaryDisabled = () => {
+    if (noDevice()) return true;
+    if (props.mode === "scan") return scanBusy() || !canSubmitScan();
+    return printBusy() || !canSubmitPrint();
+  };
+
+  const primaryLabel = () => {
+    if (props.mode === "scan") {
+      return scanBusy() ? "扫描中…" : "开始扫描";
+    }
+    return printBusy() ? "提交中…" : "提交模拟打印";
+  };
+
+  const runPrimary = () => {
+    if (primaryDisabled()) return;
+    if (props.mode === "scan") {
+      void props.c.submitScan(
+        scanOptionsFromForm(
+          scanForm(),
+          props.c.capabilities()?.maxPages ?? 50,
+        ),
+      );
+      return;
+    }
+    const file = props.pdf;
+    if (!file) return;
+    void props.c.submitPrint(file, printOptionsFromForm(printForm()));
+  };
+
+  return (
+    <section class="ctl-root" aria-label="扫描与打印操作">
+      <div class="ctl-seg" role="tablist" aria-label="操作模式">
+        <button
+          type="button"
+          role="tab"
+          id="ctl-tab-scan"
+          class={`ctl-seg-btn ${props.mode === "scan" ? "ctl-seg-btn--active" : ""}`}
+          aria-selected={props.mode === "scan"}
+          aria-controls="ctl-panel-scan"
+          onClick={() => props.onMode("scan")}
+        >
+          <IconScan class="ctl-icon" />
+          扫描
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="ctl-tab-print"
+          class={`ctl-seg-btn ${props.mode === "print" ? "ctl-seg-btn--active" : ""}`}
+          aria-selected={props.mode === "print"}
+          aria-controls="ctl-panel-print"
+          onClick={() => props.onMode("print")}
+        >
+          <IconPrint class="ctl-icon" />
+          打印
+        </button>
+      </div>
+
+      <div class="ctl-body">
+        <div
+          id="ctl-panel-scan"
+          class="ctl-pane"
+          role="tabpanel"
+          aria-labelledby="ctl-tab-scan"
+          hidden={props.mode !== "scan"}
+        >
+          <ScanPanel
+            c={props.c}
+            disabled={scanBusy() || noDevice()}
+            form={scanForm()}
+            onChange={patchScan}
+          />
+        </div>
+        <div
+          id="ctl-panel-print"
+          class="ctl-pane"
+          role="tabpanel"
+          aria-labelledby="ctl-tab-print"
+          hidden={props.mode !== "print"}
+        >
+          <PrintPanel
+            c={props.c}
+            pdf={props.pdf}
+            onPdf={props.onPdf}
+            disabled={printBusy() || noDevice()}
+            form={printForm()}
+            onChange={patchPrint}
+            fileError={fileError()}
+            onFileError={setFileError}
+            validating={pdfValidating()}
+            onValidating={setPdfValidating}
+          />
+        </div>
+      </div>
+
+      <div class="ctl-foot">
+        <button
+          type="button"
+          class="ctl-primary"
+          disabled={primaryDisabled()}
+          onClick={runPrimary}
+        >
+          <IconPlay class="ctl-icon" />
+          {primaryLabel()}
+        </button>
+      </div>
+    </section>
+  );
+};

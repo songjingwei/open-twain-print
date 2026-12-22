@@ -1,0 +1,23 @@
+export { createClient } from "./client.js";
+export type { OtpClient } from "./client.js";
+export { OtpError } from "./errors.js";
+export type {
+  ApiErrorBody,
+  Capabilities,
+  ClientOptions,
+  Device,
+  HealthResponse,
+  Job,
+  JobEvent,
+  JobEventType,
+  JobStatus,
+  Kind,
+  Page,
+  PrintMediaSize,
+  PrintOffsetMm,
+  PrintOptions,
+  ScanOptions,
+  ScanPageSize,
+  WatchHandle,
+  WatchState,
+} from "./types.js";

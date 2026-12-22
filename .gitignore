@@ -1,0 +1,26 @@
+# OS
+**/.DS_Store
+
+# Tasks (local orchestration)
+tasks/
+
+# .NET
+**/bin/
+**/obj/
+**/.local/
+
+# Node
+node_modules/
+dist/
+coverage/
+
+# Generated console static assets
+src/OpenTwainPrint.Agent/wwwroot/
+
+# IDE / env
+.vscode/
+.idea/
+*.user
+*.suo
+.env
+.env.*

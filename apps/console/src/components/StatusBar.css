@@ -1,0 +1,155 @@
+.otp-connect {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.otp-connectTrigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  list-style: none;
+}
+
+.otp-connectTrigger::-webkit-details-marker {
+  display: none;
+}
+
+.otp-connectTrigger:hover {
+  background: var(--bg);
+}
+
+.otp-connectDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+  flex-shrink: 0;
+}
+
+.otp-connectDot--ok {
+  background: var(--green);
+  box-shadow: 0 0 0 2px #e8f6f0;
+}
+
+.otp-connectDot--warn {
+  background: #c8780f;
+}
+
+.otp-connectDot--bad {
+  background: var(--danger);
+}
+
+.otp-connectLabel {
+  max-width: 9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.otp-connectChevron {
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+  transition: transform 0.15s ease;
+  flex-shrink: 0;
+}
+
+.otp-connect details[open] .otp-connectChevron {
+  transform: rotate(180deg);
+}
+
+.otp-connectPanel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: min(280px, calc(100vw - 40px));
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  z-index: 30;
+}
+
+.otp-connectRows {
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.otp-connectRow {
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 13px;
+}
+
+.otp-connectRow dt {
+  margin: 0;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.otp-connectRow dd {
+  margin: 0;
+  font-weight: 500;
+  word-break: break-word;
+}
+
+.otp-connectVal--ok {
+  color: var(--green);
+}
+
+.otp-connectVal--warn {
+  color: #b45a08;
+}
+
+.otp-connectVal--bad {
+  color: var(--danger);
+}
+
+.otp-connectMeta {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.otp-connectFooter {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.otp-connectRefresh {
+  width: 100%;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--blue);
+  background: var(--blue-soft);
+  border: 1px solid #d6e4ff;
+  border-radius: 10px;
+}
+
+.otp-connectRefresh:hover:not(:disabled) {
+  background: #e2ecff;
+}
+
+@media (max-width: 600px) {
+  .otp-connectTrigger {
+    padding: 6px 8px;
+    gap: 4px;
+  }
+
+  .otp-connectLabel {
+    display: none;
+  }
+}

@@ -1,0 +1,234 @@
+import { createSignal, onCleanup, Show, type Component } from "solid-js";
+import type { PrintOptions } from "@open-twain-print/sdk";
+import type { ConsoleStore } from "../hooks/useConsole";
+import { protocolLabel } from "../lib/labels";
+import { pdfPrecheck, validatePdfFile } from "../lib/pdfFile";
+
+export type PrintFormState = {
+  offsetX: number;
+  offsetY: number;
+};
+
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function IconUpload(props: { class?: string }) {
+  return (
+    <svg
+      class={props.class}
+      width="28"
+      height="28"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.8"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 3v12" />
+      <path d="M7 8l5-5 5 5" />
+      <path d="M5 21h14" />
+    </svg>
+  );
+}
+
+function clampOffset(n: number): number {
+  if (!Number.isFinite(n)) return 0;
+  return Math.min(10, Math.max(-10, Math.round(n * 10) / 10));
+}
+
+export function printOptionsFromForm(form: PrintFormState): PrintOptions {
+  return {
+    paperTray: "byPassTray",
+    mediaSize: { widthMm: 210, heightMm: 297 },
+    scaling: "none",
+    offsetMm: { x: clampOffset(form.offsetX), y: clampOffset(form.offsetY) },
+    copies: 1,
+    duplex: false,
+    color: true,
+  };
+}
+
+export const PrintPanel: Component<{
+  c: ConsoleStore;
+  pdf: File | null;
+  onPdf: (file: File | null) => void;
+  disabled: boolean;
+  form: PrintFormState;
+  onChange: (patch: Partial<PrintFormState>) => void;
+  fileError: string | null;
+  onFileError: (message: string | null) => void;
+  validating: boolean;
+  onValidating: (v: boolean) => void;
+}> = (props) => {
+  const [dragOver, setDragOver] = createSignal(false);
+  let pickSeq = 0;
+
+  const trayLabel = () => {
+    const trays = props.c.capabilities()?.paperTrays;
+    const id = "byPassTray";
+    return protocolLabel(trays?.includes(id) ? id : (trays?.[0] ?? id));
+  };
+
+  const beginPick = async (file: File | undefined) => {
+    const seq = ++pickSeq;
+    props.onFileError(null);
+    if (!file) return;
+
+    const quick = pdfPrecheck(file);
+    if (quick) {
+      props.onPdf(null);
+      props.onFileError(quick);
+      return;
+    }
+
+    props.onValidating(true);
+    props.onPdf(null);
+    try {
+      const err = await validatePdfFile(file);
+      if (seq !== pickSeq) return;
+      if (err) {
+        props.onPdf(null);
+        props.onFileError(err);
+        return;
+      }
+      props.onPdf(file);
+    } finally {
+      if (seq === pickSeq) props.onValidating(false);
+    }
+  };
+
+  onCleanup(() => {
+    pickSeq += 1;
+  });
+
+  const onDrop = (e: DragEvent) => {
+    e.preventDefault();
+    setDragOver(false);
+    if (props.disabled || props.validating) return;
+    void beginPick(e.dataTransfer?.files?.[0]);
+  };
+
+  const setOffsetX = (raw: number) =>
+    props.onChange({ offsetX: clampOffset(raw) });
+  const setOffsetY = (raw: number) =>
+    props.onChange({ offsetY: clampOffset(raw) });
+
+  return (
+    <div class="ctl-print">
+      <p class="ctl-hint">
+        A4 原尺寸、单面彩色；纸盒 {trayLabel()}。偏移 ±10 mm。
+      </p>
+
+      <div
+        class={`ctl-drop ${dragOver() ? "ctl-drop--drag" : ""} ${props.pdf ? "ctl-drop--has" : ""}`}
+        onDragOver={(e) => {
+          e.preventDefault();
+          if (!props.disabled && !props.validating) setDragOver(true);
+        }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={onDrop}
+      >
+        <Show
+          when={props.pdf}
+          fallback={
+            <>
+              <label class="ctl-drop-hit" for="ctl-print-file">
+                <input
+                  id="ctl-print-file"
+                  type="file"
+                  accept="application/pdf"
+                  disabled={props.disabled || props.validating}
+                  onChange={(e) => void beginPick(e.currentTarget.files?.[0])}
+                />
+                <IconUpload class="ctl-drop-icon" />
+                <p class="ctl-drop-title">
+                  {props.validating ? "正在校验 PDF…" : "拖放 PDF 到此处"}
+                </p>
+                <p class="ctl-drop-sub">或点击选择 · 最大 10 MB · 仅 PDF</p>
+              </label>
+            </>
+          }
+        >
+          {(file) => (
+            <div class="ctl-file-row">
+              <div style={{ "min-width": 0, flex: 1 }}>
+                <p class="ctl-file-name" title={file().name}>
+                  {file().name}
+                </p>
+                <p class="ctl-file-meta">{formatSize(file().size)}</p>
+              </div>
+              <button
+                type="button"
+                class="ctl-clear"
+                disabled={props.disabled || props.validating}
+                onClick={() => {
+                  pickSeq += 1;
+                  props.onFileError(null);
+                  props.onValidating(false);
+                  props.onPdf(null);
+                }}
+              >
+                清除
+              </button>
+            </div>
+          )}
+        </Show>
+      </div>
+
+      <Show when={props.fileError}>
+        {(msg) => (
+          <p class="ctl-err" role="alert">
+            {msg()}
+          </p>
+        )}
+      </Show>
+
+      <div class="ctl-field">
+        <span class="ctl-label">套印偏移 (mm)</span>
+        <div class="ctl-offset-row">
+          <div>
+            <label class="ctl-label" for="ctl-off-x">
+              水平
+            </label>
+            <input
+              id="ctl-off-x"
+              class="ctl-num"
+              style={{ "max-width": "100%" }}
+              type="number"
+              min={-10}
+              max={10}
+              step={0.1}
+              disabled={props.disabled}
+              value={props.form.offsetX}
+              onInput={(e) => setOffsetX(Number(e.currentTarget.value))}
+              onBlur={(e) => setOffsetX(Number(e.currentTarget.value))}
+            />
+          </div>
+          <div>
+            <label class="ctl-label" for="ctl-off-y">
+              垂直
+            </label>
+            <input
+              id="ctl-off-y"
+              class="ctl-num"
+              style={{ "max-width": "100%" }}
+              type="number"
+              min={-10}
+              max={10}
+              step={0.1}
+              disabled={props.disabled}
+              value={props.form.offsetY}
+              onInput={(e) => setOffsetY(Number(e.currentTarget.value))}
+              onBlur={(e) => setOffsetY(Number(e.currentTarget.value))}
+            />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

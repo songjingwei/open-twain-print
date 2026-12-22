@@ -1,0 +1,19 @@
+using System.Text.Json.Serialization;
+using OpenTwainPrint.Core;
+
+namespace OpenTwainPrint.Agent;
+
+[JsonSerializable(typeof(Job))]
+[JsonSerializable(typeof(Job[]))]
+[JsonSerializable(typeof(Page))]
+[JsonSerializable(typeof(Page[]))]
+[JsonSerializable(typeof(DeviceDto))]
+[JsonSerializable(typeof(DeviceDto[]))]
+[JsonSerializable(typeof(CapabilitiesDto))]
+[JsonSerializable(typeof(HealthDto))]
+[JsonSerializable(typeof(VersionDto))]
+[JsonSerializable(typeof(TicketDto))]
+[JsonSerializable(typeof(ErrorEnvelope))]
+[JsonSerializable(typeof(ErrorBody))]
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+internal partial class OtpJsonContext : JsonSerializerContext;
