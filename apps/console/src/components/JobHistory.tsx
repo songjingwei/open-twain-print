@@ -158,7 +158,10 @@ const HistoryRowItem: Component<{
           {kind() === "scan" ? "扫描" : "打印"}
         </span>
       </div>
-      <div class="jh-col-time">{formatTime(job().createdAt)}</div>
+      <div class="jh-col-time" title={job().deviceId}>
+        {formatTime(job().createdAt)}
+        <div>{props.c.devices().find((d) => d.deviceId === job().deviceId)?.name ?? job().deviceId}</div>
+      </div>
       <div class="jh-col-meta">
         <div class="jh-col-detail">{detailLabel()}</div>
         <div class="jh-col-status">

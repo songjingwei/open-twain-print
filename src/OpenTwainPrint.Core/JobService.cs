@@ -7,11 +7,15 @@ public sealed class JobService
     private readonly string _dataDirectory;
     private readonly JobRepository _repository;
     private readonly IDeviceProvider _devices;
-    private readonly SemaphoreSlim _wake = new(0);
+    private readonly SemaphoreSlim _wake = new(0, 1);
     private readonly object _gate = new();
-    private CancellationTokenSource? _activeExecution;
-    private string? _activeJobId;
-    private TaskCompletionSource? _activePauseResume;
+    private readonly Dictionary<string, ActiveExecution> _activeJobs = new(StringComparer.Ordinal);
+
+    private sealed class ActiveExecution(CancellationTokenSource cancellation)
+    {
+        public CancellationTokenSource Cancellation { get; } = cancellation;
+        public TaskCompletionSource? PauseResume { get; set; }
+    }
 
     public JobService(string dataDirectory, IDeviceProvider? devices = null)
     {
@@ -134,18 +138,18 @@ public sealed class JobService
                 throw new JobException(409, "job.notResumable", $"Job is in status '{existing.Status}' and cannot be resumed.");
             }
 
-            if (!string.Equals(_activeJobId, jobId, StringComparison.Ordinal) || _activePauseResume is null)
+            if (!_activeJobs.TryGetValue(jobId, out var execution) || execution.PauseResume is not { } signal)
             {
                 throw new JobException(409, "job.notResumable", "Print job is not actively paused on this worker.");
             }
-
-            resumeSignal = _activePauseResume;
 
             if (!_repository.TryResumePausedPrint(jobId, out var job) || job is null)
             {
                 throw new JobException(409, "job.notResumable", "Job could not be resumed.");
             }
 
+            resumeSignal = signal;
+            execution.PauseResume = null;
             resumed = job;
         }
 
@@ -195,10 +199,9 @@ public sealed class JobService
             }
 
             cancelledJob = job;
-            if (string.Equals(_activeJobId, jobId, StringComparison.Ordinal))
+            if (_activeJobs.TryGetValue(jobId, out var execution))
             {
-                _activeExecution?.Cancel();
-                _activePauseResume?.TrySetCanceled();
+                execution.Cancellation.Cancel();
             }
         }
 
@@ -255,45 +258,76 @@ public sealed class JobService
 
     public async Task RunAsync(CancellationToken token)
     {
-        while (!token.IsCancellationRequested)
+        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var workers = new Dictionary<string, Task>(StringComparer.Ordinal);
+        var wake = _wake.WaitAsync(stopping.Token);
+        try
         {
+            while (!stopping.IsCancellationRequested)
+            {
+                foreach (var (deviceId, worker) in workers.Where(entry => entry.Value.IsCompleted).ToArray())
+                {
+                    workers.Remove(deviceId);
+                    await worker.ConfigureAwait(false);
+                }
+
+                foreach (var deviceId in _repository.ListPendingDeviceIds())
+                {
+                    if (!workers.ContainsKey(deviceId))
+                    {
+                        workers.Add(deviceId, Task.Run(() => RunDeviceAsync(deviceId, stopping.Token)));
+                    }
+                }
+
+                // Reuse the same wait when a device finishes before a submission wakes the dispatcher.
+                await Task.WhenAny(workers.Values.Append(wake)).ConfigureAwait(false);
+                if (wake.IsCompleted)
+                {
+                    wake = _wake.WaitAsync(stopping.Token);
+                }
+            }
+        }
+        finally
+        {
+            await stopping.CancelAsync().ConfigureAwait(false);
+            await Task.WhenAll(workers.Values).ConfigureAwait(false);
+        }
+    }
+
+    private async Task RunDeviceAsync(string deviceId, CancellationToken hostToken)
+    {
+        while (true)
+        {
+            PendingJob pending;
+            ActiveExecution execution;
+            lock (_gate)
+            {
+                if (hostToken.IsCancellationRequested || _repository.ClaimNextPendingJob(deviceId) is not { } next)
+                {
+                    return;
+                }
+
+                pending = next;
+                execution = new ActiveExecution(CancellationTokenSource.CreateLinkedTokenSource(hostToken));
+                _activeJobs.Add(pending.JobId, execution);
+            }
+
             try
             {
-                if (!await _wake.WaitAsync(TimeSpan.FromSeconds(1), token).ConfigureAwait(false))
-                {
-                    continue;
-                }
+                await ExecuteJobAsync(pending, execution.Cancellation.Token, hostToken).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            catch (Exception)
             {
-                break;
+                // Per-job faults are handled inside ExecuteJobAsync.
             }
-
-            while (!token.IsCancellationRequested)
+            finally
             {
-                PendingJob? pending;
                 lock (_gate)
                 {
-                    pending = _repository.ClaimNextPendingJob();
+                    _activeJobs.Remove(pending.JobId);
                 }
 
-                if (pending is null)
-                {
-                    break;
-                }
-
-                try
-                {
-                    await ExecuteJobAsync(pending, token).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (token.IsCancellationRequested)
-                {
-                    break;
-                }
-                catch (Exception)
-                {
-                    // Per-job faults are handled inside ExecuteJobAsync.
-                }
+                execution.Cancellation.Dispose();
             }
         }
     }
@@ -306,28 +340,18 @@ public sealed class JobService
         }
     }
 
-    private async Task ExecuteJobAsync(PendingJob pending, CancellationToken hostToken)
+    private async Task ExecuteJobAsync(PendingJob pending, CancellationToken token, CancellationToken hostToken)
     {
         if (_repository.GetJobStatus(pending.JobId) != JobStatuses.Running)
         {
             return;
         }
 
-        var linked = CancellationTokenSource.CreateLinkedTokenSource(hostToken);
-        lock (_gate)
-        {
-            _activeJobId = pending.JobId;
-            _activeExecution = linked;
-            _activePauseResume = null;
-        }
-
         try
         {
-            var runningEventType = pending.Kind == JobKinds.Scan
-                ? EventTypes.ScanJobStatusChanged
-                : EventTypes.PrintJobStatusChanged;
-            RaiseChanged(new JobEvent(runningEventType, pending.JobId, pending.Revision));
+            RaiseJobStatusChanged(pending.Kind, pending.JobId, pending.Revision);
 
+            token.ThrowIfCancellationRequested();
             if (_repository.GetJobStatus(pending.JobId) != JobStatuses.Running)
             {
                 return;
@@ -335,18 +359,18 @@ public sealed class JobService
 
             if (pending.Kind == JobKinds.Scan)
             {
-                await ExecuteScanAsync(pending, linked.Token).ConfigureAwait(false);
+                await ExecuteScanAsync(pending, token).ConfigureAwait(false);
             }
             else
             {
-                await ExecutePrintAsync(pending, linked.Token).ConfigureAwait(false);
+                await ExecutePrintAsync(pending, token).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (hostToken.IsCancellationRequested)
         {
-            // Host shutdown; do not touch job status.
+            // Startup recovery will handle the interrupted job.
         }
-        catch (OperationCanceledException) when (linked.Token.IsCancellationRequested)
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
             // Job cancellation already persisted.
         }
@@ -357,20 +381,6 @@ public sealed class JobService
         catch (Exception)
         {
             ApplyExecutionFault(pending, null);
-        }
-        finally
-        {
-            lock (_gate)
-            {
-                if (string.Equals(_activeJobId, pending.JobId, StringComparison.Ordinal))
-                {
-                    _activeJobId = null;
-                    _activeExecution = null;
-                    _activePauseResume = null;
-                }
-            }
-
-            linked.Dispose();
         }
     }
 
@@ -491,20 +501,15 @@ public sealed class JobService
         Job paused;
         lock (_gate)
         {
-            if (_repository.GetJobStatus(jobId) != JobStatuses.Running)
+            token.ThrowIfCancellationRequested();
+            if (!_activeJobs.TryGetValue(jobId, out var execution) ||
+                !_repository.TryPausePrint(jobId, errorCode, out var job) || job is null)
             {
                 throw new OperationCanceledException();
             }
 
             pauseResume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            _activePauseResume = pauseResume;
-
-            if (!_repository.TryPausePrint(jobId, errorCode, out var job) || job is null)
-            {
-                _activePauseResume = null;
-                throw new OperationCanceledException();
-            }
-
+            execution.PauseResume = pauseResume;
             paused = job;
         }
 

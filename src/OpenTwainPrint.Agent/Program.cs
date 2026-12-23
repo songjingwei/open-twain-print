@@ -69,6 +69,18 @@ api.MapGet("/devices/{deviceId}/status", (string deviceId, IDeviceProvider devic
             statusCode: StatusCodes.Status404NotFound)
         : Results.Json(DeviceMapping.ToDto(device), OtpJsonContext.Default.DeviceDto));
 
+api.MapGet("/mock/marks.pdf", (int? pages) =>
+{
+    try
+    {
+        return Results.File(MockWorksheet.CreateMarksPdf(pages ?? 1), "application/pdf");
+    }
+    catch (JobException ex)
+    {
+        return HttpErrors.FromException(ex);
+    }
+});
+
 api.MapPost("/scan/jobs", async (HttpRequest request, JobService jobs) =>
     await CreateScanJobAsync(request, jobs, "scan").ConfigureAwait(false));
 

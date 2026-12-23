@@ -33,10 +33,7 @@ public sealed class AdapterTests : IAsyncLifetime
         {
         }
 
-        if (Directory.Exists(_dataDir))
-        {
-            Directory.Delete(_dataDir, recursive: true);
-        }
+        TestDataDirectory.Delete(_dataDir);
     }
 
     [Fact]

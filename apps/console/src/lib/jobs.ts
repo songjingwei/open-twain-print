@@ -18,13 +18,16 @@ export function sortJobs(jobs: Job[]): Job[] {
 
 export function mergeJobList(existing: Job[], incoming: Job[]): Job[] {
   const map = new Map(existing.map((j) => [j.jobId, j] as const));
+  let changed = false;
   for (const job of incoming) {
     const prev = map.get(job.jobId);
-    if (!prev || job.revision >= prev.revision) {
+    if (!prev || job.revision > prev.revision) {
       map.set(job.jobId, job);
+      changed = true;
     }
   }
-  return sortJobs([...map.values()]);
+  // Keep focus and pointer targets on paused jobs during unchanged polls.
+  return changed ? sortJobs([...map.values()]) : existing;
 }
 
 /** Apply WS event hint: returns job to refetch when event may be newer than local state. */

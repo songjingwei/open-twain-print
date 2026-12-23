@@ -172,49 +172,52 @@ internal sealed class JobRepository
         return result as string;
     }
 
-    public PendingJob? ClaimNextPendingJob()
+    public List<string> ListPendingDeviceIds()
     {
         using var connection = Open();
-        using var transaction = connection.BeginTransaction();
-        using var select = connection.CreateCommand();
-        select.Transaction = transaction;
-        select.CommandText = """
-            SELECT job_id, kind, request_json FROM jobs
-            WHERE pending_execution = 1 AND status = $accepted
-            ORDER BY created_at ASC
-            LIMIT 1;
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT DISTINCT device_id FROM jobs
+            WHERE pending_execution = 1 AND status = $accepted;
             """;
-        select.Parameters.AddWithValue("$accepted", JobStatuses.Accepted);
-        using var reader = select.ExecuteReader();
+        command.Parameters.AddWithValue("$accepted", JobStatuses.Accepted);
+        using var reader = command.ExecuteReader();
+        var deviceIds = new List<string>();
+        while (reader.Read())
+        {
+            deviceIds.Add(reader.GetString(0));
+        }
+
+        return deviceIds;
+    }
+
+    public PendingJob? ClaimNextPendingJob(string deviceId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        // SQLite assigns rowids in insertion order, even when submission timestamps match.
+        command.CommandText = """
+            UPDATE jobs SET status = $running, revision = revision + 1, pending_execution = 0
+            WHERE rowid = (
+                SELECT rowid FROM jobs
+                WHERE pending_execution = 1 AND status = $accepted AND device_id = $deviceId
+                ORDER BY rowid
+                LIMIT 1
+            )
+            RETURNING job_id, kind, request_json, revision;
+            """;
+        command.Parameters.AddWithValue("$running", JobStatuses.Running);
+        command.Parameters.AddWithValue("$accepted", JobStatuses.Accepted);
+        command.Parameters.AddWithValue("$deviceId", deviceId);
+        using var reader = command.ExecuteReader();
         if (!reader.Read())
         {
-            transaction.Commit();
             return null;
         }
 
-        var jobId = reader.GetString(0);
-        var kind = reader.GetString(1);
-        var requestJson = reader.GetString(2);
-        reader.Close();
-
-        using var update = connection.CreateCommand();
-        update.Transaction = transaction;
-        update.CommandText = """
-            UPDATE jobs SET status = $running, revision = revision + 1, pending_execution = 0
-            WHERE job_id = $jobId AND status = $accepted;
-            """;
-        update.Parameters.AddWithValue("$running", JobStatuses.Running);
-        update.Parameters.AddWithValue("$accepted", JobStatuses.Accepted);
-        update.Parameters.AddWithValue("$jobId", jobId);
-        var rows = update.ExecuteNonQuery();
-        transaction.Commit();
-        if (rows == 0)
-        {
-            return null;
-        }
-
-        var revision = GetRevision(jobId);
-        return new PendingJob(jobId, kind, requestJson, revision);
+        var pending = new PendingJob(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetInt64(3));
+        reader.Read(); // Finish the update before returning the claimed job.
+        return pending;
     }
 
     public long GetRevision(string jobId)

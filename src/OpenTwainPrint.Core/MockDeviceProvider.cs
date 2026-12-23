@@ -6,7 +6,10 @@ public sealed class MockDeviceProvider : IDeviceProvider
 {
     public const string DefaultDeviceId = "mock-01";
 
-    private readonly DeviceAdapter _device;
+    public const string ScannerId = "mock-scanner";
+    public const string PrinterId = "mock-printer";
+
+    private readonly IReadOnlyList<DeviceAdapter> _devices;
 
     public MockDeviceProvider()
     {
@@ -17,24 +20,30 @@ public sealed class MockDeviceProvider : IDeviceProvider
             PageSizes: ["A4"],
             Formats: ["jpeg"],
             PaperTrays: ["byPassTray"],
-            MaxPages: 50,
+            MaxPages: MockWorksheet.MaxPages,
             MockScanScenarios: MockRequestValidation.AllowedScanScenarios,
             MockPrintScenarios: MockRequestValidation.AllowedPrintScenarios);
 
-        _device = new DeviceAdapter(
-            DefaultDeviceId,
-            "模拟复合机",
-            "online",
-            Mock: true,
-            capabilities,
-            new MockScannerAdapter(),
-            new MockPrinterAdapter());
+        _devices = [
+            new(DefaultDeviceId, "模拟复合机", "online", true, capabilities,
+                new MockScannerAdapter(), new MockPrinterAdapter()),
+            new(ScannerId, "模拟 ADF 扫描仪", "online", true,
+                capabilities with { PaperTrays = [], MockPrintScenarios = null },
+                new MockScannerAdapter(), null),
+            new(PrinterId, "模拟彩色打印机", "online", true,
+                capabilities with
+                {
+                    Dpi = [], ColorModes = [], PaperSources = [], PageSizes = [], Formats = [],
+                    MaxPages = 0, MockScanScenarios = null,
+                },
+                null, new MockPrinterAdapter()),
+        ];
     }
 
-    public IReadOnlyList<DeviceAdapter> Discover() => [_device];
+    public IReadOnlyList<DeviceAdapter> Discover() => _devices;
 
     public DeviceAdapter? Find(string deviceId) =>
-        string.Equals(deviceId, DefaultDeviceId, StringComparison.Ordinal) ? _device : null;
+        _devices.FirstOrDefault(device => device.DeviceId == deviceId);
 }
 
 internal sealed class MockScannerAdapter : IScannerAdapter

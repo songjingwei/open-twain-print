@@ -41,6 +41,8 @@ export interface OtpClient {
   job(kind: Kind, jobId: string): ReturnType<ReturnType<typeof createHttp>["job"]>;
   pages(jobId: string): ReturnType<ReturnType<typeof createHttp>["pages"]>;
   page(jobId: string, pageId: string): Promise<Blob>;
+  /** Generate a synthetic A4 marking layer for the Mock worksheet (1–50 pages). */
+  mockMarksPdf(pages: number): Promise<Blob>;
   scan(options: ScanOptions, key?: string): Promise<Job>;
   print(pdf: Blob, options: PrintOptions, key?: string): Promise<Job>;
   cancel(kind: Kind, jobId: string): Promise<Job>;
@@ -85,6 +87,7 @@ export function createClient(options: ClientOptions = {}): OtpClient {
     job: (kind, jobId) => http.job(kind, jobId),
     pages: (jobId) => http.pages(jobId),
     page: (jobId, pageId) => http.pageBlob(jobId, pageId),
+    mockMarksPdf: (pages) => http.mockMarksPdf(pages),
     scan: submitScan,
     print: submitPrint,
     cancel: (kind, jobId) => http.cancel(kind, jobId),

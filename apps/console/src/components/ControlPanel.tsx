@@ -118,7 +118,7 @@ export const ControlPanel: Component<{
   const canSubmitScan = () =>
     !noDevice() && !scanSubmitBlockedReason(props.c.capabilities());
   const canSubmitPrint = () =>
-    !!props.pdf && !noDevice() && !fileError() && !pdfValidating();
+    !!props.pdf && !noDevice() && !!props.c.capabilities() && !fileError() && !pdfValidating();
 
   const primaryDisabled = () => {
     if (noDevice()) return true;

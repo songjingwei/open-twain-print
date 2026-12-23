@@ -2,6 +2,21 @@ import { describe, expect, it, vi } from "vitest";
 import { createHttp } from "./http.js";
 
 describe("http client", () => {
+  it("loads the requested number of mock marking pages as a protected PDF", async () => {
+    const http = createHttp({
+      baseUrl: "http://127.0.0.1:19876/",
+      console: true,
+      fetchImpl: async (url, init) => {
+        expect(url).toBe("http://127.0.0.1:19876/api/v1/mock/marks.pdf?pages=4");
+        expect(new Headers(init?.headers).get("X-OTP-Console")).toBe("1");
+        return new Response("%PDF-1.4", { headers: { "Content-Type": "application/pdf" } });
+      },
+    });
+    const pdf = await http.mockMarksPdf(4);
+    expect(pdf.type).toBe("application/pdf");
+    expect(await pdf.text()).toBe("%PDF-1.4");
+  });
+
   it("sends console header and idempotency key for scan", async () => {
     const fetchImpl = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
       const url = String(input);

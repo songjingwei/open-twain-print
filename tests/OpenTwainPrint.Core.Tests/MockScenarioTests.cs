@@ -30,10 +30,20 @@ public sealed class MockScenarioTests : IAsyncLifetime
         {
         }
 
-        if (Directory.Exists(_dataDir))
-        {
-            Directory.Delete(_dataDir, recursive: true);
-        }
+        TestDataDirectory.Delete(_dataDir);
+    }
+
+    [Fact]
+    public void SingleFunctionDevices_RejectWrongKindBeforeStorage()
+    {
+        var scan = Parse(ScanRequest().Replace("mock-01", MockDeviceProvider.PrinterId));
+        var print = Parse(PrintMetadata().Replace("mock-01", MockDeviceProvider.ScannerId));
+        Assert.Equal("device.capabilityMismatch", Assert.Throws<JobException>(() =>
+            _service.Submit("scan", "wrong-scan", scan, null)).Code);
+        Assert.Equal("device.capabilityMismatch", Assert.Throws<JobException>(() =>
+            _service.Submit("print", "wrong-print", print, SamplePdf())).Code);
+        Assert.Empty(_service.List("scan"));
+        Assert.Empty(_service.List("print"));
     }
 
     [Fact]

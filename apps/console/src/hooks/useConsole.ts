@@ -1,4 +1,4 @@
-import { createSignal, onCleanup, onMount } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import {
   createClient,
   type Capabilities as ApiCapabilities,
@@ -17,7 +17,6 @@ import {
   type WsState,
 } from "../lib/jobs";
 import { formatUserError } from "../lib/errors";
-import { capabilitiesSignature } from "../lib/labels";
 
 const POLL_MS = 2500;
 
@@ -41,7 +40,7 @@ function normalizeCapabilities(caps: ApiCapabilities): Capabilities {
     paperSources: caps.paperSources,
     pageSizes: caps.pageSizes,
     formats: caps.formats,
-    paperTrays: caps.paperTrays?.length ? caps.paperTrays : ["byPassTray"],
+    paperTrays: caps.paperTrays ?? ["byPassTray"],
     maxPages: caps.maxPages ?? 50,
     mockScanScenarios: caps.mockScanScenarios,
     mockPrintScenarios: caps.mockPrintScenarios,
@@ -65,7 +64,22 @@ export function useConsole() {
   const [serviceOk, setServiceOk] = createSignal<boolean | null>(null);
   const [serviceMode, setServiceMode] = createSignal<string>("");
   const [wsState, setWsState] = createSignal<WsState>("connecting");
-  const [device, setDevice] = createSignal<Device | null>(null);
+  const [devices, setDevices] = createSignal<Device[]>([]);
+  const [mode, setMode] = createSignal<"scan" | "print">("scan");
+  const [selectedIds, setSelectedIds] = createSignal({ scan: "", print: "" });
+  const availableDevices = createMemo(() => devices().filter((dev) =>
+    mode() === "scan" ? dev.canScan !== false : dev.canPrint !== false,
+  ));
+  const device = createMemo(() => {
+    const list = availableDevices();
+    return list.find((dev) => dev.deviceId === selectedIds()[mode()]) ?? list[0] ?? null;
+  });
+
+  function selectDevice(id: string) {
+    if (!availableDevices().some((dev) => dev.deviceId === id)) return;
+    clearError();
+    setSelectedIds((prev) => ({ ...prev, [mode()]: id }));
+  }
   const [capabilities, setCapabilities] = createSignal<Capabilities | null>(null);
   const [scanJobs, setScanJobs] = createSignal<Job[]>([]);
   const [printJobs, setPrintJobs] = createSignal<Job[]>([]);
@@ -150,23 +164,18 @@ export function useConsole() {
     }
   }
 
-  async function loadCapabilitiesForDevice(dev: Device, gen: number) {
-    const caps = normalizeCapabilities(await client.capabilities(dev.deviceId));
-    if (gen !== deviceOpGen) return;
-    setCapabilities((prev) => {
-      if (prev && capabilitiesSignature(prev) === capabilitiesSignature(caps)) {
-        return prev;
-      }
-      return caps;
-    });
-  }
-
-  async function applySelectedDevice(dev: Device | null, gen: number) {
-    setDevice(dev);
+  createEffect(() => {
+    const dev = device();
     setCapabilities(null);
     if (!dev) return;
-    await loadCapabilitiesForDevice(dev, gen);
-  }
+    let stale = false;
+    onCleanup(() => { stale = true; });
+    void client.capabilities(dev.deviceId).then((caps) => {
+      if (!stale) setCapabilities(normalizeCapabilities(caps));
+    }).catch((err) => {
+      if (!stale) setUserError(err);
+    });
+  });
 
   async function refreshService() {
     try {
@@ -187,12 +196,7 @@ export function useConsole() {
       const list = await client.discover();
       if (gen !== deviceOpGen) return;
 
-      const currentId = device()?.deviceId;
-      const dev =
-        (currentId ? list.find((d) => d.deviceId === currentId) : null) ??
-        list[0] ??
-        null;
-      await applySelectedDevice(dev, gen);
+      setDevices(list);
       setLastRefreshAt(new Date());
     } catch (e) {
       if (gen === deviceOpGen) setUserError(e);
@@ -211,8 +215,8 @@ export function useConsole() {
         client.jobs("print"),
       ]);
       if (gen !== jobsOpGen) return;
-      setScanJobs(mergeJobList([], scan));
-      setPrintJobs(mergeJobList([], print));
+      setScanJobs((list) => mergeJobList(list, scan));
+      setPrintJobs((list) => mergeJobList(list, print));
     } catch (e) {
       if (gen === jobsOpGen) setUserError(e);
     }
@@ -326,7 +330,7 @@ export function useConsole() {
 
   async function submitScan(options: ScanOptions) {
     const dev = device();
-    if (!dev || busy() === "scan") return;
+    if (!dev || mode() !== "scan" || !capabilities() || busy() === "scan") return;
     setBusy("scan");
     clearError();
     const key = randomKey("scan");
@@ -349,7 +353,7 @@ export function useConsole() {
 
   async function submitPrint(pdf: Blob, options: PrintOptions) {
     const dev = device();
-    if (!dev || busy() === "print") return;
+    if (!dev || mode() !== "print" || !capabilities() || busy() === "print") return;
     setBusy("print");
     clearError();
     const key = randomKey("print");
@@ -414,8 +418,14 @@ export function useConsole() {
     serviceOk,
     serviceMode,
     wsState,
+    devices,
+    mode,
+    setMode,
+    availableDevices,
+    selectDevice,
     device,
     capabilities,
+    mockMarksPdf: client.mockMarksPdf,
     scanJobs,
     printJobs,
     selectedScanJobId,

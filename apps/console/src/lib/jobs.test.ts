@@ -19,6 +19,13 @@ const base = (partial: Partial<Job> & Pick<Job, "jobId">): Job => ({
 });
 
 describe("mergeJobList", () => {
+  it("preserves the list when polling returns the same or an older revision", () => {
+    const paused = base({ jobId: "p", revision: 3, kind: "print", status: "paused" });
+    const list = [paused];
+    expect(mergeJobList(list, [{ ...paused }])).toBe(list);
+    expect(mergeJobList(list, [{ ...paused, revision: 2, status: "running" }])).toBe(list);
+  });
+
   it("keeps newer revision", () => {
     const a = base({ jobId: "j1", revision: 2, status: "running" });
     const b = base({ jobId: "j1", revision: 5, status: "completed" });

@@ -1,6 +1,6 @@
 namespace OpenTwainPrint.Agent;
 
-public sealed record DeviceDto(string DeviceId, string Name, string Status, bool Mock);
+public sealed record DeviceDto(string DeviceId, string Name, string Status, bool Mock, bool CanScan, bool CanPrint);
 
 public sealed record CapabilitiesDto(
     int[] Dpi,

@@ -75,9 +75,9 @@ internal static class MockRequestValidation
         var mockPages = options.TryGetProperty("mockPages", out var mockPagesElement)
             ? RequireInt(mockPagesElement)
             : 3;
-        if (mockPages < 1 || mockPages > 50)
+        if (mockPages < 1 || mockPages > MockWorksheet.MaxPages)
         {
-            throw new JobException(400, "validation.invalidRequest", "mockPages must be between 1 and 50.");
+            throw new JobException(400, "validation.invalidRequest", $"mockPages must be between 1 and {MockWorksheet.MaxPages}.");
         }
 
         var scenario = ParseScenario(options, "mockScenario", AllowedScanScenarios);

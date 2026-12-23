@@ -1,6 +1,6 @@
 # OpenTwainPrint
 
-本仓库当前为 **本地模拟版（Mock）**：在环回地址提供 HTTP API、WebSocket 事件与模拟设备 `mock-01`，用于本机联调扫描/打印任务流程。控制台静态资源由 Agent 同源托管（`pnpm build` 输出到 `src/OpenTwainPrint.Agent/wwwroot`，该目录不入库）。
+本仓库当前为 **本地模拟版（Mock）**，在环回地址提供 HTTP API、WebSocket 事件与三台模拟设备，用于本机联调扫描和打印任务。控制台静态资源由 Agent 同源托管（`pnpm build` 输出到 `src/OpenTwainPrint.Agent/wwwroot`，该目录不入库）。
 
 > **数据与隐私**：打印上传的 **PDF 与扫描页仅保存在本机** 数据目录（见 `OTP_DATA_DIR`）。请勿使用真实学生个人信息、试卷原件或其它敏感生产数据做联调。
 
@@ -15,6 +15,36 @@
 - `POST /auth/ws-ticket` 一次性短票；`WS /api/v1/events` 首帧 `{ ticket }`，`ready` 后推送任务事件，`ping` / `pong`
 - WebSocket 断开不影响已在执行的任务；事件推送不阻塞设备队列
 - 数据目录：`OTP_DATA_DIR`（未设置时为系统本机应用数据下的 `OpenTwainPrint`），含 SQLite 与任务文件（含打印 PDF 副本）
+
+## 无设备联调
+
+1. 启动 Agent 后打开 `http://127.0.0.1:19876/`，在扫描页顶部选择「模拟 ADF 扫描仪」，按默认 3 页开始扫描。完成后可翻页查看带页码的 A4 算术练习卷。
+2. 切到打印页，选择「模拟彩色打印机」，点击「使用模拟批阅痕迹 PDF」。样张采用当前选中的已完成扫描任务的页数，没有已完成的选中任务时生成 1 页。文件只包含预设的红色对错标记、分数和页码，不读取扫描图像，也不执行 OCR 或实际批阅。切换扫描任务后，控制台会清除旧的模拟样张，手动上传的 PDF 会保留。
+3. 选择「缺纸」并提交模拟打印。打印任务暂停后切回扫描页，仍可使用独立扫描仪。回到任务记录点击「补纸继续」，原打印任务应完成。
+
+| 设备 ID | 用途 |
+| --- | --- |
+| `mock-01` | 默认复合机，兼容原有 SDK 调用 |
+| `mock-scanner` | 仅扫描，模拟 ADF 自动进纸 |
+| `mock-printer` | 仅打印，支持缺纸暂停和恢复 |
+
+设备列表的 `canScan` 与 `canPrint` 标明可用功能。控制台分别记住当前会话的扫描和打印选择。同一设备的任务按提交顺序执行，不同设备独立运行。模拟打印会校验请求参数并保存输入 PDF，预览显示原文件，不模拟打印机光栅化、机械偏移或实际出纸。
+
+可用 `GET /api/v1/mock/marks.pdf?pages=3` 获取 1–50 页的 A4 测试 PDF，省略页数时默认 1 页。此接口也需要 `X-OTP-Console: 1`。在同源页面中，SDK 可按以下方式试跑。
+
+```ts
+const client = createClient();
+const scan = await client.scan({ deviceId: "mock-scanner", mockPages: 3 });
+let snapshot = scan;
+const deadline = Date.now() + 30_000;
+while (["accepted", "running"].includes(snapshot.status) && Date.now() < deadline) {
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  snapshot = await client.job("scan", scan.jobId);
+}
+if (snapshot.status !== "completed") throw new Error(`扫描未完成 ${snapshot.status}`);
+const marks = await client.mockMarksPdf(snapshot.pageCount);
+await client.print(marks, { deviceId: "mock-printer" });
+```
 
 ## 尚未实现
 

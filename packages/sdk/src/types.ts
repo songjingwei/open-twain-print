@@ -45,6 +45,9 @@ export interface Device {
   name: string;
   status: string;
   mock?: boolean;
+  /** Older Agents omit both flags and expose a multifunction device. */
+  canScan?: boolean;
+  canPrint?: boolean;
 }
 
 export interface ScanPageSize {

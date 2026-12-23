@@ -31,10 +31,7 @@ public sealed class JobServiceTests : IAsyncLifetime
             // expected
         }
 
-        if (Directory.Exists(_dataDir))
-        {
-            Directory.Delete(_dataDir, recursive: true);
-        }
+        TestDataDirectory.Delete(_dataDir);
     }
 
     [Fact]
@@ -143,10 +140,7 @@ public sealed class JobServiceTests : IAsyncLifetime
         }
         finally
         {
-            if (Directory.Exists(dataDir))
-            {
-                Directory.Delete(dataDir, recursive: true);
-            }
+            TestDataDirectory.Delete(dataDir);
         }
     }
 

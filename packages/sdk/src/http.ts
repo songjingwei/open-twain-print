@@ -190,6 +190,15 @@ export function createHttp(runtime: HttpRuntime) {
       return response.blob();
     },
 
+    async mockMarksPdf(pages: number): Promise<Blob> {
+      const response = await fetchImpl(
+        joinUrl(runtime.baseUrl, `${API_PREFIX}/mock/marks.pdf?pages=${encodeURIComponent(pages)}`),
+        { headers: protectedHeaders(runtime) },
+      );
+      if (!response.ok) throw await OtpError.fromResponse(response);
+      return response.blob();
+    },
+
     async scanJob(
       options: ScanOptions,
       idempotencyKey: string,

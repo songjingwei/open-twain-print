@@ -121,6 +121,13 @@
   font-weight: 500;
 }
 
+.ctl-sample {
+  width: 100%;
+  margin: 0 0 12px;
+  color: var(--blue);
+  background: var(--blue-soft);
+}
+
 .ctl-opt:hover:not(:disabled) {
   border-color: #c5d0e4;
   background: var(--blue-soft);

@@ -9,6 +9,7 @@ import {
   mockPrintScenarioLabel,
 } from "../lib/mockScenarios";
 import { pdfPrecheck, validatePdfFile } from "../lib/pdfFile";
+import { formatUserError } from "../lib/errors";
 
 export type PrintFormState = {
   offsetX: number;
@@ -105,6 +106,45 @@ export const PrintPanel: Component<{
       }
     }
   });
+
+  const samplePages = () => {
+    const job = props.c.scanJobs().find((j) => j.jobId === props.c.selectedScanJobId());
+    return job?.status === "completed" && job.pageCount > 0 ? job.pageCount : 1;
+  };
+
+  const sampleKey = () => `${props.c.selectedScanJobId() ?? ""}:${samplePages()}`;
+  let sample: { key: string; file: File } | undefined;
+  createEffect(() => {
+    const key = sampleKey();
+    if (sample && sample.key !== key) {
+      if (props.pdf === sample.file) props.onPdf(null);
+      sample = undefined;
+    }
+  });
+
+  const loadSample = async () => {
+    const key = sampleKey();
+    const pages = samplePages();
+    const seq = ++pickSeq;
+    props.onFileError(null);
+    props.onValidating(true);
+    try {
+      const blob = await props.c.mockMarksPdf(pages);
+      const file = new File([blob], `模拟批阅痕迹-${pages}页.pdf`, { type: blob.type });
+      const err = await validatePdfFile(file);
+      if (seq !== pickSeq || key !== sampleKey()) return;
+      if (err) {
+        props.onFileError(err);
+        return;
+      }
+      sample = { key, file };
+      props.onPdf(file);
+    } catch (err) {
+      if (seq === pickSeq) props.onFileError(formatUserError(err));
+    } finally {
+      if (seq === pickSeq) props.onValidating(false);
+    }
+  };
 
   const beginPick = async (file: File | undefined) => {
     const seq = ++pickSeq;
@@ -211,6 +251,17 @@ export const PrintPanel: Component<{
           )}
         </Show>
       </div>
+
+      <Show when={props.c.device()?.mock && !props.pdf}>
+        <button
+          type="button"
+          class="ctl-opt ctl-sample"
+          disabled={props.disabled || props.validating}
+          onClick={() => void loadSample()}
+        >
+          使用模拟批阅痕迹 PDF（{samplePages()} 页）
+        </button>
+      </Show>
 
       <Show when={props.fileError}>
         {(msg) => (

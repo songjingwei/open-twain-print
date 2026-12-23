@@ -51,7 +51,7 @@ export const ScanPanel: Component<{
     const caps = props.c.capabilities();
     const dev = props.c.device();
     const deviceId = dev?.deviceId ?? "";
-    if (!caps) return;
+    if (!caps || props.c.mode() !== "scan") return;
     const sig = capabilitiesSignature(caps);
     setDpiChoices(caps.dpi);
     setColorChoices(caps.colorModes as ("grayscale" | "color")[]);

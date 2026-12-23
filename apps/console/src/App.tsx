@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
 import type { Component } from "solid-js";
 import { useConsole, type ConsoleStore } from "./hooks/useConsole";
 import { StatusBar } from "./components/StatusBar";
@@ -108,7 +108,7 @@ function RefreshGlyph() {
 }
 
 const AppShell: Component<{ c: ConsoleStore }> = (props) => {
-  const [mode, setMode] = createSignal<"scan" | "print">("scan");
+  const { mode, setMode } = props.c;
   const [pdf, setPdf] = createSignal<File | null>(null);
   const [consoleRefreshing, setConsoleRefreshing] = createSignal(false);
   let previewAnchor: HTMLDivElement | undefined;
@@ -168,7 +168,23 @@ const AppShell: Component<{ c: ConsoleStore }> = (props) => {
             <DeviceMfpIllustration />
             <div class="otp-deviceCopy">
               <div class="otp-deviceTitleRow">
-                <h1 class="otp-deviceName">{deviceName()}</h1>
+                <h1 class="otp-deviceName">
+                  <Show when={props.c.availableDevices().length > 1} fallback={deviceName()}>
+                    <select
+                      aria-label={mode() === "scan" ? "选择扫描设备" : "选择打印设备"}
+                      disabled={devicesBusy()}
+                      onChange={(e) => props.c.selectDevice(e.currentTarget.value)}
+                    >
+                      <For each={props.c.availableDevices()}>
+                        {(dev) => (
+                          <option value={dev.deviceId} selected={props.c.device()?.deviceId === dev.deviceId}>
+                            {dev.name}
+                          </option>
+                        )}
+                      </For>
+                    </select>
+                  </Show>
+                </h1>
                 {deviceOnline() && (
                   <span class="otp-onlineBadge">
                     <i aria-hidden="true" />
