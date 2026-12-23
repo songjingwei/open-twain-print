@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@open-twain-print/sdk": "workspace:*",
+    "pdfjs-dist": "^5.7.284",
     "solid-js": "^1.9.5"
   },
   "devDependencies": {

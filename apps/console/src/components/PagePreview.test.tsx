@@ -4,6 +4,21 @@ import { render } from "solid-js/web";
 import type { Page } from "@open-twain-print/sdk";
 import type { ConsoleStore } from "../hooks/useConsole";
 import { PagePreview } from "./PagePreview";
+import { openOverlayPdf } from "../lib/overlayPdf";
+
+vi.mock("../lib/overlayPdf", () => ({ openOverlayPdf: vi.fn() }));
+
+function localPdf() {
+  const file = new File(["%PDF-1"], "marks.pdf", { type: "application/pdf" });
+  return Object.assign(file, { arrayBuffer: async () => new ArrayBuffer(8) });
+}
+
+function loadScanImage() {
+  const image = document.querySelector<HTMLImageElement>(".pp-overlay-original")!;
+  Object.defineProperties(image, { naturalWidth: { value: 2100 }, naturalHeight: { value: 2970 } });
+  image.dispatchEvent(new Event("load"));
+  return image;
+}
 
 function tick() {
   return new Promise<void>((r) => queueMicrotask(() => r()));
@@ -15,7 +30,7 @@ function createMockConsole(opts?: {
   previewUrls?: Record<string, string>;
 }) {
   const [selectedScanJobId, setSelectedScanJobId] = createSignal<string | null>(
-    opts?.jobId ?? "job-1",
+    opts?.jobId === undefined ? "job-1" : opts.jobId,
   );
   const [pages, setPages] = createSignal<Page[]>(
     opts?.pages ?? [
@@ -33,6 +48,7 @@ function createMockConsole(opts?: {
 
   const c = {
     selectedScanJobId,
+    scanJobs: () => [{ jobId: selectedScanJobId(), status: "completed", pageCount: pages().length }],
     pages,
     previewUrls,
     busy,
@@ -59,6 +75,94 @@ describe("PagePreview", () => {
     dispose = undefined;
     document.body.innerHTML = "";
     vi.restoreAllMocks();
+    vi.mocked(openOverlayPdf).mockReset();
+  });
+
+  it("matches page numbers, cancels stale rendering and updates layer controls without rerendering", async () => {
+    const { c } = createMockConsole();
+    const [offset, setOffset] = createSignal({ x: 0, y: 0 });
+    let finishFirst!: () => void;
+    const pending = new Promise<void>((resolve) => { finishFirst = resolve; });
+    const cancelFirst = vi.fn();
+    const renderFirst = vi.fn(() => ({ promise: pending, cancel: cancelFirst }));
+    const renderSecond = vi.fn(() => ({ promise: Promise.resolve(), cancel: vi.fn() }));
+    const getPage = vi.fn(async (number: number) => ({
+      getViewport: () => ({ width: 210 * 72 / 25.4, height: 297 * 72 / 25.4 }),
+      render: number === 1 ? renderFirst : renderSecond,
+      cleanup: vi.fn(),
+    }));
+    const destroy = vi.fn(async () => {});
+    vi.mocked(openOverlayPdf).mockReturnValue({
+      promise: Promise.resolve({ numPages: 2, getPage }), destroy,
+    } as unknown as ReturnType<typeof openOverlayPdf>);
+    const file = localPdf();
+    dispose = render(() => <PagePreview c={c} mode="print" pdf={file} offsetMm={offset()} />, document.body);
+    expect(loadScanImage().alt).toBe("扫描第 1 页");
+    await vi.waitFor(() => expect(renderFirst).toHaveBeenCalledTimes(1));
+    expect(document.querySelector(".pp-overlay-marks canvas")).toBeNull();
+
+    document.querySelector<HTMLButtonElement>('[aria-label="下一页"]')!.click();
+    expect(pageLabel()).toBe("2 / 2");
+    expect(loadScanImage().alt).toBe("扫描第 2 页");
+    await vi.waitFor(() => expect(document.querySelector(".pp-overlay-marks canvas")).toBeTruthy());
+    expect(cancelFirst).toHaveBeenCalledTimes(1);
+    expect(getPage.mock.calls).toEqual([[1], [2]]);
+    const canvas = document.querySelector<HTMLCanvasElement>(".pp-overlay-marks canvas")!;
+    finishFirst();
+    await tick();
+    expect(document.querySelector(".pp-overlay-marks canvas")).toBe(canvas);
+
+    setOffset({ x: 4.2, y: -5.94 });
+    const range = document.querySelector<HTMLInputElement>('input[type="range"]')!;
+    range.value = "60";
+    range.dispatchEvent(new Event("input", { bubbles: true }));
+    const layer = canvas.parentElement!;
+    expect(parseFloat(layer.style.left)).toBeCloseTo(2);
+    expect(parseFloat(layer.style.top)).toBeCloseTo(-2);
+    expect(layer.style.opacity).toBe("0.4");
+    const visibility = document.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    visibility.click();
+    expect(document.querySelector(".pp-overlay-marks canvas")).toBeNull();
+    visibility.click();
+    expect(document.querySelector(".pp-overlay-marks canvas")).toBe(canvas);
+    expect(renderSecond).toHaveBeenCalledTimes(1);
+
+    const toggle = document.querySelector<HTMLButtonElement>(".pp-view-toggle")!;
+    toggle.click();
+    expect(document.querySelector("#pp-heading")?.textContent).toBe("普通 PDF 预览");
+    expect(document.querySelector('object[type="application/pdf"]')).toBeTruthy();
+    expect(destroy).toHaveBeenCalledOnce();
+    expect(canvas.width).toBe(0);
+    expect(toggle.textContent).toBe("叠加预览");
+  });
+
+  it("warns about mismatched counts and never renders overlapping page numbers", async () => {
+    const { c } = createMockConsole();
+    const getPage = vi.fn();
+    vi.mocked(openOverlayPdf).mockReturnValue({
+      promise: Promise.resolve({ numPages: 1, getPage }), destroy: vi.fn(async () => {}),
+    } as unknown as ReturnType<typeof openOverlayPdf>);
+    const file = localPdf();
+    dispose = render(() => <PagePreview c={c} mode="print" pdf={file} offsetMm={{ x: 0, y: 0 }} />, document.body);
+    await vi.waitFor(() => expect(document.querySelector('[role="alert"]')?.textContent).toContain("页数不一致"));
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("扫描原卷 2 页，PDF 1 页");
+    expect(loadScanImage().alt).toBe("扫描第 1 页");
+    document.querySelector<HTMLButtonElement>('[aria-label="下一页"]')!.click();
+    expect(loadScanImage().alt).toBe("扫描第 2 页");
+    expect(getPage).not.toHaveBeenCalled();
+    expect(document.querySelector(".pp-overlay-marks canvas")).toBeNull();
+  });
+
+  it("reports a PDF loading failure while keeping the original scan visible", async () => {
+    const { c } = createMockConsole();
+    vi.mocked(openOverlayPdf).mockImplementation(() => {
+      throw new Error("invalid PDF");
+    });
+    const file = localPdf();
+    dispose = render(() => <PagePreview c={c} mode="print" pdf={file} offsetMm={{ x: 0, y: 0 }} />, document.body);
+    await vi.waitFor(() => expect(document.querySelector('[role="alert"]')?.textContent).toContain("无法读取 PDF"));
+    expect(loadScanImage().alt).toBe("扫描第 1 页");
+    expect(document.querySelector<HTMLButtonElement>(".pp-view-toggle")?.textContent).toBe("普通 PDF 预览");
   });
 
   it("stays on page 2 when more pages arrive, resets when scan job changes", async () => {
@@ -69,7 +173,7 @@ describe("PagePreview", () => {
 
     dispose = createRoot((d) => {
       render(
-        () => <PagePreview c={c} mode={mode()} pdf={pdf()} />,
+        () => <PagePreview c={c} mode={mode()} pdf={pdf()} offsetMm={{ x: 0, y: 0 }} />,
         document.body,
       );
       return d;
@@ -114,7 +218,7 @@ describe("PagePreview", () => {
 
     dispose = createRoot((d) => {
       render(
-        () => <PagePreview c={c} mode={mode()} pdf={pdf()} />,
+        () => <PagePreview c={c} mode={mode()} pdf={pdf()} offsetMm={{ x: 0, y: 0 }} />,
         document.body,
       );
       return d;

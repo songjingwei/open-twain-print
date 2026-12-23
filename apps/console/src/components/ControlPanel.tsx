@@ -24,12 +24,6 @@ const defaultScanForm = (): ScanFormState => ({
   mockFaultPage: 1,
 });
 
-const defaultPrintForm = (): PrintFormState => ({
-  offsetX: 0,
-  offsetY: 0,
-  mockScenario: "",
-});
-
 function IconScan(props: { class?: string }) {
   return (
     <svg
@@ -98,18 +92,15 @@ export const ControlPanel: Component<{
   onMode: (m: ControlMode) => void;
   pdf: File | null;
   onPdf: (file: File | null) => void;
+  printForm: PrintFormState;
+  onPrintChange: (patch: Partial<PrintFormState>) => void;
 }> = (props) => {
   const [scanForm, setScanForm] = createSignal<ScanFormState>(defaultScanForm());
-  const [printForm, setPrintForm] = createSignal<PrintFormState>(
-    defaultPrintForm(),
-  );
   const [fileError, setFileError] = createSignal<string | null>(null);
   const [pdfValidating, setPdfValidating] = createSignal(false);
 
   const patchScan = (patch: Partial<ScanFormState>) =>
     setScanForm((prev) => ({ ...prev, ...patch }));
-  const patchPrint = (patch: Partial<PrintFormState>) =>
-    setPrintForm((prev) => ({ ...prev, ...patch }));
 
   const scanBusy = () => props.c.busy() === "scan";
   const printBusy = () => props.c.busy() === "print";
@@ -164,7 +155,7 @@ export const ControlPanel: Component<{
     if (!file) return;
     void props.c.submitPrint(
       file,
-      printOptionsFromForm(printForm(), ctx),
+      printOptionsFromForm(props.printForm, ctx),
     );
   };
 
@@ -224,8 +215,8 @@ export const ControlPanel: Component<{
             pdf={props.pdf}
             onPdf={props.onPdf}
             disabled={printBusy() || noDevice()}
-            form={printForm()}
-            onChange={patchPrint}
+            form={props.printForm}
+            onChange={props.onPrintChange}
             fileError={fileError()}
             onFileError={setFileError}
             validating={pdfValidating()}

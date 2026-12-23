@@ -6,13 +6,16 @@ import {
   Show,
   type Component,
 } from "solid-js";
+import type { PrintOffsetMm } from "@open-twain-print/sdk";
 import type { ConsoleStore } from "../hooks/useConsole";
+import { OverlayPreview } from "./OverlayPreview";
 import "./preview.css";
 
 export interface PagePreviewProps {
   c: ConsoleStore;
   mode: "scan" | "print";
   pdf: File | null;
+  offsetMm: PrintOffsetMm;
 }
 
 function IconChevronLeft() {
@@ -163,6 +166,13 @@ export const PagePreview: Component<PagePreviewProps> = (props) => {
   const [pageIndex, setPageIndex] = createSignal(0);
   const [pdfUrl, setPdfUrl] = createSignal<string | null>(null);
   const [pdfRejected, setPdfRejected] = createSignal(false);
+  const [preferOverlay, setPreferOverlay] = createSignal(true);
+  const overlayCandidate = () => {
+    if (props.mode !== "print" || !props.c.selectedScanJobId()) return null;
+    return props.pdf?.type === "application/pdf" ? props.pdf : null;
+  };
+  const overlayFile = () => preferOverlay() ? overlayCandidate() : null;
+  const selectedJob = () => props.c.scanJobs().find((job) => job.jobId === props.c.selectedScanJobId());
 
   const sortedPages = createMemo(() =>
     [...props.c.pages()].sort((a, b) => a.sequence - b.sequence),
@@ -190,7 +200,7 @@ export const PagePreview: Component<PagePreviewProps> = (props) => {
     const file = props.pdf;
     let objectUrl: string | null = null;
 
-    if (mode !== "print") {
+    if (mode !== "print" || overlayFile()) {
       setPdfRejected(false);
       setPdfUrl(null);
       return;
@@ -236,7 +246,11 @@ export const PagePreview: Component<PagePreviewProps> = (props) => {
     a.click();
   };
 
-  const title = () => (props.mode === "scan" ? "扫描预览" : "打印预览");
+  const title = () => {
+    if (props.mode === "scan") return "扫描预览";
+    if (overlayFile()) return "套印叠加预览";
+    return pdfUrl() ? "普通 PDF 预览" : "打印预览";
+  };
 
   const goPrev = () => setPageIndex((i) => Math.max(0, i - 1));
   const goNext = () =>
@@ -309,8 +323,18 @@ export const PagePreview: Component<PagePreviewProps> = (props) => {
             </button>
           </div>
         </Show>
+        <Show when={overlayCandidate()}>
+          <button type="button" class="pp-fallback-dl pp-view-toggle"
+            onClick={() => setPreferOverlay((value) => !value)}>
+            {overlayFile() ? "普通 PDF 预览" : "叠加预览"}
+          </button>
+        </Show>
       </header>
 
+      <Show when={pdfUrl() && !props.c.selectedScanJobId()}>
+        <p class="pp-overlay-status pp-loading">在任务记录中查看扫描原卷，再返回打印即可叠加预览。</p>
+      </Show>
+      <Show when={!overlayFile()}>
       <div class="pp-body">
         <div class="pp-canvas">
           <Show
@@ -420,6 +444,14 @@ export const PagePreview: Component<PagePreviewProps> = (props) => {
           </Show>
         </div>
       </div>
+      </Show>
+      <Show keyed when={overlayFile()}>
+        {(file) => (
+          <OverlayPreview file={file} jobId={props.c.selectedScanJobId()} job={selectedJob()}
+            pages={sortedPages()} previewUrls={props.c.previewUrls()} pagesLoading={props.c.busy() === "pages"}
+            offsetMm={props.offsetMm} />
+        )}
+      </Show>
     </section>
   );
 };

@@ -1,5 +1,5 @@
 import { createEffect, createSignal, For, onCleanup, Show, type Component } from "solid-js";
-import type { MockPrintScenario, PrintOptions } from "@open-twain-print/sdk";
+import type { MockPrintScenario, PrintOffsetMm, PrintOptions } from "@open-twain-print/sdk";
 import type { ConsoleStore } from "../hooks/useConsole";
 import { resolvedPrintPaperTray } from "../lib/deviceOptions";
 import { protocolLabel } from "../lib/labels";
@@ -10,6 +10,7 @@ import {
 } from "../lib/mockScenarios";
 import { pdfPrecheck, validatePdfFile } from "../lib/pdfFile";
 import { formatUserError } from "../lib/errors";
+import { A4 } from "../lib/overlayGeometry";
 
 export type PrintFormState = {
   offsetX: number;
@@ -49,6 +50,10 @@ function clampOffset(n: number): number {
   return Math.min(10, Math.max(-10, Math.round(n * 10) / 10));
 }
 
+export function printOffsetFromForm(form: PrintFormState): PrintOffsetMm {
+  return { x: clampOffset(form.offsetX), y: clampOffset(form.offsetY) };
+}
+
 export function printOptionsFromForm(
   form: PrintFormState,
   ctx?: {
@@ -59,9 +64,9 @@ export function printOptionsFromForm(
 ): PrintOptions {
   const base: PrintOptions = {
     paperTray: resolvedPrintPaperTray(ctx?.caps ?? null),
-    mediaSize: { widthMm: 210, heightMm: 297 },
+    mediaSize: { ...A4 },
     scaling: "none",
-    offsetMm: { x: clampOffset(form.offsetX), y: clampOffset(form.offsetY) },
+    offsetMm: printOffsetFromForm(form),
     copies: 1,
     duplex: false,
     color: true,

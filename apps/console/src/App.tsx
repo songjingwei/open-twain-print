@@ -5,6 +5,7 @@ import { StatusBar } from "./components/StatusBar";
 import { ControlPanel } from "./components/ControlPanel";
 import { PagePreview } from "./components/PagePreview";
 import { JobHistory } from "./components/JobHistory";
+import { printOffsetFromForm, type PrintFormState } from "./components/PrintPanel";
 import "./shell.css";
 
 function BrandMark() {
@@ -110,6 +111,7 @@ function RefreshGlyph() {
 const AppShell: Component<{ c: ConsoleStore }> = (props) => {
   const { mode, setMode } = props.c;
   const [pdf, setPdf] = createSignal<File | null>(null);
+  const [printForm, setPrintForm] = createSignal<PrintFormState>({ offsetX: 0, offsetY: 0, mockScenario: "" });
   const [consoleRefreshing, setConsoleRefreshing] = createSignal(false);
   let previewAnchor: HTMLDivElement | undefined;
 
@@ -236,9 +238,11 @@ const AppShell: Component<{ c: ConsoleStore }> = (props) => {
             onMode={setMode}
             pdf={pdf()}
             onPdf={setPdf}
+            printForm={printForm()}
+            onPrintChange={(patch) => setPrintForm((prev) => ({ ...prev, ...patch }))}
           />
           <div class="otp-previewAnchor" ref={previewAnchor}>
-            <PagePreview c={props.c} mode={mode()} pdf={pdf()} />
+            <PagePreview c={props.c} mode={mode()} pdf={pdf()} offsetMm={printOffsetFromForm(printForm())} />
           </div>
         </div>
 

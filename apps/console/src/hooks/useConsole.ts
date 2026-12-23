@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import {
   createClient,
+  OtpError,
   type Capabilities as ApiCapabilities,
   type Device,
   type Job,
@@ -19,6 +20,7 @@ import {
 import { formatUserError } from "../lib/errors";
 
 const POLL_MS = 2500;
+const SELECTED_SCAN = "otp.selectedScan";
 
 /** UI-normalized device capabilities (defaults for optional API fields). */
 export interface Capabilities {
@@ -93,6 +95,13 @@ export function useConsole() {
   let deviceOpGen = 0;
   let jobsOpGen = 0;
   let pagesOpGen = 0;
+  let syncing = false;
+  let syncAgain = false;
+  let disposed = false;
+  let pollingBlocked = false;
+  let polling = false;
+  let pageError: string | null = null;
+  const [printing, setPrinting] = createSignal(false);
   let pollTimer: ReturnType<typeof setInterval> | undefined;
   let unwatch: (() => void) | undefined;
 
@@ -101,11 +110,20 @@ export function useConsole() {
   }
 
   function setUserError(err: unknown) {
+    if (err instanceof OtpError && err.isUnauthorized()) pollingBlocked = true;
     setError(formatUserError(err));
+  }
+
+  function clearPageError() {
+    if (pageError && error() === pageError) clearError();
+    pageError = null;
   }
 
   function resetScanPreviewState() {
     pagesOpGen += 1;
+    syncing = syncAgain = false;
+    setBusy((b) => releaseBusy(b, "pages"));
+    clearPageError();
     previews.clear();
     setPreviewUrls({});
     setPages([]);
@@ -135,10 +153,14 @@ export function useConsole() {
   }
 
   async function syncPagesForJob(jobId: string) {
+    if (disposed || selectedScanJobId() !== jobId) return;
+    if (syncing) {
+      syncAgain = true;
+      return;
+    }
+    syncing = true;
     const gen = pagesOpGen;
-    const hadAny = pages().length > 0;
-    if (!hadAny) setBusy((b) => b ?? "pages");
-    clearError();
+    if (!pages().length) setBusy((b) => b ?? "pages");
     try {
       const list = await client.pages(jobId);
       if (gen !== pagesOpGen || selectedScanJobId() !== jobId) return;
@@ -149,17 +171,27 @@ export function useConsole() {
       if (missing.length > 0) {
         setBusy((b) => b ?? "pages");
         for (const p of missing) {
+          if (gen !== pagesOpGen) return;
           await fetchPageBlob(jobId, p, gen);
         }
       }
 
       if (gen !== pagesOpGen || selectedScanJobId() !== jobId) return;
       setPreviewUrls(urlsForPages(sorted));
+      clearPageError();
     } catch (e) {
-      if (gen === pagesOpGen) setUserError(e);
+      if (gen === pagesOpGen) {
+        setUserError(e);
+        pageError = error();
+      }
     } finally {
       if (gen === pagesOpGen) {
+        syncing = false;
         setBusy((b) => releaseBusy(b, "pages"));
+        if (syncAgain) {
+          syncAgain = false;
+          void syncPagesForJob(jobId);
+        }
       }
     }
   }
@@ -217,6 +249,10 @@ export function useConsole() {
       if (gen !== jobsOpGen) return;
       setScanJobs((list) => mergeJobList(list, scan));
       setPrintJobs((list) => mergeJobList(list, print));
+      if (!selectedScanJobId() && !disposed) {
+        const saved = sessionStorage.getItem(SELECTED_SCAN);
+        if (saved && scan.some((job) => job.jobId === saved)) selectScanJob(saved);
+      }
     } catch (e) {
       if (gen === jobsOpGen) setUserError(e);
     }
@@ -241,22 +277,21 @@ export function useConsole() {
     return [...scanJobs(), ...printJobs()].some((j) => isActiveStatus(j.status));
   }
 
-  function shouldSyncScanPages(job: Job | undefined): boolean {
-    if (!job) return false;
-    if (job.status === "cancelled") return false;
-    return true;
-  }
-
   function startPolling() {
-    stopPolling();
+    if (disposed || pollTimer !== undefined) return;
     pollTimer = setInterval(async () => {
-      if (!hasActiveJobs()) return;
-      await refreshJobLists();
-      const id = selectedScanJobId();
-      if (!id) return;
-      const job = scanJobs().find((j) => j.jobId === id);
-      if (shouldSyncScanPages(job)) {
-        await syncPagesForJob(id);
+      if (polling || pollingBlocked) return;
+      polling = true;
+      try {
+        if (hasActiveJobs() || wsState() === "degraded") await refreshJobLists();
+        const id = selectedScanJobId();
+        if (!id || syncing || pollingBlocked) return;
+        const job = scanJobs().find((j) => j.jobId === id);
+        if (job && (pages().length < job.pageCount || pages().some(p => !previews.get(p.pageId)))) {
+          await syncPagesForJob(id);
+        }
+      } finally {
+        polling = false;
       }
     }, POLL_MS);
   }
@@ -292,7 +327,7 @@ export function useConsole() {
     if (event.type === "scan.jobStatusChanged") {
       const job =
         updatedJob ?? scanJobs().find((j) => j.jobId === event.jobId);
-      if (job && selectedScanJobId() === event.jobId && shouldSyncScanPages(job)) {
+      if (job && selectedScanJobId() === event.jobId) {
         await syncPagesForJob(event.jobId);
       }
     }
@@ -306,6 +341,7 @@ export function useConsole() {
     const prev = wsState();
     setWsState(state);
     if (state === "connected" && prev !== "connected") {
+      pollingBlocked = false;
       void (async () => {
         await initialSnapshot();
         const id = selectedScanJobId();
@@ -323,6 +359,8 @@ export function useConsole() {
   });
 
   onCleanup(() => {
+    disposed = true;
+    pagesOpGen += 1;
     unwatch?.();
     stopPolling();
     previews.clear();
@@ -340,9 +378,7 @@ export function useConsole() {
         key,
       );
       setScanJobs((list) => mergeJobList(list, [job]));
-      resetScanPreviewState();
-      setSelectedScanJobId(job.jobId);
-      void syncPagesForJob(job.jobId);
+      selectScanJob(job.jobId);
       startPolling();
     } catch (e) {
       setUserError(e);
@@ -353,22 +389,33 @@ export function useConsole() {
 
   async function submitPrint(pdf: Blob, options: PrintOptions) {
     const dev = device();
-    if (!dev || mode() !== "print" || !capabilities() || busy() === "print") return;
-    setBusy("print");
+    if (!dev || mode() !== "print" || !capabilities() || printing()) return;
+    setPrinting(true);
     clearError();
-    const key = randomKey("print");
+    const request = { ...options, deviceId: dev.deviceId };
+    let submitted = false;
     try {
-      const job = await client.print(
-        pdf,
-        { ...options, deviceId: dev.deviceId },
-        key,
-      );
+      // Remember only a fingerprint and the key, never the PDF. A lost response
+      // can then be reconciled even after reloading this tab.
+      const bytes = await new Blob([JSON.stringify(request), pdf]).arrayBuffer();
+      const digest = await crypto.subtle.digest("SHA-256", bytes);
+      const pending = `otp.print.${Array.from(new Uint8Array(digest)).join("-")}`;
+      const key = sessionStorage.getItem(pending) ?? randomKey("print");
+      sessionStorage.setItem(pending, key);
+      submitted = true;
+      const job = await client.print(pdf, request, key);
+      sessionStorage.removeItem(pending);
       setPrintJobs((list) => mergeJobList(list, [job]));
       startPolling();
     } catch (e) {
-      setUserError(e);
+      if (submitted && (!(e instanceof OtpError) || e.status >= 500)) {
+        setError("打印提交结果未确认。请先核对任务记录，如需重试，请在本标签页使用相同设备、PDF 和参数重新提交。");
+        void refreshJobLists();
+      } else {
+        setUserError(e);
+      }
     } finally {
-      setBusy((b) => releaseBusy(b, "print"));
+      setPrinting(false);
     }
   }
 
@@ -412,6 +459,12 @@ export function useConsole() {
     resetScanPreviewState();
     setSelectedScanJobId(jobId);
     if (jobId) void syncPagesForJob(jobId);
+    try {
+      if (jobId) sessionStorage.setItem(SELECTED_SCAN, jobId);
+      else sessionStorage.removeItem(SELECTED_SCAN);
+    } catch {
+      // Storage restrictions should not prevent viewing an accepted scan.
+    }
   }
 
   return {
@@ -431,7 +484,7 @@ export function useConsole() {
     selectedScanJobId,
     pages,
     previewUrls,
-    busy,
+    busy: () => printing() ? "print" : busy(),
     error,
     lastRefreshAt,
     clearError,
