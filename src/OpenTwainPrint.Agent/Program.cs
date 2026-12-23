@@ -44,8 +44,18 @@ api.MapGet("/version", () => Results.Json(
     new VersionDto(typeof(Program).Assembly.GetName().Version?.ToString() ?? "0.0.0"),
     OtpJsonContext.Default.VersionDto));
 
-api.MapPost("/auth/ws-ticket", (WsTicketService tickets) =>
-    Results.Json(new TicketDto(tickets.Issue()), OtpJsonContext.Default.TicketDto));
+api.MapPost("/auth/ws-ticket", (HttpContext context, WsTicketService tickets) =>
+{
+    if (context.Items[LocalAccessMiddleware.OriginItemKey] is not string origin || string.IsNullOrEmpty(origin))
+    {
+        return Results.Json(
+            new ErrorEnvelope(new ErrorBody("auth.forbidden", "Request origin is not established.")),
+            OtpJsonContext.Default.ErrorEnvelope,
+            statusCode: StatusCodes.Status403Forbidden);
+    }
+
+    return Results.Json(new TicketDto(tickets.Issue(origin)), OtpJsonContext.Default.TicketDto);
+});
 
 api.MapGet("/devices", (IDeviceProvider devices) =>
     Results.Json(devices.Discover().Select(DeviceMapping.ToDto).ToArray(), OtpJsonContext.Default.DeviceDtoArray));

@@ -26,7 +26,13 @@ public sealed class AgentProcessHost : IAsyncDisposable
         BaseUrl = baseUrl;
     }
 
-    public static async Task<AgentProcessHost> StartAsync(string dataDirectory, CancellationToken ct = default)
+    public static Task<AgentProcessHost> StartAsync(string dataDirectory, CancellationToken ct = default) =>
+        StartAsync(dataDirectory, trustedOrigin: null, ct);
+
+    public static async Task<AgentProcessHost> StartAsync(
+        string dataDirectory,
+        string? trustedOrigin,
+        CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(dataDirectory);
         Directory.CreateDirectory(dataDirectory);
@@ -55,6 +61,10 @@ public sealed class AgentProcessHost : IAsyncDisposable
         psi.ArgumentList.Add(dllPath);
         psi.Environment["OTP_DATA_DIR"] = dataDirectory;
         psi.Environment["Kestrel__Endpoints__Http__Url"] = "http://127.0.0.1:0";
+        if (string.IsNullOrWhiteSpace(trustedOrigin))
+            psi.Environment.Remove("OTP_TRUSTED_ORIGIN");
+        else
+            psi.Environment["OTP_TRUSTED_ORIGIN"] = trustedOrigin;
 
         var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
         void OnLine(string? line)

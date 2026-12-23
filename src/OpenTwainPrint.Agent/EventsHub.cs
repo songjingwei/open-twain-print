@@ -53,7 +53,13 @@ public sealed class EventsHub(ILogger<EventsHub> logger)
                 return;
             }
 
-            if (!tickets.TryConsume(ticket!))
+            if (context.Items[LocalAccessMiddleware.OriginItemKey] is not string origin || string.IsNullOrEmpty(origin))
+            {
+                await session.CloseAsync("origin mismatch").ConfigureAwait(false);
+                return;
+            }
+
+            if (!tickets.TryConsume(ticket!, origin))
             {
                 await session.CloseAsync("invalid ticket").ConfigureAwait(false);
                 return;

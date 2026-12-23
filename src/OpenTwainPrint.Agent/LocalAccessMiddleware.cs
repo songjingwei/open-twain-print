@@ -1,103 +1,160 @@
 namespace OpenTwainPrint.Agent;
 
-/// <summary>
-/// Enforces loopback Host and rejects cross-origin access. Protected APIs require X-OTP-Console: 1.
-/// No CORS is enabled.
-/// </summary>
 public sealed class LocalAccessMiddleware(RequestDelegate next)
 {
+    internal const string OriginItemKey = "otp.origin";
+
     private const string ConsoleHeader = "X-OTP-Console";
-    private const string ApiPrefix = "/api/v1";
+    private const string LocalOrigin = "local";
+
+    private static readonly HashSet<string> PreflightHeaders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Content-Type", "X-OTP-Console", "Idempotency-Key"
+    };
+
+    private readonly string? _trustedOrigin = LoadTrustedOrigin();
 
     public async Task InvokeAsync(HttpContext context)
     {
-        var path = context.Request.Path.Value ?? "";
+        var path = context.Request.Path;
+        var underApi = path.StartsWithSegments("/api/v1", StringComparison.OrdinalIgnoreCase);
+        var wsEvents = underApi
+                       && path.StartsWithSegments("/api/v1/events", StringComparison.OrdinalIgnoreCase)
+                       && context.WebSockets.IsWebSocketRequest;
 
-        if (!IsLocalHost(context.Request.Host.Value))
+        if (!IsLoopbackHost(context.Request.Host.Host))
         {
-            await WriteForbidden(context, "auth.forbidden", "Requests must target the local loopback host.");
+            await Deny(context, "Requests must target the local loopback host.");
             return;
         }
 
-        if (FailsOriginPolicy(context, path))
+        var origin = context.Request.Headers.Origin.ToString();
+        var hasOrigin = !string.IsNullOrWhiteSpace(origin);
+
+        var localOrigin = $"{context.Request.Scheme}://{context.Request.Host}";
+        var isLocal = hasOrigin && origin.Equals(localOrigin, StringComparison.OrdinalIgnoreCase);
+        var trustedCross = hasOrigin && !isLocal && underApi && _trustedOrigin is not null
+                           && origin.Equals(_trustedOrigin, StringComparison.OrdinalIgnoreCase);
+
+        if ((wsEvents && !hasOrigin) || (hasOrigin && !isLocal && !trustedCross))
         {
-            var message = context.WebSockets.IsWebSocketRequest &&
-                          path.Equals("/api/v1/events", StringComparison.OrdinalIgnoreCase)
+            await Deny(context, wsEvents && !hasOrigin
                 ? "WebSocket requires a non-empty same-origin Origin header."
-                : "Cross-origin requests are not allowed.";
-            await WriteForbidden(context, "auth.forbidden", message);
+                : "Cross-origin requests are not allowed.");
             return;
         }
 
-        if (IsProtectedApi(path) && !IsExempt(path, context))
+        var label = isLocal || !hasOrigin ? LocalOrigin : _trustedOrigin!;
+
+        if (HttpMethods.IsOptions(context.Request.Method))
         {
-            if (!context.Request.Headers.TryGetValue(ConsoleHeader, out var value) ||
-                !string.Equals(value.ToString(), "1", StringComparison.Ordinal))
+            if (!trustedCross || !TryWritePreflight(context, _trustedOrigin!))
             {
-                await WriteJson(context, StatusCodes.Status401Unauthorized,
-                    "auth.missing", "Protected API requires X-OTP-Console: 1.");
+                await Deny(context, "Cross-origin requests are not allowed.");
                 return;
             }
+
+            context.Items[OriginItemKey] = label;
+            return;
+        }
+
+        context.Items[OriginItemKey] = label;
+
+        if (trustedCross && !wsEvents)
+        {
+            context.Response.Headers.Vary = "Origin";
+            context.Response.Headers.AccessControlAllowOrigin = _trustedOrigin!;
+        }
+
+        var exempt = wsEvents
+                     || string.Equals(path.Value, "/api/v1/health", StringComparison.OrdinalIgnoreCase)
+                     || string.Equals(path.Value, "/api/v1/version", StringComparison.OrdinalIgnoreCase);
+
+        if (underApi && !exempt
+            && (!context.Request.Headers.TryGetValue(ConsoleHeader, out var console)
+                || !string.Equals(console.ToString(), "1", StringComparison.Ordinal)))
+        {
+            await Json(context, StatusCodes.Status401Unauthorized, "auth.missing",
+                "Protected API requires X-OTP-Console: 1.");
+            return;
         }
 
         await next(context);
     }
 
-    private static bool IsProtectedApi(string path) =>
-        path.StartsWith(ApiPrefix, StringComparison.OrdinalIgnoreCase);
-
-    private static bool IsExempt(string path, HttpContext context) =>
-        path.Equals("/api/v1/health", StringComparison.OrdinalIgnoreCase) ||
-        path.Equals("/api/v1/version", StringComparison.OrdinalIgnoreCase) ||
-        (path.Equals("/api/v1/events", StringComparison.OrdinalIgnoreCase) &&
-         context.WebSockets.IsWebSocketRequest);
-
-    private static bool FailsOriginPolicy(HttpContext context, string path)
+    private static string? LoadTrustedOrigin()
     {
-        var wsEvents = path.Equals("/api/v1/events", StringComparison.OrdinalIgnoreCase)
-                       && context.WebSockets.IsWebSocketRequest;
+        var raw = Environment.GetEnvironmentVariable("OTP_TRUSTED_ORIGIN");
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
 
-        if (!context.Request.Headers.TryGetValue("Origin", out var originValues))
-            return wsEvents;
+        if (!TryParseConfiguredOrigin(raw.Trim(), out var trusted))
+            throw new InvalidOperationException("OTP_TRUSTED_ORIGIN is invalid.");
 
-        var origin = originValues.ToString();
-        if (string.IsNullOrWhiteSpace(origin))
-            return wsEvents;
-
-        if (!Uri.TryCreate(origin, UriKind.Absolute, out var originUri))
-            return true;
-
-        var requestHost = context.Request.Host.Value ?? "";
-        if (!Uri.TryCreate($"{context.Request.Scheme}://{requestHost}", UriKind.Absolute, out var requestUri))
-            return true;
-
-        var sameOrigin = string.Equals(originUri.Scheme, requestUri.Scheme, StringComparison.OrdinalIgnoreCase)
-                         && string.Equals(originUri.Host, requestUri.Host, StringComparison.OrdinalIgnoreCase)
-                         && originUri.Port == requestUri.Port;
-
-        return !sameOrigin;
+        return trusted;
     }
 
-    private static bool IsLocalHost(string? hostValue)
+    private static bool TryParseConfiguredOrigin(string value, out string canonical)
     {
-        if (string.IsNullOrWhiteSpace(hostValue))
+        canonical = "";
+        if (string.IsNullOrEmpty(value) || value.Contains(',') || value.Contains('*')
+            || value.Contains('@') || value.Contains('?') || value.Contains('#'))
             return false;
 
-        var host = hostValue;
-        var colon = host.LastIndexOf(':');
-        if (colon > 0 && host[colon - 1] != ']')
-            host = host[..colon];
+        var input = value.Length > 1 && value.EndsWith('/') ? value[..^1] : value;
+        if (!Uri.TryCreate(input, UriKind.Absolute, out var uri) || uri.UserInfo.Length > 0
+            || !uri.AbsolutePath.Equals("/", StringComparison.Ordinal))
+            return false;
 
-        return host.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase)
-               || host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
-               || host.Equals("[::1]", StringComparison.OrdinalIgnoreCase)
-               || host.Equals("::1", StringComparison.OrdinalIgnoreCase);
+        canonical = uri.GetLeftPart(UriPartial.Authority);
+
+        if (!input.Equals(canonical, StringComparison.OrdinalIgnoreCase)
+            && !(uri.IsDefaultPort && input.Equals($"{canonical}:{uri.Port}", StringComparison.OrdinalIgnoreCase)))
+            return false;
+
+        if (uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            return !string.IsNullOrEmpty(uri.Host);
+
+        if (!uri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        return uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+               || uri.Host.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static Task WriteForbidden(HttpContext context, string code, string message) =>
-        WriteJson(context, StatusCodes.Status403Forbidden, code, message);
+    private static bool TryWritePreflight(HttpContext context, string allowOrigin)
+    {
+        var method = context.Request.Headers.AccessControlRequestMethod.ToString();
+        if (!method.Equals("GET", StringComparison.OrdinalIgnoreCase)
+            && !method.Equals("POST", StringComparison.OrdinalIgnoreCase)
+            && !method.Equals("DELETE", StringComparison.OrdinalIgnoreCase))
+            return false;
 
-    private static Task WriteJson(HttpContext context, int status, string code, string message)
+        foreach (var name in context.Request.Headers.AccessControlRequestHeaders.ToString()
+                     .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (!PreflightHeaders.Contains(name))
+                return false;
+        }
+
+        context.Response.StatusCode = StatusCodes.Status204NoContent;
+        context.Response.Headers.Vary = "Origin";
+        context.Response.Headers.AccessControlAllowOrigin = allowOrigin;
+        context.Response.Headers.AccessControlAllowMethods = "GET, POST, DELETE";
+        context.Response.Headers.AccessControlAllowHeaders = "Content-Type, X-OTP-Console, Idempotency-Key";
+        return true;
+    }
+
+    private static bool IsLoopbackHost(string host) =>
+        host.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase)
+        || host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+        || host.Equals("[::1]", StringComparison.OrdinalIgnoreCase)
+        || host.Equals("::1", StringComparison.OrdinalIgnoreCase);
+
+    private static Task Deny(HttpContext context, string message) =>
+        Json(context, StatusCodes.Status403Forbidden, "auth.forbidden", message);
+
+    private static Task Json(HttpContext context, int status, string code, string message)
     {
         context.Response.StatusCode = status;
         context.Response.ContentType = "application/json";
