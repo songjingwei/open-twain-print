@@ -35,6 +35,40 @@ public sealed class JobServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public void UpgradePreservesLocalJobsAndKeys()
+    {
+        var directory = Directory.CreateTempSubdirectory("otp-upgrade-").FullName;
+        try
+        {
+            var request = Parse(ScanRequest(1));
+            var original = new JobService(directory).Submit("scan", "legacy", request, null);
+            using (var db = new Microsoft.Data.Sqlite.SqliteConnection(
+                new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = Path.Combine(directory, "otp.db") }.ToString()))
+            {
+                db.Open();
+                using var command = db.CreateCommand();
+                command.CommandText = """
+                    DROP INDEX idx_jobs_subject;
+                    ALTER TABLE jobs DROP COLUMN subject;
+                    ALTER TABLE idempotency RENAME TO current_keys;
+                    CREATE TABLE idempotency(kind TEXT, idempotency_key TEXT, request_hash TEXT, job_id TEXT,
+                        created_at TEXT, PRIMARY KEY(kind, idempotency_key));
+                    INSERT INTO idempotency SELECT kind, idempotency_key, request_hash, job_id, created_at FROM current_keys;
+                    DROP TABLE current_keys;
+                    """;
+                command.ExecuteNonQuery();
+            }
+            var upgraded = new JobService(directory);
+            Assert.Equal(original.JobId, upgraded.Submit("scan", "legacy", request, null).JobId);
+            const string other = "https://school.example";
+            Assert.Empty(upgraded.List("scan", other));
+            Assert.NotEqual(original.JobId, upgraded.Submit("scan", "legacy", request, null, other).JobId);
+            Assert.Single(upgraded.List("scan"));
+        }
+        finally { TestDataDirectory.Delete(directory); }
+    }
+
+    [Fact]
     public void Submit_ScanWithSameIdempotencyKey_ReturnsSameJob()
     {
         var request = Parse(ScanRequest(mockPages: 1));

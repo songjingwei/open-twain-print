@@ -64,8 +64,11 @@ Windows 10 x64 为产品首版兼容目标，与微软操作系统生命周期�
 | --- | --- | --- |
 | GET | `/health` | 存活探测 |
 | GET | `/version` | 版本标识 |
-| POST | `/auth/pair` | 本机或预授权源发起配对，绑定 Origin 与权限（建议） |
-| POST | `/auth/ws-ticket` | 已授权 HTTP 会话换取一次性 WS 票据（建议） |
+| GET | `/auth/origins` | 仅控制台，返回 `{origin,scan,print}[]` |
+| POST | `/auth/origins` | 仅控制台，`{origin,scan,print,confirm:true}` 覆盖授权，返回 `{code,expiresAt}` |
+| POST | `/auth/revoke` | 仅控制台，`{origin,confirm:true}` 撤销，返回 `{ok:true}` |
+| POST | `/auth/pair` | 仅预授权 HTTPS 业务源，`{code}` 换 `{accessToken,expiresAt,origin,scan,print}` |
+| POST | `/auth/ws-ticket` | 已授权 HTTP 会话换取一次性 WS 票据 `{ticket}` |
 | GET | `/devices` | 当前设备列表 |
 | POST | `/devices/discover` | 刷新发现 |
 | GET | `/devices/{deviceId}/capabilities` | 扫描与打印能力 |
@@ -156,6 +159,12 @@ WS `/api/v1/events`。已授权 HTTP 先调 `POST /auth/ws-ticket` 换一次性 
 除本机环回访问控制台静态资源外，所有跨源 HTTP 与 WS 须校验请求 `Origin` 与 `Host`（WS 握手含 `Origin`），仅已配对且权限范围内的源可读设备、创建任务、拉取扫描页。信任源为精确 Origin（协议、主机、端口）。配对前管理员可在本机控制台主动添加业务源及扫描、打印权限。已列入预授权名单的 HTTPS 教育源可通过一次性配对码完成首次绑定并换取短期 Bearer。配对流程在本机生成一次性码，用户在受信上下文输入后绑定该源。CORS 白名单仅已授权源，`OPTIONS` 预检不要求 Bearer。控制台内的撤销、改权、加源等管理操作须本机身份验证（如系统登录或本机二次确认），不接受任意网页跨站表单提交。
 
 浏览器 HTTP 带 `Authorization: Bearer`。WS 连接凭首帧提交的一次性票据，票据校验通过即作废，每条连接单独换票。配对撤销、Bearer 过期或主动吊销会话时，对应已建立的 WS 才断开，不因换票规则误杀其他合法连接。作业目录、临时 PDF、扫描页与事件推送按授权主体隔离，扫描页视为敏感数据。日志不落页图、PDF 字节、令牌与幂等键全文。临时文件在终态后按策略删除，磁盘总占用与单作业上限由配置给出，过期时间明确，触顶返回 `storage.quotaExceeded`。
+
+### 5.1 当前 Mock 的实现边界
+
+管理接口要求本机控制台头 `X-OTP-Console: 1`。控制台在展示目标来源、权限和操作后果后请求二次确认。服务校验 `confirm:true`，没有独立的 OS 管理员认证。加源、重新签发、改权和撤销都会清除目标来源的旧码并使其会话失效。请求体使用 JSON，`expiresAt` 为 ISO 8601 UTC。业务站点从浏览器直接配对，此后包括健康检查与换票在内的跨站 HTTP 均用 `Authorization: Bearer <accessToken>`。WS 鉴权失效关闭码为 `4401`。
+
+隔离单位为精确 Origin，控制台单独隔离。站内账号、路径和浏览器标签页不构成独立主体。改权、撤销不删除历史任务或已下载数据。授权表持久化，码和会话只在内存中。浏览器来源检查和 CORS 无法防御本机恶意进程、受信页面 XSS 或本机数据目录泄露。生产 TLS 部署、磁盘配额和保留期须另行验收。详见[业务站点接入与故障处理](business-integration.md)。
 
 ## 6. 任务与异常恢复
 

@@ -5,42 +5,25 @@ namespace OpenTwainPrint.Agent;
 
 public sealed class WsTicketService
 {
-    private readonly ConcurrentDictionary<string, byte> _tickets = new(StringComparer.Ordinal);
-    private static readonly TimeSpan TicketTtl = TimeSpan.FromMinutes(2);
-    private readonly ConcurrentDictionary<string, DateTimeOffset> _issuedAt = new(StringComparer.Ordinal);
+    private sealed record Ticket(Access Access, string Origin, DateTime ExpiresAt);
+    private readonly ConcurrentDictionary<string, Ticket> _tickets = new(StringComparer.Ordinal);
 
-    public string Issue()
+    public string Issue(HttpContext context)
     {
-        PurgeExpired();
-        var ticket = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
-        _tickets[ticket] = 0;
-        _issuedAt[ticket] = DateTimeOffset.UtcNow;
+        foreach (var entry in _tickets)
+            if (entry.Value.ExpiresAt <= DateTime.UtcNow || !entry.Value.Access.Valid)
+                _tickets.TryRemove(entry.Key, out _);
+
+        var access = Access.Current(context);
+        var origin = access == Access.Console
+            ? new Uri($"{context.Request.Scheme}://{context.Request.Host}").GetLeftPart(UriPartial.Authority)
+            : access.Subject;
+        var ticket = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        _tickets[ticket] = new(access, origin, DateTime.UtcNow.AddMinutes(2));
         return ticket;
     }
 
-    public bool TryConsume(string ticket)
-    {
-        if (string.IsNullOrWhiteSpace(ticket))
-            return false;
-
-        PurgeExpired();
-        if (!_tickets.TryRemove(ticket, out _))
-            return false;
-
-        _issuedAt.TryRemove(ticket, out _);
-        return true;
-    }
-
-    private void PurgeExpired()
-    {
-        var cutoff = DateTimeOffset.UtcNow - TicketTtl;
-        foreach (var entry in _issuedAt)
-        {
-            if (entry.Value < cutoff)
-            {
-                _issuedAt.TryRemove(entry.Key, out _);
-                _tickets.TryRemove(entry.Key, out _);
-            }
-        }
-    }
+    public Access? Consume(string ticket, string origin) =>
+        _tickets.TryRemove(ticket, out var value) && value.Origin == origin &&
+        value.ExpiresAt > DateTime.UtcNow && value.Access.Valid ? value.Access : null;
 }

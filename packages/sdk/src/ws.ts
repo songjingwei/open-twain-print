@@ -13,6 +13,7 @@ const HEARTBEAT_INTERVAL_MS = 10_000;
 const HEARTBEAT_TIMEOUT_MS = 5_000;
 const AUTH_READY_TIMEOUT_MS = 15_000;
 const MAX_BACKOFF_MS = 30_000;
+const MAX_BUSINESS_FAILURES = 3;
 const INITIAL_BACKOFF_MS = 1_000;
 
 export interface WsRuntime {
@@ -64,7 +65,7 @@ export function createWatcher(runtime: WsRuntime, options: WatchOptions) {
   let awaitingPong = false;
   let missedHeartbeats = 0;
   let sessionReady = false;
-  let unauthorized = false;
+  const sessionSignal = options.http.sessionSignal;
   let recoverScheduled = false;
 
   const clearHeartbeat = () => {
@@ -156,12 +157,22 @@ export function createWatcher(runtime: WsRuntime, options: WatchOptions) {
     scheduleReconnect();
   };
 
+  const finish = (state: "unauthorized" | "disconnected") => {
+    if (stopped) return;
+    stop();
+    options.onState(state);
+  };
+  const onUnauthorized = () => finish("unauthorized");
+
   const scheduleReconnect = () => {
-    if (stopped || unauthorized) {
-      return;
-    }
+    if (stopped) return;
     clearReconnect();
     reconnectAttempt += 1;
+    // Revocation can remove CORS permission, masking a refusal as a network failure.
+    if (options.http.business && reconnectAttempt >= MAX_BUSINESS_FAILURES) {
+      finish("disconnected");
+      return;
+    }
     const delay = jitteredDelay(reconnectAttempt);
     setState("degraded");
     reconnectTimer = setTimeout(() => {
@@ -227,13 +238,13 @@ export function createWatcher(runtime: WsRuntime, options: WatchOptions) {
       startHeartbeat();
       return;
     }
-    if (isJobEvent(message)) {
+    if (sessionReady && isJobEvent(message)) {
       options.onEvent(message);
     }
   };
 
   const connect = async () => {
-    if (stopped || unauthorized) {
+    if (stopped) {
       return;
     }
     const generation = ++connectGeneration;
@@ -248,14 +259,13 @@ export function createWatcher(runtime: WsRuntime, options: WatchOptions) {
         return;
       }
       if (error instanceof OtpError && error.isUnauthorized()) {
-        unauthorized = true;
-        setState("degraded");
+        onUnauthorized();
         return;
       }
       scheduleReconnect();
       return;
     }
-    if (generation !== connectGeneration || stopped || unauthorized) {
+    if (generation !== connectGeneration || stopped) {
       return;
     }
     let active: WebSocket;
@@ -267,7 +277,7 @@ export function createWatcher(runtime: WsRuntime, options: WatchOptions) {
       }
       return;
     }
-    if (generation !== connectGeneration || stopped || unauthorized) {
+    if (generation !== connectGeneration || stopped) {
       try {
         active.close();
       } catch {
@@ -299,17 +309,19 @@ export function createWatcher(runtime: WsRuntime, options: WatchOptions) {
       const data = typeof event.data === "string" ? event.data : "";
       handleMessage(active, data);
     });
-    active.addEventListener("close", () => {
+    active.addEventListener("close", (event) => {
       if (stopped || socket !== active) {
         return;
       }
+      const wasReady = sessionReady;
       socket = null;
       sessionReady = false;
       clearAuthReadyTimer();
       clearHeartbeat();
-      if (!unauthorized) {
-        scheduleReconnect();
-      }
+      if (event.code === 4401) {
+        if (wasReady) options.http.invalidateSession(sessionSignal);
+        onUnauthorized();
+      } else scheduleReconnect();
     });
     active.addEventListener("error", () => {
       if (stopped || socket !== active) {
@@ -320,12 +332,13 @@ export function createWatcher(runtime: WsRuntime, options: WatchOptions) {
   };
 
   const runRecoverProbe = async () => {
-    if (stopped || unauthorized) {
-      return;
-    }
+    if (stopped) return;
     try {
-      const ok = await options.http.probeHealth();
-      if (stopped || unauthorized) {
+      const ok = await options.http.probeHealth().catch(() => {
+        onUnauthorized();
+        return false;
+      });
+      if (stopped) {
         return;
       }
       if (!ok) {
@@ -340,7 +353,7 @@ export function createWatcher(runtime: WsRuntime, options: WatchOptions) {
         sessionReady
       ) {
         const pongOk = await verifyPong(active);
-        if (stopped || unauthorized) {
+        if (stopped || active !== socket) {
           return;
         }
         if (pongOk) {
@@ -349,7 +362,7 @@ export function createWatcher(runtime: WsRuntime, options: WatchOptions) {
           return;
         }
       }
-      reconnectAttempt = 0;
+      if (!options.http.business) reconnectAttempt = 0;
       void connect();
     } finally {
       recoverScheduled = false;
@@ -357,7 +370,7 @@ export function createWatcher(runtime: WsRuntime, options: WatchOptions) {
   };
 
   const scheduleRecoverProbe = () => {
-    if (stopped || recoverScheduled || unauthorized) {
+    if (stopped || recoverScheduled) {
       return;
     }
     recoverScheduled = true;
@@ -395,10 +408,9 @@ export function createWatcher(runtime: WsRuntime, options: WatchOptions) {
     window.addEventListener("pageshow", onPageShow);
   }
 
-  void connect();
-
-  return () => {
+  const stop = () => {
     stopped = true;
+    sessionSignal?.removeEventListener("abort", onUnauthorized);
     connectGeneration += 1;
     recoverScheduled = false;
     clearHeartbeat();
@@ -414,4 +426,8 @@ export function createWatcher(runtime: WsRuntime, options: WatchOptions) {
     }
     closeActiveSocket();
   };
+
+  sessionSignal?.addEventListener("abort", onUnauthorized);
+  void connect();
+  return stop;
 }

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>业务站点配对 · OpenTwainPrint Mock</title>
+<style>
+  body { max-width: 48rem; margin: 3rem auto; padding: 0 1rem; font: 16px/1.6 system-ui; color: #17233b; }
+  input, button { font: inherit; max-width: 100%; margin-block: .25rem; }
+  img { width: 100%; }
+  output { display: block; margin: 1rem 0; }
+</style>
+<h1>业务站点配对</h1>
+<p>在本机控制台授权 <strong id="origin"></strong>，再回到这里输入一次性配对码。只使用模拟数据。</p>
+<label>配对码 <input id="code" type="password" autocomplete="off"></label>
+<button id="pair">配对</button>
+<p id="session"></p>
+<p id="connection"></p>
+<button id="watch" disabled>重新连接事件</button>
+<button id="refresh" disabled>刷新设备和任务</button>
+<button id="scan" disabled>模拟扫描一页</button>
+<p><label>选择测试 PDF <input type="file" id="file" accept="application/pdf"></label>
+<button id="print" disabled>模拟打印</button></p>
+<output id="status"></output>
+<ul id="jobs"></ul>
+<img hidden id="preview" alt="扫描首页">
+<script type="module" src="./business.js"></script>
+</html>

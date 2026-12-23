@@ -6,7 +6,7 @@ using OpenTwainPrint.Core;
 
 namespace OpenTwainPrint.Agent;
 
-public sealed class EventsHub(ILogger<EventsHub> logger)
+public sealed class EventsHub(ILogger<EventsHub> logger, JobService jobs)
 {
     private const int MaxTextFrameBytes = 16 * 1024;
     private static readonly TimeSpan AuthWaitTimeout = TimeSpan.FromSeconds(10);
@@ -18,10 +18,13 @@ public sealed class EventsHub(ILogger<EventsHub> logger)
 
     public void Publish(JobEvent jobEvent)
     {
+        if (_clients.IsEmpty) return;
+        var subject = jobs.SubjectOf(jobEvent.JobId);
         var payload = JsonSerializer.Serialize(jobEvent, _json);
         foreach (var session in _clients.Values)
         {
-            if (!session.Ready)
+            if (session.Identity is not { Valid: true } access || access.Subject != subject ||
+                !(jobEvent.Type.StartsWith("scan.", StringComparison.Ordinal) ? access.Scan : access.Print))
                 continue;
             session.EnqueueSend(payload);
         }
@@ -31,16 +34,10 @@ public sealed class EventsHub(ILogger<EventsHub> logger)
     {
         var sessionId = Guid.NewGuid();
         var session = new ClientSession(sessionId, socket, logger);
-        _clients[sessionId] = session;
-
         try
         {
-            using var authCts = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
-            authCts.CancelAfter(AuthWaitTimeout);
-
-            var ticketMessage = await session
-                .ReceiveTextAsync(MaxTextFrameBytes, authCts.Token)
-                .ConfigureAwait(false);
+            var ticketMessage = await session.ReceiveTextAsync(MaxTextFrameBytes, context.RequestAborted)
+                .WaitAsync(AuthWaitTimeout, context.RequestAborted);
             if (ticketMessage is null)
             {
                 await session.CloseAsync("auth timeout").ConfigureAwait(false);
@@ -53,33 +50,22 @@ public sealed class EventsHub(ILogger<EventsHub> logger)
                 return;
             }
 
-            if (!tickets.TryConsume(ticket!))
+            if (tickets.Consume(ticket!, context.Request.Headers.Origin.ToString()) is not { } access)
             {
                 await session.CloseAsync("invalid ticket").ConfigureAwait(false);
                 return;
             }
 
-            session.Authenticated = true;
+            session.Identity = access;
             await session.SendTextAsync(JsonSerializer.Serialize(new { type = "ready" }, _json))
                 .ConfigureAwait(false);
 
+            _clients[sessionId] = session;
             while (socket.State == WebSocketState.Open && !context.RequestAborted.IsCancellationRequested)
             {
-                using var idleCts = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
-                idleCts.CancelAfter(IdleReceiveTimeout);
-
-                string? message;
-                try
-                {
-                    message = await session.ReceiveTextAsync(MaxTextFrameBytes, idleCts.Token)
-                        .ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (!context.RequestAborted.IsCancellationRequested)
-                {
-                    await session.CloseAsync("idle timeout").ConfigureAwait(false);
-                    return;
-                }
-
+                // Cancelling ReceiveAsync directly aborts the transport before we can send 4401.
+                var message = await session.ReceiveTextAsync(MaxTextFrameBytes, context.RequestAborted)
+                    .WaitAsync(IdleReceiveTimeout, access.Ended);
                 if (message is null)
                     break;
 
@@ -89,6 +75,14 @@ public sealed class EventsHub(ILogger<EventsHub> logger)
                         .ConfigureAwait(false);
                 }
             }
+        }
+        catch (TimeoutException)
+        {
+            await session.CloseAsync("timeout", session.Identity == null);
+        }
+        catch (OperationCanceledException) when (session.Identity is { Valid: false })
+        {
+            await session.CloseAsync("authorization ended");
         }
         catch (OperationCanceledException)
         {
@@ -122,7 +116,7 @@ public sealed class EventsHub(ILogger<EventsHub> logger)
         try
         {
             using var doc = JsonDocument.Parse(json);
-            if (doc.RootElement.TryGetProperty("ticket", out var t) && t.ValueKind == JsonValueKind.String)
+            if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("ticket", out var t) && t.ValueKind == JsonValueKind.String)
             {
                 ticket = t.GetString();
                 return !string.IsNullOrWhiteSpace(ticket);
@@ -156,8 +150,7 @@ public sealed class EventsHub(ILogger<EventsHub> logger)
         private readonly SemaphoreSlim _sendLock = new(1, 1);
         private readonly byte[] _receiveBuffer = new byte[4096];
 
-        public bool Authenticated { get; set; }
-        public bool Ready => Authenticated;
+        public Access? Identity { get; set; }
 
         public async Task<string?> ReceiveTextAsync(int maxBytes, CancellationToken token)
         {
@@ -170,11 +163,11 @@ public sealed class EventsHub(ILogger<EventsHub> logger)
                 if (result.MessageType == WebSocketMessageType.Close)
                     return null;
                 if (result.MessageType != WebSocketMessageType.Text)
-                    throw new WebSocketException(WebSocketError.InvalidMessageType);
+                    return null;
 
                 ms.Write(_receiveBuffer, 0, result.Count);
                 if (ms.Length > maxBytes)
-                    throw new InvalidOperationException("WebSocket text frame exceeds size limit.");
+                    return null;
             }
             while (!result.EndOfMessage);
 
@@ -191,7 +184,7 @@ public sealed class EventsHub(ILogger<EventsHub> logger)
             await _sendLock.WaitAsync(sendCts.Token).ConfigureAwait(false);
             try
             {
-                if (socket.State == WebSocketState.Open)
+                if (Identity is { Valid: true } && socket.State == WebSocketState.Open)
                 {
                     await socket.SendAsync(
                         bytes,
@@ -224,12 +217,19 @@ public sealed class EventsHub(ILogger<EventsHub> logger)
             }
         }
 
-        public async Task CloseAsync(string reason)
+        public async Task CloseAsync(string reason, bool unauthorized = true)
         {
-            if (socket.State == WebSocketState.Open)
+            using var timeout = new CancellationTokenSource(SendTimeout);
+            await _sendLock.WaitAsync(timeout.Token);
+            try
             {
-                await socket.CloseAsync(WebSocketCloseStatus.PolicyViolation, reason, CancellationToken.None)
-                    .ConfigureAwait(false);
+                if (socket.State == WebSocketState.Open)
+                    await socket.CloseOutputAsync(unauthorized ? (WebSocketCloseStatus)4401 : WebSocketCloseStatus.PolicyViolation,
+                        reason, timeout.Token);
+            }
+            finally
+            {
+                _sendLock.Release();
             }
         }
     }

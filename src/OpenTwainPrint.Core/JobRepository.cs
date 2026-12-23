@@ -21,6 +21,7 @@ internal sealed class JobRepository
             PRAGMA journal_mode=WAL;
             CREATE TABLE IF NOT EXISTS jobs (
               job_id TEXT PRIMARY KEY,
+              subject TEXT NOT NULL DEFAULT '',
               kind TEXT NOT NULL,
               device_id TEXT NOT NULL,
               status TEXT NOT NULL,
@@ -39,26 +40,50 @@ internal sealed class JobRepository
             );
             CREATE INDEX IF NOT EXISTS idx_jobs_pending ON jobs(pending_execution, created_at);
             CREATE TABLE IF NOT EXISTS idempotency (
+              subject TEXT NOT NULL,
               kind TEXT NOT NULL,
               idempotency_key TEXT NOT NULL,
               request_hash TEXT NOT NULL,
               job_id TEXT NOT NULL,
               created_at TEXT NOT NULL,
-              PRIMARY KEY (kind, idempotency_key)
+              PRIMARY KEY (subject, kind, idempotency_key)
             );
             """;
         command.ExecuteNonQuery();
         EnsureErrorCodeColumn(connection);
+        // Existing jobs and retry keys belong to the local console (empty subject).
+        command.CommandText = "SELECT count(*) FROM pragma_table_info('jobs') WHERE name='subject'";
+        if ((long)command.ExecuteScalar()! == 0)
+        {
+            using var migration = connection.BeginTransaction();
+            command.Transaction = migration;
+            command.CommandText = """
+                ALTER TABLE jobs ADD COLUMN subject TEXT NOT NULL DEFAULT '';
+                ALTER TABLE idempotency RENAME TO old_idempotency;
+                CREATE TABLE idempotency (
+                    subject TEXT NOT NULL, kind TEXT NOT NULL, idempotency_key TEXT NOT NULL,
+                    request_hash TEXT NOT NULL, job_id TEXT NOT NULL, created_at TEXT NOT NULL,
+                    PRIMARY KEY (subject, kind, idempotency_key));
+                INSERT INTO idempotency SELECT '', kind, idempotency_key, request_hash, job_id, created_at FROM old_idempotency;
+                DROP TABLE old_idempotency;
+                """;
+            command.ExecuteNonQuery();
+            migration.Commit();
+            command.Transaction = null;
+        }
+        command.CommandText = "CREATE INDEX IF NOT EXISTS idx_jobs_subject ON jobs(subject, kind, created_at)";
+        command.ExecuteNonQuery();
     }
 
-    public IdempotencyLookup? FindIdempotency(string kind, string idempotencyKey)
+    public IdempotencyLookup? FindIdempotency(string kind, string idempotencyKey, string subject)
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT request_hash, job_id FROM idempotency
-            WHERE kind = $kind AND idempotency_key = $key;
+            WHERE subject = $subject AND kind = $kind AND idempotency_key = $key;
             """;
+        command.Parameters.AddWithValue("$subject", subject);
         command.Parameters.AddWithValue("$kind", kind);
         command.Parameters.AddWithValue("$key", idempotencyKey);
         using var reader = command.ExecuteReader();
@@ -72,7 +97,7 @@ internal sealed class JobRepository
 
     public void InsertJobWithIdempotency(
         JobInsert insert,
-        string kind,
+        string subject,
         string idempotencyKey,
         string requestHash)
     {
@@ -82,9 +107,10 @@ internal sealed class JobRepository
         {
             jobCommand.Transaction = transaction;
             jobCommand.CommandText = """
-                INSERT INTO jobs(job_id, kind, device_id, status, revision, page_count, created_at, request_json, pending_execution, error_code)
-                VALUES ($jobId, $kind, $deviceId, $status, $revision, $pageCount, $createdAt, $requestJson, $pending, $errorCode);
+                INSERT INTO jobs(subject, job_id, kind, device_id, status, revision, page_count, created_at, request_json, pending_execution, error_code)
+                VALUES ($subject, $jobId, $kind, $deviceId, $status, $revision, $pageCount, $createdAt, $requestJson, $pending, $errorCode);
                 """;
+            jobCommand.Parameters.AddWithValue("$subject", subject);
             jobCommand.Parameters.AddWithValue("$jobId", insert.JobId);
             jobCommand.Parameters.AddWithValue("$kind", insert.Kind);
             jobCommand.Parameters.AddWithValue("$deviceId", insert.DeviceId);
@@ -102,10 +128,11 @@ internal sealed class JobRepository
         {
             idempotencyCommand.Transaction = transaction;
             idempotencyCommand.CommandText = """
-                INSERT INTO idempotency(kind, idempotency_key, request_hash, job_id, created_at)
-                VALUES ($kind, $key, $hash, $jobId, $createdAt);
+                INSERT INTO idempotency(subject, kind, idempotency_key, request_hash, job_id, created_at)
+                VALUES ($subject, $kind, $key, $hash, $jobId, $createdAt);
                 """;
-            idempotencyCommand.Parameters.AddWithValue("$kind", kind);
+            idempotencyCommand.Parameters.AddWithValue("$subject", subject);
+            idempotencyCommand.Parameters.AddWithValue("$kind", insert.Kind);
             idempotencyCommand.Parameters.AddWithValue("$key", idempotencyKey);
             idempotencyCommand.Parameters.AddWithValue("$hash", requestHash);
             idempotencyCommand.Parameters.AddWithValue("$jobId", insert.JobId);
@@ -143,14 +170,24 @@ internal sealed class JobRepository
         return reader.Read() ? ReadJob(reader) : null;
     }
 
-    public Job[] ListJobs(string kind)
+    public string SubjectOf(string jobId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT subject FROM jobs WHERE job_id = $jobId";
+        command.Parameters.AddWithValue("$jobId", jobId);
+        return (string?)command.ExecuteScalar() ?? throw new JobException(404, "job.notFound", "Job was not found.");
+    }
+
+    public Job[] ListJobs(string kind, string subject)
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT job_id, kind, device_id, status, revision, page_count, created_at, error_code
-            FROM jobs WHERE kind = $kind ORDER BY created_at DESC;
+            FROM jobs WHERE subject = $subject AND kind = $kind ORDER BY created_at DESC;
             """;
+        command.Parameters.AddWithValue("$subject", subject);
         command.Parameters.AddWithValue("$kind", kind);
         using var reader = command.ExecuteReader();
         var jobs = new List<Job>();

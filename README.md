@@ -2,19 +2,27 @@
 
 本仓库当前为 **本地模拟版（Mock）**，在环回地址提供 HTTP API、WebSocket 事件与三台模拟设备，用于本机联调扫描和打印任务。控制台静态资源由 Agent 同源托管（`pnpm build` 输出到 `src/OpenTwainPrint.Agent/wwwroot`，该目录不入库）。
 
-> **数据与隐私**：打印上传的 **PDF 与扫描页仅保存在本机** 数据目录（见 `OTP_DATA_DIR`）。请勿使用真实学生个人信息、试卷原件或其它敏感生产数据做联调。
+> **数据与隐私**：Agent 将 PDF 与扫描页保存在本机数据目录（见 `OTP_DATA_DIR`）。获得扫描权限的站点可下载其来源的扫描页。请勿使用真实学生个人信息、试卷原件或其它敏感生产数据做联调。
 
 ## 本地模拟版已实现
 
-- 固定监听 `http://127.0.0.1:19876`（仅环回，不对外网暴露）
+- 默认监听 `http://127.0.0.1:19876`（仅环回，不对外网暴露）
 - REST 基路径 `/api/v1`：`health` / `version`、设备与能力、扫描/打印任务、扫描页下载
 - 模拟设备与能力；扫描支持 `mockPages`（1–50）、`jpegQuality`、模拟故障场景（`mockScenario` / `mockFaultPage`）；打印支持模拟 `offline` / 缺纸暂停 `outOfPaper` / 结果未知 `unknown`，缺纸可通过 `POST /api/v1/print/jobs/{jobId}/resume` 在同一任务上继续
 - 上传限制 **10 MiB**；错误体 `{ error: { code, message } }`
-- 除 `GET /health`、`GET /version` 与同源 `WS /api/v1/events` 握手外，API 需 `X-OTP-Console: 1`
-- 校验环回 `Host`；有 `Origin` 时必须同源；**WebSocket 必须携带非空且同源的 `Origin`**；未启用 CORS
+- 同源控制台用 `X-OTP-Console: 1` 访问受保护 API，可管理 HTTPS 业务站点、改权和撤销。跨站通过一次性码换取短期 Bearer，按来源及扫描、打印权限访问
+- 校验环回 `Host` 与浏览器 `Origin`，仅精确预授权来源可跨站通过 CORS。WS 必须有同源或预授权的 `Origin`
 - `POST /auth/ws-ticket` 一次性短票；`WS /api/v1/events` 首帧 `{ ticket }`，`ready` 后推送任务事件，`ping` / `pong`
 - WebSocket 断开不影响已在执行的任务；事件推送不阻塞设备队列
 - 数据目录：`OTP_DATA_DIR`（未设置时为系统本机应用数据下的 `OpenTwainPrint`），含 SQLite 与任务文件（含打印 PDF 副本）
+
+## 业务站点接入
+
+1. 启动 Agent，在本机控制台展开「业务站点授权」。填写业务页的 `location.origin`，例如 `https://school.example:8443`，勾选最小所需权限并二次确认。
+2. 在同一台机器的 HTTPS 业务页输入一次性码。业务 SDK 用 `createClient({ baseUrl: "http://127.0.0.1:19876", console: false })` 创建实例，先 `await client.pair(code)`，再用该实例查询设备、创建任务和订阅事件。浏览器可能要求授予本地网络访问权限。
+3. 在控制台可修改权限、重新生成配对码或撤销。每次确认都会使该来源的旧配对码和会话失效。刷新业务页面也需要重新配对。
+
+见[接入指南](docs/business-integration.md)和[可部署的示例页面](docs/example/index.html)。默认 HTTP/WS 仅供 Mock 联调。生产跨站须使用受信任的 HTTPS/WSS，实测目标浏览器、证书与网络策略。
 
 ## 无设备联调
 
@@ -36,7 +44,7 @@
 
 扫描未完成、页数不符或页序异常时暂停叠加。请人工核对学生、页序和进纸方向，页数相同不能证明原卷与批阅内容对应。屏幕预览无法验证实际走纸精度。
 
-可用 `GET /api/v1/mock/marks.pdf?pages=3` 获取 1–50 页的 A4 测试 PDF，省略页数时默认 1 页。此接口也需要 `X-OTP-Console: 1`。在同源页面中，SDK 可按以下方式试跑。
+可用 `GET /api/v1/mock/marks.pdf?pages=3` 获取 1–50 页的 A4 测试 PDF，省略页数时默认 1 页。同源控制台调用时需要 `X-OTP-Console: 1`，跨站需打印权限。在同源页面中，SDK 可按以下方式试跑。
 
 ```ts
 const client = createClient();
@@ -55,7 +63,7 @@ await client.print(marks, { deviceId: "mock-printer" });
 ## 尚未实现
 
 - 真实 TWAIN / eSCL / IPP 与 Windows 真机验收
-- 跨站配对、`Authorization: Bearer`、生产级安全与安装分发
+- 生产级安全、证书部署与安装分发
 
 详见 `docs/technical-design.md`。
 
@@ -119,7 +127,7 @@ mise exec -- dotnet publish src/OpenTwainPrint.Agent -c Release -r win-x64 --sel
 
 ---
 
-**联调提示**：受保护 API 带 `X-OTP-Console: 1`；先 `POST /api/v1/auth/ws-ticket`，再连 `WS /api/v1/events`（**同源且非空 `Origin`**），首条消息提交 `ticket`；创建任务带 `Idempotency-Key`。
+**联调提示**：先通过已鉴权 HTTP 调用 `POST /api/v1/auth/ws-ticket`，再连 `WS /api/v1/events`，首帧提交 `{ticket}`。URL 中禁止放令牌或票据。创建任务带 `Idempotency-Key`。
 
 ## 模拟故障场景（Mock，SDK / API）
 
@@ -146,7 +154,7 @@ const client = createClient({ baseUrl: "http://127.0.0.1:19876" });
 await client.scan({}, "k1");
 
 const { jobId } = await client.print(pdf, { mockScenario: "outOfPaper" }, "k2");
-// client.watch(onEvent) 收到 print.jobStatusChanged 后再查快照（提交响应未必已是 paused）
+// client.watch(onEvent, onState) 收到 print.jobStatusChanged 后再查快照（提交响应未必已是 paused）
 ```
 
 ```ts

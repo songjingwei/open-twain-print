@@ -1,0 +1,43 @@
+.otp-access {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  margin-bottom: 14px;
+  padding: 8px 16px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.otp-access button {
+  color: var(--blue);
+  font-weight: 600;
+  padding: 5px 0;
+}
+
+.otp-access button:hover { text-decoration: underline; }
+.otp-access [role="alert"], .otp-grant button:last-child { color: var(--danger); }
+.otp-access p { margin: 6px 0 12px; }
+
+.otp-access fieldset, .otp-grant, .otp-issued {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  border: none;
+  padding: 8px 0;
+}
+
+.otp-access input[type="url"] {
+  flex: 1 1 250px;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px;
+}
+
+.otp-issued { background: var(--blue-soft); padding: 12px; border-radius: 8px; }
+.otp-issued strong { font: bold 18px monospace; letter-spacing: 1px; }
+.otp-grant { border-top: 1px solid var(--line); }
+.otp-grant bdi { flex: 1 1 250px; }

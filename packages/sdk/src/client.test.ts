@@ -37,7 +37,8 @@ describe("createClient", () => {
       console: false,
       fetch: fetchImplNoConsole as typeof fetch,
     });
-    await external.devices();
+    await expect(external.devices()).rejects.toMatchObject({ status: 401 });
+    expect(fetchImplNoConsole).not.toHaveBeenCalled();
   });
 
   it("does not auto-retry a failed scan POST", async () => {

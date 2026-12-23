@@ -5,6 +5,9 @@ import type {
   HealthResponse,
   Job,
   Kind,
+  OriginGrant,
+  PairingCode,
+  Session,
   Page,
   PrintOptions,
   ScanOptions,
@@ -104,13 +107,85 @@ function jobFromWire(
 }
 
 export function createHttp(runtime: HttpRuntime) {
-  const { fetchImpl } = runtime;
+  let session: { token: string; expires: number; controller: AbortController } | undefined;
+
+  function invalidate() {
+    const previous = session;
+    session = undefined;
+    previous?.controller.abort();
+  }
+
+  const request = (url: string, init: RequestInit) => runtime.fetchImpl(url, {
+    ...init,
+    credentials: "omit",
+    redirect: "error",
+    cache: "no-store",
+    referrerPolicy: "same-origin",
+  });
+
+  async function fetchImpl(url: string, init: RequestInit) {
+    if (runtime.console) return request(url, init);
+    const current = session;
+    if (!current) throw new OtpError(401, "auth.missing", "Pair with the Agent first");
+    if (current.expires <= Date.now()) {
+      invalidate();
+      throw new OtpError(401, "auth.invalid", "Session expired");
+    }
+    const headers = new Headers(init.headers);
+    headers.set("Authorization", `Bearer ${current.token}`);
+    const response = await request(url, { ...init, headers });
+    // A 403 can deny just one capability. A 401 invalidates the entire session.
+    if (response.status === 401 && session === current) invalidate();
+    return response;
+  }
+
+  async function manage<T>(path: string, body?: object) {
+    if (!runtime.console) throw new OtpError(403, "auth.forbidden", "Console only");
+    const init: RequestInit = body ? {
+      method: "POST",
+      headers: protectedHeaders(runtime, { "Content-Type": "application/json" }),
+      body: JSON.stringify(body),
+    } : { headers: protectedHeaders(runtime) };
+    return readJson<T>(await request(joinUrl(runtime.baseUrl, `${API_PREFIX}/auth/${path}`), init));
+  }
 
   return {
+    get sessionSignal() { return session?.controller.signal; },
+    invalidateSession(signal: AbortSignal | undefined) {
+      if (session && session.controller.signal === signal) invalidate();
+    },
+    business: !runtime.console,
+    origins: () => manage<OriginGrant[]>("origins"),
+    authorize: ({ origin, scan, print }: OriginGrant, confirm: true) =>
+      manage<PairingCode>("origins", { origin, scan, print, confirm }),
+    revoke: (origin: string, confirm: true) => manage<{ ok: true }>("revoke", { origin, confirm }),
+
+    async pair(code: string): Promise<Session> {
+      if (runtime.console || !runtime.baseUrl ||
+          (typeof location !== "undefined" && location.protocol !== "https:")) {
+        throw new OtpError(403, "auth.forbidden", "Pair from an HTTPS business site");
+      }
+      const response = await request(joinUrl(runtime.baseUrl, `${API_PREFIX}/auth/pair`), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code }),
+      });
+      if (!response.ok) throw new OtpError(response.status, "auth.pairFailed", "Pairing failed");
+      const result = await response.json().catch(() => null);
+      if (!result || typeof result.accessToken !== "string" || !/^[A-Za-z0-9._~+/-]+=*$/.test(result.accessToken) ||
+          typeof result.origin !== "string" || !result.origin.startsWith("https://") ||
+          (typeof location !== "undefined" && result.origin !== location.origin) ||
+          typeof result.scan !== "boolean" || typeof result.print !== "boolean" ||
+          typeof result.expiresAt !== "string" || !Number.isFinite(Date.parse(result.expiresAt))) {
+        throw new OtpError(502, "auth.invalidResponse", "Invalid pairing response");
+      }
+      const { origin, scan, print, expiresAt } = result;
+      invalidate();
+      session = { token: result.accessToken, expires: Date.parse(expiresAt), controller: new AbortController() };
+      return { origin, scan, print, expiresAt };
+    },
     async health(): Promise<HealthResponse> {
-      const response = await fetchImpl(
-        joinUrl(runtime.baseUrl, `${API_PREFIX}/health`),
-      );
+      const response = await fetchImpl(joinUrl(runtime.baseUrl, `${API_PREFIX}/health`), {});
       return readJson<HealthResponse>(response);
     },
 
@@ -296,7 +371,8 @@ export function createHttp(runtime: HttpRuntime) {
       try {
         await this.health();
         return true;
-      } catch {
+      } catch (error) {
+        if (error instanceof OtpError && error.isUnauthorized()) throw error;
         return false;
       }
     },

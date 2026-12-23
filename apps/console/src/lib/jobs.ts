@@ -1,6 +1,7 @@
 import type { Job, JobEvent, Kind } from "@open-twain-print/sdk";
 
-export type WsState = "connecting" | "connected" | "degraded";
+export type { WatchState as WsState } from "@open-twain-print/sdk";
+import type { WatchState as WsState } from "@open-twain-print/sdk";
 
 export function isActiveStatus(status: Job["status"]): boolean {
   return (
@@ -70,6 +71,10 @@ export function wsStateLabel(state: WsState): string {
       return "已连接";
     case "connecting":
       return "连接中";
+    case "unauthorized":
+      return "授权失效，已停止重连";
+    case "disconnected":
+      return "连接中断，已停止重连";
     case "degraded":
       return "降级（轮询中）";
   }

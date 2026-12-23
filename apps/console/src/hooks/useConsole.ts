@@ -339,6 +339,7 @@ export function useConsole() {
 
   function onWsConnection(state: WsState) {
     const prev = wsState();
+    if (state === "unauthorized") pollingBlocked = true;
     setWsState(state);
     if (state === "connected" && prev !== "connected") {
       pollingBlocked = false;
@@ -478,6 +479,9 @@ export function useConsole() {
     selectDevice,
     device,
     capabilities,
+    origins: client.origins,
+    authorize: client.authorize,
+    revoke: client.revoke,
     mockMarksPdf: client.mockMarksPdf,
     scanJobs,
     printJobs,

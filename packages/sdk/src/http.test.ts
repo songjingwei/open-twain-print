@@ -227,7 +227,8 @@ describe("http client", () => {
   });
 
   it("does not attach console header to health", async () => {
-    const fetchImpl = vi.fn(async () => {
+    const fetchImpl = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      expect(new Headers(init?.headers).has("X-OTP-Console")).toBe(false);
       return new Response(JSON.stringify({ status: "ok", mode: "mock" }), {
         status: 200,
       });
@@ -240,6 +241,7 @@ describe("http client", () => {
     await http.health();
     expect(fetchImpl).toHaveBeenCalledWith(
       expect.stringContaining("/api/v1/health"),
+      expect.objectContaining({ credentials: "omit", redirect: "error", cache: "no-store" }),
     );
   });
 });

@@ -123,7 +123,22 @@ export interface Capabilities {
   mockPrintScenarios?: string[];
 }
 
-export type WatchState = "connecting" | "connected" | "degraded";
+export type WatchState = "connecting" | "connected" | "degraded" | "unauthorized" | "disconnected";
+
+export interface OriginGrant {
+  origin: string;
+  scan: boolean;
+  print: boolean;
+}
+
+export interface PairingCode {
+  code: string;
+  expiresAt: string;
+}
+
+export interface Session extends OriginGrant {
+  expiresAt: string;
+}
 
 export interface ApiErrorBody {
   error: {
@@ -133,9 +148,9 @@ export interface ApiErrorBody {
 }
 
 export interface ClientOptions {
-  /** Origin or absolute base URL; default same-origin (`''`). */
+  /** Agent origin only. Business clients must specify a loopback origin. */
   baseUrl?: string;
-  /** Send `X-OTP-Console: 1` on protected HTTP calls (not health/version). Default: true. */
+  /** Defaults to same-origin console mode. Use false to pair from HTTPS. */
   console?: boolean;
   fetch?: typeof fetch;
   WebSocket?: typeof WebSocket;

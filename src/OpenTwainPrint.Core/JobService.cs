@@ -34,7 +34,7 @@ public sealed class JobService
 
     public event Action<JobEvent>? Changed;
 
-    public Job Submit(string kind, string idempotencyKey, JsonElement request, byte[]? pdf)
+    public Job Submit(string kind, string idempotencyKey, JsonElement request, byte[]? pdf, string subject = "")
     {
         lock (_gate)
         {
@@ -42,7 +42,7 @@ public sealed class JobService
             ValidateIdempotencyKey(idempotencyKey);
 
             var requestHash = RequestCanonicalizer.HashRequest(kind, request, pdf);
-            var existing = _repository.FindIdempotency(kind, idempotencyKey);
+            var existing = _repository.FindIdempotency(kind, idempotencyKey, subject);
             if (existing is not null)
             {
                 if (!string.Equals(existing.RequestHash, requestHash, StringComparison.Ordinal))
@@ -115,7 +115,7 @@ public sealed class JobService
                 CreatedAt: createdAt,
                 RequestJson: requestJson,
                 PendingExecution: true);
-            _repository.InsertJobWithIdempotency(insert, kind, idempotencyKey, requestHash);
+            _repository.InsertJobWithIdempotency(insert, subject, idempotencyKey, requestHash);
 
             var job = _repository.GetJob(kind, jobId)!;
             WakeWorker();
@@ -123,13 +123,22 @@ public sealed class JobService
         }
     }
 
-    public Job ResumePrint(string jobId)
+    public string SubjectOf(string jobId) => _repository.SubjectOf(jobId);
+
+    private void EnsureOwner(string jobId, string subject)
+    {
+        SafePaths.EnsureSafeId(jobId, "jobId");
+        if (SubjectOf(jobId) != subject)
+            throw new JobException(404, "job.notFound", "Job was not found.");
+    }
+
+    public Job ResumePrint(string jobId, string subject = "")
     {
         Job resumed;
         TaskCompletionSource resumeSignal;
         lock (_gate)
         {
-            SafePaths.EnsureSafeId(jobId, "jobId");
+            EnsureOwner(jobId, subject);
             var existing = _repository.GetJob(JobKinds.Print, jobId)
                 ?? throw new JobException(404, "job.notFound", "Job was not found.");
 
@@ -164,33 +173,33 @@ public sealed class JobService
         }
     }
 
-    public Job[] List(string kind)
+    public Job[] List(string kind, string subject = "")
     {
         lock (_gate)
         {
             EnsureKind(kind);
-            return _repository.ListJobs(kind);
+            return _repository.ListJobs(kind, subject);
         }
     }
 
-    public Job Get(string kind, string jobId)
+    public Job Get(string kind, string jobId, string subject = "")
     {
         lock (_gate)
         {
             EnsureKind(kind);
-            SafePaths.EnsureSafeId(jobId, "jobId");
+            EnsureOwner(jobId, subject);
             return _repository.GetJob(kind, jobId)
                 ?? throw new JobException(404, "job.notFound", "Job was not found.");
         }
     }
 
-    public Job Cancel(string kind, string jobId)
+    public Job Cancel(string kind, string jobId, string subject = "")
     {
         Job cancelledJob;
         lock (_gate)
         {
             EnsureKind(kind);
-            SafePaths.EnsureSafeId(jobId, "jobId");
+            EnsureOwner(jobId, subject);
             if (!_repository.TryCancel(kind, jobId, out var job) || job is null)
             {
                 var existing = job ?? _repository.GetJob(kind, jobId)
@@ -212,11 +221,11 @@ public sealed class JobService
         return cancelledJob;
     }
 
-    public Page[] Pages(string jobId)
+    public Page[] Pages(string jobId, string subject = "")
     {
         lock (_gate)
         {
-            SafePaths.EnsureSafeId(jobId, "jobId");
+            EnsureOwner(jobId, subject);
             var job = _repository.GetJobById(jobId)
                 ?? throw new JobException(404, "job.notFound", "Job was not found.");
             if (!string.Equals(job.Kind, JobKinds.Scan, StringComparison.Ordinal))
@@ -228,11 +237,11 @@ public sealed class JobService
         }
     }
 
-    public byte[] ReadPage(string jobId, string pageId)
+    public byte[] ReadPage(string jobId, string pageId, string subject = "")
     {
         lock (_gate)
         {
-            SafePaths.EnsureSafeId(jobId, "jobId");
+            EnsureOwner(jobId, subject);
             var job = _repository.GetJobById(jobId)
                 ?? throw new JobException(404, "job.notFound", "Job was not found.");
             if (!string.Equals(job.Kind, JobKinds.Scan, StringComparison.Ordinal))
