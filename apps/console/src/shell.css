@@ -123,6 +123,9 @@
 
 .otp-deviceName {
   margin: 0;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   font-size: 17px;
   font-weight: 600;
   line-height: 1.3;
@@ -143,24 +146,22 @@
   outline: 2px solid var(--focus);
 }
 
-.otp-onlineBadge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 8px 2px 6px;
+.otp-deviceStatus {
+  padding: 2px 8px;
   font-size: 12px;
   font-weight: 600;
-  color: var(--green);
-  background: #e8f6f0;
+  color: var(--muted);
+  background: var(--bg);
   border-radius: 999px;
-  border: 1px solid #c5e8d8;
+  border: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  max-width: 100%;
 }
 
-.otp-onlineBadge i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--green);
+.otp-deviceStatus--online {
+  color: var(--green);
+  background: #e8f6f0;
+  border-color: #c5e8d8;
 }
 
 .otp-deviceHint {
@@ -168,6 +169,30 @@
   font-size: 12px;
   color: var(--muted);
   line-height: 1.45;
+}
+
+.otp-deviceMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.otp-deviceMeta:not(:empty) {
+  margin-top: 4px;
+}
+
+.otp-deviceMeta dt,
+.otp-deviceMeta dd {
+  display: inline;
+  margin: 0;
+}
+
+.otp-deviceMeta dt {
+  margin-right: 4px;
+  color: var(--muted);
 }
 
 .otp-deviceRefresh {

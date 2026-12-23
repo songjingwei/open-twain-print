@@ -6,7 +6,10 @@ internal static class DeviceMapping
 {
     public static DeviceDto ToDto(DeviceAdapter adapter, Access access) =>
         new(adapter.DeviceId, adapter.Name, adapter.Status, adapter.Mock,
-            access.Scan && adapter.Scanner is not null, access.Print && adapter.Printer is not null);
+            access.Scan && !adapter.DiscoveryOnly && adapter.Scanner is not null,
+            access.Print && !adapter.DiscoveryOnly && adapter.Printer is not null,
+            adapter.ConnectionType, adapter.Protocol, adapter.Manufacturer, adapter.Model, adapter.DriverName,
+            adapter.DiscoveryOnly);
 
     public static CapabilitiesDto ToCapabilities(DeviceCapabilities capabilities, Access access) =>
         new(

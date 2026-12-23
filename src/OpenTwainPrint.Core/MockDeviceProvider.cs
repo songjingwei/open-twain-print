@@ -26,17 +26,17 @@ public sealed class MockDeviceProvider : IDeviceProvider
 
         _devices = [
             new(DefaultDeviceId, "模拟复合机", "online", true, capabilities,
-                new MockScannerAdapter(), new MockPrinterAdapter()),
+                new MockScannerAdapter(), new MockPrinterAdapter(), ConnectionType: "virtual"),
             new(ScannerId, "模拟 ADF 扫描仪", "online", true,
                 capabilities with { PaperTrays = [], MockPrintScenarios = null },
-                new MockScannerAdapter(), null),
+                new MockScannerAdapter(), null, ConnectionType: "virtual"),
             new(PrinterId, "模拟彩色打印机", "online", true,
                 capabilities with
                 {
                     Dpi = [], ColorModes = [], PaperSources = [], PageSizes = [], Formats = [],
                     MaxPages = 0, MockScanScenarios = null,
                 },
-                null, new MockPrinterAdapter()),
+                null, new MockPrinterAdapter(), ConnectionType: "virtual"),
         ];
     }
 

@@ -20,7 +20,14 @@ public sealed record DeviceAdapter(
     bool Mock,
     DeviceCapabilities Capabilities,
     IScannerAdapter? Scanner,
-    IPrinterAdapter? Printer);
+    IPrinterAdapter? Printer,
+    string? ConnectionType = null,
+    string? Protocol = null,
+    string? Manufacturer = null,
+    string? Model = null,
+    string? DriverName = null,
+    bool DiscoveryOnly = false,
+    bool IsPrintQueue = false);
 
 public interface IDeviceProvider
 {
@@ -49,6 +56,7 @@ public static class JobErrorCodes
     public const string DeviceBusy = "device.busy";
     public const string DevicePaperJam = "device.paperJam";
     public const string DeviceOffline = "device.offline";
+    public const string DeviceDiscoveryOnly = "device.discoveryOnly";
     public const string DeviceOutOfPaper = "device.outOfPaper";
     public const string PrintOutcomeUnknown = "print.outcomeUnknown";
 }

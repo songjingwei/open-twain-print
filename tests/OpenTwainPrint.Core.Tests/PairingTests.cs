@@ -161,6 +161,14 @@ public sealed class PairingTests : IAsyncLifetime
         Assert.Equal(2, devices.GetArrayLength());
         Assert.All(devices.EnumerateArray(), d => Assert.False(d.GetProperty("canPrint").GetBoolean()));
         await Send("devices/mock-printer/status", 404, A, token);
+        var consoleDevices = await Body(Send("devices", 200, console: true));
+        var queues = consoleDevices.EnumerateArray().Where(d => !d.GetProperty("mock").GetBoolean()).ToArray();
+        foreach (var queue in queues)
+        {
+            var id = queue.GetProperty("deviceId").GetString();
+            await Send($"devices/{id}/status", 404, A, token);
+            await Send($"devices/{id}/capabilities", 404, A, token);
+        }
         var caps = await Body(Send("devices/mock-01/capabilities", 200, A, token));
         Assert.Empty(caps.GetProperty("paperTrays").EnumerateArray());
         await Send("PRINT/JOBS/", 403, A, token);
@@ -171,6 +179,31 @@ public sealed class PairingTests : IAsyncLifetime
         await Send("scan/jobs", 403, A, print);
         await Send("print/jobs", 200, A, print);
         await Send("devices/mock-scanner/capabilities", 404, A, print);
+        var printDevices = await Body(Send("devices", 200, A, print));
+        Assert.Equal(queues.Length + 2, printDevices.GetArrayLength());
+        Assert.All(printDevices.EnumerateArray(), d => Assert.False(d.GetProperty("canScan").GetBoolean()));
+        foreach (var queue in queues)
+        {
+            var id = queue.GetProperty("deviceId").GetString();
+            var listed = Assert.Single(printDevices.EnumerateArray(), d => d.GetProperty("deviceId").GetString() == id);
+            Assert.True(listed.GetProperty("discoveryOnly").GetBoolean());
+            Assert.False(listed.GetProperty("canPrint").GetBoolean());
+            var status = await Body(Send($"devices/{id}/status", 200, A, print));
+            Assert.Equal(listed.GetProperty("status").GetString(), status.GetProperty("status").GetString());
+            var queueCaps = await Body(Send($"devices/{id}/capabilities", 200, A, print));
+            Assert.Equal(0, queueCaps.GetProperty("paperTrays").GetArrayLength());
+            var blocked = await Body(Send("print/jobs", 409, A, print, method: "POST", configure: request =>
+            {
+                request.Headers.Add("Idempotency-Key", "discovery-only-" + id);
+                request.Content = new MultipartFormDataContent
+                {
+                    { new StringContent(JsonSerializer.Serialize(new { deviceId = id })), "metadata" },
+                    { new ByteArrayContent("%PDF-1.4\n"u8.ToArray()), "pdf", "test.pdf" },
+                };
+            }));
+            Assert.Equal("device.discoveryOnly", blocked.GetProperty("error").GetProperty("code").GetString());
+        }
+        Assert.Empty((await Body(Send("print/jobs", 200, A, print))).EnumerateArray());
         Assert.True((await Send("auth/origins", 200, console: true)).Headers.CacheControl!.NoStore);
     }
 

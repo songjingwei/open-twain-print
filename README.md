@@ -1,6 +1,6 @@
 # OpenTwainPrint
 
-本仓库当前为 **本地模拟版（Mock）**，在环回地址提供 HTTP API、WebSocket 事件与三台模拟设备，用于本机联调扫描和打印任务。控制台静态资源由 Agent 同源托管（`pnpm build` 输出到 `src/OpenTwainPrint.Agent/wwwroot`，该目录不入库）。
+本项目通过环回地址提供 HTTP API、WebSocket 事件与三台 Mock 设备，用于本机联调扫描和打印任务。本期真实设备支持仅限发现 Windows 已安装打印队列。控制台静态资源由 Agent 同源托管（`pnpm build` 输出到 `src/OpenTwainPrint.Agent/wwwroot`，该目录不入库）。
 
 > **数据与隐私**：Agent 将 PDF 与扫描页保存在本机数据目录（见 `OTP_DATA_DIR`）。获得扫描权限的站点可下载其来源的扫描页。请勿使用真实学生个人信息、试卷原件或其它敏感生产数据做联调。
 
@@ -24,6 +24,15 @@
 
 见[接入指南](docs/business-integration.md)和[可部署的示例页面](docs/example/index.html)。默认 HTTP/WS 仅供 Mock 联调。生产跨站须使用受信任的 HTTPS/WSS，实测目标浏览器、证书与网络策略。
 
+## Windows 打印队列发现
+
+打开控制台的「打印」页并点击「刷新设备」。从「发现的队列（仅查看）」选择 Windows 已安装的打印队列，可查看名称、队列状态和可用的驱动信息。Agent 根据端口等信息推断连接类型和协议，无法确定时显示未知或省略。队列状态由 Windows 报告，不能证明实体设备可达。枚举超时时会沿用上次成功的结果，首次枚举尚未完成时可能只显示 Mock 设备。`discoveryOnly: true` 表示仅供查看，控制台会禁用作业提交。Mock 设备仍可独立选择并执行模拟任务。本期未实现真机打印执行、真实扫描或网络设备主动探测。
+
+- 只有控制台和获得打印权限的来源可查看打印队列。队列 ID 基于队列名称生成，重命名后会变化。同一台机器的多个队列会分别列出。只读队列的 `canPrint` 为 `false`，提交打印会返回 `409 device.discoveryOnly`。
+- SDK `client.discover()` 调用 `POST /api/v1/devices/discover` 刷新并返回完整设备列表。`client.devices()` 调用 `GET /api/v1/devices` 读取列表。控制台在刷新接口返回 404 或 405 时回退到 GET。
+- 原 `Device` 字段继续有效。新增字段均可省略：`connectionType`（`usb`、`network`、`unknown` 或 `virtual`）、`protocol`、`manufacturer`、`model`、`driverName` 和布尔值 `discoveryOnly`。
+- 控制台分别保留扫描和打印选择，默认优先使用当前模式下可提交作业的设备。SDK 创建作业时省略 `deviceId`，仍默认使用 `mock-01`。
+
 ## 无设备联调
 
 1. 启动 Agent 后打开 `http://127.0.0.1:19876/`，在扫描页顶部选择「模拟 ADF 扫描仪」，按默认 3 页开始扫描。完成后可翻页查看带页码的 A4 算术练习卷。
@@ -36,7 +45,7 @@
 | `mock-scanner` | 仅扫描，模拟 ADF 自动进纸 |
 | `mock-printer` | 仅打印，支持缺纸暂停和恢复 |
 
-设备列表的 `canScan` 与 `canPrint` 标明可用功能。控制台分别记住当前会话的扫描和打印选择。同一设备的任务按提交顺序执行，不同设备独立运行。模拟打印会校验请求参数并保存输入 PDF，不模拟打印机光栅化、机械偏移或实际出纸。
+设备列表的 `canScan` 与 `canPrint` 标明可用功能。旧 Agent 省略这两个字段时，控制台按复合机处理。同一设备的任务按提交顺序执行，不同设备独立运行。模拟打印会校验请求参数并保存输入 PDF，不模拟打印机光栅化、机械偏移或实际出纸。
 
 ### 核对原卷与批阅痕迹
 
@@ -62,7 +71,7 @@ await client.print(marks, { deviceId: "mock-printer" });
 
 ## 尚未实现
 
-- 真实 TWAIN / eSCL / IPP 与 Windows 真机验收
+- Windows 真机打印执行、TWAIN / eSCL 真实扫描、IPP 真机接入与验收
 - 生产级安全、证书部署与安装分发
 
 详见 `docs/technical-design.md`。

@@ -67,14 +67,23 @@ export function useConsole() {
   const [serviceMode, setServiceMode] = createSignal<string>("");
   const [wsState, setWsState] = createSignal<WsState>("connecting");
   const [devices, setDevices] = createSignal<Device[]>([]);
+  const [refreshingDevices, setRefreshingDevices] = createSignal(false);
   const [mode, setMode] = createSignal<"scan" | "print">("scan");
   const [selectedIds, setSelectedIds] = createSignal({ scan: "", print: "" });
-  const availableDevices = createMemo(() => devices().filter((dev) =>
-    mode() === "scan" ? dev.canScan !== false : dev.canPrint !== false,
-  ));
+  const availableDevices = createMemo(() => devices().filter((dev) => {
+    if (dev.discoveryOnly) return mode() === "print" || dev.canScan === true;
+    return mode() === "scan" ? dev.canScan !== false : dev.canPrint !== false;
+  }));
   const device = createMemo(() => {
     const list = availableDevices();
-    return list.find((dev) => dev.deviceId === selectedIds()[mode()]) ?? list[0] ?? null;
+    return list.find((dev) => dev.deviceId === selectedIds()[mode()])
+      ?? list.find((dev) => !dev.discoveryOnly)
+      ?? list[0]
+      ?? null;
+  });
+  const jobDeviceId = createMemo(() => {
+    const dev = device();
+    return dev && !dev.discoveryOnly ? dev.deviceId : null;
   });
 
   function selectDevice(id: string) {
@@ -92,7 +101,6 @@ export function useConsole() {
   const [error, setError] = createSignal<string | null>(null);
   const [lastRefreshAt, setLastRefreshAt] = createSignal<Date | null>(null);
 
-  let deviceOpGen = 0;
   let jobsOpGen = 0;
   let pagesOpGen = 0;
   let syncing = false;
@@ -199,7 +207,7 @@ export function useConsole() {
   createEffect(() => {
     const dev = device();
     setCapabilities(null);
-    if (!dev) return;
+    if (!dev || dev.discoveryOnly) return;
     let stale = false;
     onCleanup(() => { stale = true; });
     void client.capabilities(dev.deviceId).then((caps) => {
@@ -221,21 +229,24 @@ export function useConsole() {
   }
 
   async function refreshDevices() {
-    const gen = ++deviceOpGen;
-    setBusy((b) => b ?? "devices");
+    if (disposed || refreshingDevices()) return;
+    setRefreshingDevices(true);
     clearError();
     try {
-      const list = await client.discover();
-      if (gen !== deviceOpGen) return;
+      const list = await client.discover().catch((e: unknown) => {
+        if (e instanceof OtpError && (e.status === 404 || e.status === 405) && !disposed) {
+          return client.devices();
+        }
+        throw e;
+      });
+      if (disposed) return;
 
       setDevices(list);
       setLastRefreshAt(new Date());
     } catch (e) {
-      if (gen === deviceOpGen) setUserError(e);
+      if (!disposed) setUserError(e);
     } finally {
-      if (gen === deviceOpGen) {
-        setBusy((b) => releaseBusy(b, "devices"));
-      }
+      if (!disposed) setRefreshingDevices(false);
     }
   }
 
@@ -368,14 +379,14 @@ export function useConsole() {
   });
 
   async function submitScan(options: ScanOptions) {
-    const dev = device();
-    if (!dev || mode() !== "scan" || !capabilities() || busy() === "scan") return;
+    const deviceId = jobDeviceId();
+    if (!deviceId || mode() !== "scan" || !capabilities() || busy() === "scan") return;
     setBusy("scan");
     clearError();
     const key = randomKey("scan");
     try {
       const job = await client.scan(
-        { ...options, deviceId: dev.deviceId },
+        { ...options, deviceId },
         key,
       );
       setScanJobs((list) => mergeJobList(list, [job]));
@@ -389,17 +400,18 @@ export function useConsole() {
   }
 
   async function submitPrint(pdf: Blob, options: PrintOptions) {
-    const dev = device();
-    if (!dev || mode() !== "print" || !capabilities() || printing()) return;
+    const deviceId = jobDeviceId();
+    if (!deviceId || mode() !== "print" || !capabilities() || printing()) return;
     setPrinting(true);
     clearError();
-    const request = { ...options, deviceId: dev.deviceId };
+    const request = { ...options, deviceId };
     let submitted = false;
     try {
       // Remember only a fingerprint and the key, never the PDF. A lost response
       // can then be reconciled even after reloading this tab.
       const bytes = await new Blob([JSON.stringify(request), pdf]).arrayBuffer();
       const digest = await crypto.subtle.digest("SHA-256", bytes);
+      if (disposed || !devices().some((dev) => dev.deviceId === deviceId && !dev.discoveryOnly && dev.canPrint !== false)) return;
       const pending = `otp.print.${Array.from(new Uint8Array(digest)).join("-")}`;
       const key = sessionStorage.getItem(pending) ?? randomKey("print");
       sessionStorage.setItem(pending, key);
@@ -473,6 +485,7 @@ export function useConsole() {
     serviceMode,
     wsState,
     devices,
+    refreshingDevices,
     mode,
     setMode,
     availableDevices,

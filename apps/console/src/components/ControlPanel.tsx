@@ -104,15 +104,14 @@ export const ControlPanel: Component<{
 
   const scanBusy = () => props.c.busy() === "scan";
   const printBusy = () => props.c.busy() === "print";
-  const noDevice = () => !props.c.device();
+  const jobUnavailable = () => !props.c.device() || props.c.device()?.discoveryOnly === true;
 
-  const canSubmitScan = () =>
-    !noDevice() && !scanSubmitBlockedReason(props.c.capabilities());
+  const canSubmitScan = () => !scanSubmitBlockedReason(props.c.capabilities());
   const canSubmitPrint = () =>
-    !!props.pdf && !noDevice() && !!props.c.capabilities() && !fileError() && !pdfValidating();
+    !!props.pdf && !!props.c.capabilities() && !fileError() && !pdfValidating();
 
   const primaryDisabled = () => {
-    if (noDevice()) return true;
+    if (jobUnavailable()) return true;
     if (props.mode === "scan") return scanBusy() || !canSubmitScan();
     return printBusy() || !canSubmitPrint();
   };
@@ -198,7 +197,7 @@ export const ControlPanel: Component<{
         >
           <ScanPanel
             c={props.c}
-            disabled={scanBusy() || noDevice()}
+            disabled={scanBusy() || jobUnavailable()}
             form={scanForm()}
             onChange={patchScan}
           />
@@ -214,7 +213,7 @@ export const ControlPanel: Component<{
             c={props.c}
             pdf={props.pdf}
             onPdf={props.onPdf}
-            disabled={printBusy() || noDevice()}
+            disabled={printBusy() || jobUnavailable()}
             form={props.printForm}
             onChange={props.onPrintChange}
             fileError={fileError()}

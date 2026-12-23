@@ -34,7 +34,8 @@ public sealed class JobService
 
     public event Action<JobEvent>? Changed;
 
-    public Job Submit(string kind, string idempotencyKey, JsonElement request, byte[]? pdf, string subject = "")
+    public Job Submit(string kind, string idempotencyKey, JsonElement request, byte[]? pdf, string subject = "",
+        Func<DeviceAdapter, bool>? canSeeDevice = null)
     {
         lock (_gate)
         {
@@ -68,6 +69,12 @@ public sealed class JobService
             var device = _devices.Find(deviceId)
                 ?? throw new JobException(404, "device.notFound", "Device was not found.");
 
+            if (device.DiscoveryOnly && canSeeDevice?.Invoke(device) == false)
+            {
+                throw new JobException(404, "device.notFound", "Device was not found.");
+            }
+
+            EnsureExecutable(device);
             if (kind == JobKinds.Scan)
             {
                 if (device.Scanner is null)
@@ -417,12 +424,21 @@ public sealed class JobService
         RaiseChanged(new JobEvent(eventType, jobId, revision));
     }
 
+    private static void EnsureExecutable(DeviceAdapter device)
+    {
+        if (device.DiscoveryOnly)
+        {
+            throw new JobException(409, JobErrorCodes.DeviceDiscoveryOnly, "This device is available for discovery only.");
+        }
+    }
+
     private async Task ExecuteScanAsync(PendingJob pending, CancellationToken token)
     {
         var job = _repository.GetJobById(pending.JobId)
             ?? throw new InvalidOperationException("Pending scan job disappeared.");
         var device = _devices.Find(job.DeviceId)
             ?? throw new InvalidOperationException("Scan device disappeared.");
+        EnsureExecutable(device);
         var scanner = device.Scanner
             ?? throw new InvalidOperationException("Device scanner is not available.");
 
@@ -481,6 +497,7 @@ public sealed class JobService
             ?? throw new InvalidOperationException("Pending print job disappeared.");
         var device = _devices.Find(job.DeviceId)
             ?? throw new InvalidOperationException("Print device disappeared.");
+        EnsureExecutable(device);
         var printer = device.Printer
             ?? throw new InvalidOperationException("Device printer is not available.");
 

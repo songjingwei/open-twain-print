@@ -18,7 +18,8 @@ public sealed class Access(Grant grant, DateTime expiresAt, CancellationToken en
     public bool Print => grant.Print;
     public CancellationToken Ended => ended;
     public bool Valid => !Ended.IsCancellationRequested && DateTime.UtcNow < expiresAt;
-    public bool CanSee(DeviceAdapter device) => (Scan && device.Scanner != null) || (Print && device.Printer != null);
+    public bool CanSee(DeviceAdapter device) =>
+        (Scan && device.Scanner is not null) || (Print && (device.Printer is not null || device.IsPrintQueue));
 
     public static Access Current(HttpContext context) => (Access)context.Items[typeof(Access)]!;
 }

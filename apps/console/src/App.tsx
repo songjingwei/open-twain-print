@@ -1,5 +1,6 @@
 import { createSignal, For, Show } from "solid-js";
 import type { Component } from "solid-js";
+import type { Device } from "@open-twain-print/sdk";
 import { useConsole, type ConsoleStore } from "./hooks/useConsole";
 import { StatusBar } from "./components/StatusBar";
 import { ControlPanel } from "./components/ControlPanel";
@@ -7,7 +8,14 @@ import { PagePreview } from "./components/PagePreview";
 import { AccessPanel } from "./components/AccessPanel";
 import { JobHistory } from "./components/JobHistory";
 import { printOffsetFromForm, type PrintFormState } from "./components/PrintPanel";
+import { connectionTypeLabel, protocolLabel } from "./lib/labels";
 import "./shell.css";
+
+const deviceGroups = [
+  { label: "模拟设备", includes: (dev: Device) => dev.mock === true && !dev.discoveryOnly },
+  { label: "设备", includes: (dev: Device) => !dev.mock && !dev.discoveryOnly },
+  { label: "发现的队列（仅查看）", includes: (dev: Device) => dev.discoveryOnly === true },
+];
 
 function BrandMark() {
   return (
@@ -116,9 +124,7 @@ const AppShell: Component<{ c: ConsoleStore }> = (props) => {
   const [consoleRefreshing, setConsoleRefreshing] = createSignal(false);
   let previewAnchor: HTMLDivElement | undefined;
 
-  const deviceName = () => props.c.device()?.name ?? "未发现设备";
-  const deviceOnline = () => props.c.device()?.status === "online";
-  const devicesBusy = () => props.c.busy() === "devices" || consoleRefreshing();
+  const devicesBusy = () => props.c.refreshingDevices() || consoleRefreshing();
 
   const refreshDevicesOnly = () => void props.c.refreshDevices();
 
@@ -172,36 +178,69 @@ const AppShell: Component<{ c: ConsoleStore }> = (props) => {
             <div class="otp-deviceCopy">
               <div class="otp-deviceTitleRow">
                 <h1 class="otp-deviceName">
-                  <Show when={props.c.availableDevices().length > 1} fallback={deviceName()}>
+                  <Show when={props.c.availableDevices().length > 1} fallback={props.c.device()?.name ?? "未发现设备"}>
                     <select
                       aria-label={mode() === "scan" ? "选择扫描设备" : "选择打印设备"}
                       disabled={devicesBusy()}
                       onChange={(e) => props.c.selectDevice(e.currentTarget.value)}
                     >
-                      <For each={props.c.availableDevices()}>
-                        {(dev) => (
-                          <option value={dev.deviceId} selected={props.c.device()?.deviceId === dev.deviceId}>
-                            {dev.name}
-                          </option>
-                        )}
+                      <For each={deviceGroups}>
+                        {(group) => {
+                          const options = () => props.c.availableDevices().filter(group.includes);
+                          return (
+                            <Show when={options().length > 0}>
+                              <optgroup label={group.label}>
+                                <For each={options()}>
+                                  {(dev) => (
+                                    <option value={dev.deviceId} selected={props.c.device()?.deviceId === dev.deviceId}>
+                                      {dev.name}
+                                    </option>
+                                  )}
+                                </For>
+                              </optgroup>
+                            </Show>
+                          );
+                        }}
                       </For>
                     </select>
                   </Show>
                 </h1>
-                {deviceOnline() && (
-                  <span class="otp-onlineBadge">
-                    <i aria-hidden="true" />
-                    在线
-                  </span>
-                )}
+                <Show when={props.c.device()}>
+                  {(dev) => (
+                    <span class="otp-deviceStatus" classList={{ "otp-deviceStatus--online": dev().status === "online" }}>
+                      {protocolLabel(dev().status)}
+                    </span>
+                  )}
+                </Show>
               </div>
-              <p class="otp-deviceHint">
-                {props.c.device()?.mock
-                  ? "模拟设备，不会实际扫描或打印"
-                  : props.c.device()
-                    ? "已连接设备"
-                    : "请刷新以发现可用设备"}
-              </p>
+              <Show when={props.c.device()} fallback={<p class="otp-deviceHint">请刷新以发现可用设备</p>}>
+                {(dev) => (
+                  <>
+                    <Show when={dev().discoveryOnly || dev().mock}>
+                      <p class="otp-deviceHint">
+                        {dev().discoveryOnly ? "仅供查看 · 无法提交作业" : "模拟设备，不会实际扫描或打印"}
+                      </p>
+                    </Show>
+                    <dl class="otp-deviceMeta">
+                      <Show when={dev().connectionType}>
+                        {(value) => <div><dt>连接</dt><dd>{connectionTypeLabel(value())}</dd></div>}
+                      </Show>
+                      <Show when={dev().protocol}>
+                        {(value) => <div><dt>协议</dt><dd>{value()}</dd></div>}
+                      </Show>
+                      <Show when={dev().manufacturer}>
+                        {(value) => <div><dt>厂商</dt><dd>{value()}</dd></div>}
+                      </Show>
+                      <Show when={dev().model}>
+                        {(value) => <div><dt>型号</dt><dd>{value()}</dd></div>}
+                      </Show>
+                      <Show when={dev().driverName}>
+                        {(value) => <div><dt>驱动</dt><dd>{value()}</dd></div>}
+                      </Show>
+                    </dl>
+                  </>
+                )}
+              </Show>
             </div>
           </div>
           <button

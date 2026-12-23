@@ -1,7 +1,30 @@
 import { describe, expect, it, vi } from "vitest";
 import { createClient } from "./client.js";
+import type { Device } from "./index.js";
 
 describe("createClient", () => {
+  it("retains device discovery metadata and accepts the legacy list shape", async () => {
+    const queue: Device = {
+      deviceId: "windows-1", name: "Office printer", status: "offline",
+      canScan: false, canPrint: false, discoveryOnly: true,
+      connectionType: "network", protocol: "ipp", manufacturer: "Example",
+      model: "Laser", driverName: "IPP Class Driver",
+    };
+    const legacy: Device = { deviceId: "mock-01", name: "Mock", status: "online" };
+    const fetchImpl: typeof fetch = async (url, init) => {
+      expect(new Headers(init?.headers).get("X-OTP-Console")).toBe("1");
+      if (init?.method === "POST") {
+        expect(url).toBe("/api/v1/devices/discover");
+        return Response.json([queue, legacy]);
+      }
+      expect(url).toBe("/api/v1/devices");
+      return Response.json([legacy]);
+    };
+
+    const client = createClient({ fetch: fetchImpl });
+    await expect(client.discover()).resolves.toEqual([queue, legacy]);
+    await expect(client.devices()).resolves.toEqual([legacy]);
+  });
   it("sends X-OTP-Console by default on protected routes", async () => {
     const fetchImpl = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
       const url = String(input);

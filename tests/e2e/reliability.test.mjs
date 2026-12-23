@@ -61,6 +61,38 @@ test('Mock Agent reliability', async t => {
     const pdf = await client.mockMarksPdf(1);
     const print = { deviceId: 'mock-printer', mockScenario: 'outOfPaper' };
 
+    await t.test('refresh a read-only queue without losing the selected scanner', async () => {
+      const page = await browser.newPage();
+      const queue = {
+        deviceId: 'test-queue', name: 'Test USB queue', mock: false, status: 'offline',
+        canScan: false, canPrint: false, discoveryOnly: true, connectionType: 'usb', driverName: 'Test driver',
+      };
+      await page.route('**/devices/discover', async route => {
+        const response = await route.fetch();
+        await route.fulfill({ response, json: [...await response.json(), queue] });
+      });
+      await page.goto(url);
+      const scanner = page.getByLabel('选择扫描设备');
+      await scanner.selectOption('mock-scanner');
+      await page.locator('#ctl-tab-print').click();
+      const printer = page.getByLabel('选择打印设备');
+      await printer.selectOption('mock-printer');
+      await page.locator('input[type=file]').setInputFiles({
+        name: 'sample.pdf', mimeType: pdf.type, buffer: Buffer.from(await pdf.arrayBuffer()),
+      });
+      await page.getByRole('button', { name: '提交模拟打印', disabled: false }).waitFor();
+      await printer.selectOption(queue.deviceId);
+      await page.getByText('Test driver', { exact: true }).waitFor();
+      assert.ok(await page.getByRole('button', { name: '提交打印' }).isDisabled());
+      queue.driverName = 'Updated driver';
+      await page.getByRole('button', { name: '刷新设备', exact: true }).click();
+      await page.getByText('Updated driver', { exact: true }).waitFor();
+      assert.equal(await printer.inputValue(), queue.deviceId);
+      await page.locator('#ctl-tab-scan').click();
+      assert.equal(await scanner.inputValue(), 'mock-scanner');
+      await page.close();
+    });
+
     await t.test('scan 50 pages across a WS outage at page 20, then restore preview after reload', async () => {
       const page = await browser.newPage();
       await page.addInitScript(() => {

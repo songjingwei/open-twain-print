@@ -1,6 +1,20 @@
+using System.Text.Json.Serialization;
+
 namespace OpenTwainPrint.Agent;
 
-public sealed record DeviceDto(string DeviceId, string Name, string Status, bool Mock, bool CanScan, bool CanPrint);
+public sealed record DeviceDto(
+    string DeviceId,
+    string Name,
+    string Status,
+    bool Mock,
+    bool CanScan,
+    bool CanPrint,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ConnectionType = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Protocol = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Manufacturer = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Model = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DriverName = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? DiscoveryOnly = null);
 
 public sealed record CapabilitiesDto(
     int[] Dpi,

@@ -1,9 +1,27 @@
+import type { DeviceConnectionType } from "@open-twain-print/sdk";
+
+const CONNECTION_TYPE_LABELS: Record<DeviceConnectionType, string> = {
+  usb: "USB",
+  network: "网络",
+  unknown: "未知",
+  virtual: "虚拟",
+};
+
+export function connectionTypeLabel(value: DeviceConnectionType): string {
+  return CONNECTION_TYPE_LABELS[value] ?? value;
+}
+
 const PROTO_LABELS: Record<string, string> = {
   grayscale: "灰度",
   color: "彩色",
   feeder: "自动进纸器",
   byPassTray: "手送纸盒",
   online: "在线",
+  offline: "离线",
+  busy: "忙碌",
+  paused: "已暂停",
+  error: "异常",
+  unknown: "未知",
   jpeg: "JPEG",
   mock: "模拟",
 };

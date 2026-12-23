@@ -6,6 +6,7 @@ export type {
   Capabilities,
   ClientOptions,
   Device,
+  DeviceConnectionType,
   HealthResponse,
   Job,
   JobEvent,

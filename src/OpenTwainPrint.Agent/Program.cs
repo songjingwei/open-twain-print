@@ -25,10 +25,18 @@ builder.WebHost.ConfigureKestrel(options =>
 });
 
 var options = new OtpOptions();
-var devices = new MockDeviceProvider();
 builder.Services.AddSingleton(options);
-builder.Services.AddSingleton<IDeviceProvider>(devices);
-builder.Services.AddSingleton(new JobService(options.DataDirectory, devices));
+builder.Services.AddSingleton<MockDeviceProvider>();
+builder.Services.AddSingleton<IDeviceProvider>(sp => sp.GetRequiredService<MockDeviceProvider>());
+builder.Services.AddSingleton<IDeviceProvider, WindowsPrintQueueProvider>();
+builder.Services.AddSingleton(sp =>
+{
+    var logger = sp.GetRequiredService<ILogger<DeviceCatalog>>();
+    var mock = sp.GetRequiredService<MockDeviceProvider>();
+    return new DeviceCatalog(sp.GetServices<IDeviceProvider>(), (provider, error) =>
+        logger.LogWarning(error, "Device discovery failed for {Provider}", provider.GetType().Name), mock.Discover());
+});
+builder.Services.AddSingleton(sp => new JobService(options.DataDirectory, sp.GetRequiredService<DeviceCatalog>()));
 builder.Services.AddSingleton<PairingService>();
 builder.Services.AddSingleton<WsTicketService>();
 builder.Services.AddSingleton<EventsHub>();
@@ -36,6 +44,8 @@ builder.Services.AddHostedService<JobWorkerHostedService>();
 builder.Services.AddWebSockets(_ => { });
 
 var app = builder.Build();
+var catalog = app.Services.GetRequiredService<DeviceCatalog>();
+app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(catalog.Discover));
 
 app.UseRouting();
 app.UseWebSockets();
@@ -64,10 +74,10 @@ api.MapPost("/auth/ws-ticket", (WsTicketService tickets, HttpContext context) =>
     Results.Json(new TicketDto(tickets.Issue(context)), OtpJsonContext.Default.TicketDto)).WithMetadata(ApiAccess.Ticket);
 
 var deviceApi = api.MapGroup("/devices").WithMetadata(ApiAccess.Devices);
-deviceApi.MapGet("", ListDevices);
-deviceApi.MapPost("/discover", ListDevices);
+deviceApi.MapGet("", (DeviceCatalog devices, HttpContext ctx) => ListDevices(devices.GetDevices(), ctx));
+deviceApi.MapPost("/discover", (DeviceCatalog devices, HttpContext ctx) => ListDevices(devices.Discover(), ctx));
 
-deviceApi.MapGet("/{deviceId}/capabilities", (string deviceId, IDeviceProvider devices, HttpContext ctx) =>
+deviceApi.MapGet("/{deviceId}/capabilities", (string deviceId, DeviceCatalog devices, HttpContext ctx) =>
     devices.Find(deviceId) is not { } device || !Access.Current(ctx).CanSee(device)
         ? Results.Json(
             new ErrorEnvelope(new ErrorBody("device.notFound", "Device was not found.")),
@@ -75,7 +85,7 @@ deviceApi.MapGet("/{deviceId}/capabilities", (string deviceId, IDeviceProvider d
             statusCode: StatusCodes.Status404NotFound)
         : Results.Json(DeviceMapping.ToCapabilities(device.Capabilities, Access.Current(ctx)), OtpJsonContext.Default.CapabilitiesDto));
 
-deviceApi.MapGet("/{deviceId}/status", (string deviceId, IDeviceProvider devices, HttpContext ctx) =>
+deviceApi.MapGet("/{deviceId}/status", (string deviceId, DeviceCatalog devices, HttpContext ctx) =>
     devices.Find(deviceId) is not { } device || !Access.Current(ctx).CanSee(device)
         ? Results.Json(
             new ErrorEnvelope(new ErrorBody("device.notFound", "Device was not found.")),
@@ -141,10 +151,10 @@ app.Map("/api/v1/events", async (HttpContext context, EventsHub hub, WsTicketSer
 
 app.Run();
 
-static IResult ListDevices(IDeviceProvider devices, HttpContext ctx)
+static IResult ListDevices(IReadOnlyList<DeviceAdapter> devices, HttpContext ctx)
 {
     var access = Access.Current(ctx);
-    return Results.Json(devices.Discover().Where(access.CanSee).Select(d => DeviceMapping.ToDto(d, access)).ToArray(),
+    return Results.Json(devices.Where(access.CanSee).Select(d => DeviceMapping.ToDto(d, access)).ToArray(),
         OtpJsonContext.Default.DeviceDtoArray);
 }
 
@@ -188,7 +198,7 @@ static async Task<IResult> CreateScanJobAsync(HttpRequest request, JobService jo
         using var doc = await JsonDocument.ParseAsync(request.Body).ConfigureAwait(false);
         var access = Access.Current(request.HttpContext);
         if (!access.Valid) return Results.Unauthorized();
-        var job = jobs.Submit(kind, keyValues.ToString(), doc.RootElement, null, access.Subject);
+        var job = jobs.Submit(kind, keyValues.ToString(), doc.RootElement, null, access.Subject, access.CanSee);
         return Results.Json(job, OtpJsonContext.Default.Job, statusCode: StatusCodes.Status202Accepted);
     }
     catch (JobException ex)
@@ -271,7 +281,7 @@ static async Task<IResult> CreatePrintJobAsync(HttpRequest request, JobService j
         using var doc = JsonDocument.Parse(metadataPart);
         var access = Access.Current(request.HttpContext);
         if (!access.Valid) return Results.Unauthorized();
-        var job = jobs.Submit("print", keyValues.ToString(), doc.RootElement, pdfBytes, access.Subject);
+        var job = jobs.Submit("print", keyValues.ToString(), doc.RootElement, pdfBytes, access.Subject, access.CanSee);
         return Results.Json(job, OtpJsonContext.Default.Job, statusCode: StatusCodes.Status202Accepted);
     }
     catch (JobException ex)

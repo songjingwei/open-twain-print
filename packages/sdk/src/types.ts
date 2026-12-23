@@ -40,6 +40,8 @@ export interface JobEvent {
   occurredAt?: string;
 }
 
+export type DeviceConnectionType = "usb" | "network" | "unknown" | "virtual";
+
 export interface Device {
   deviceId: string;
   name: string;
@@ -48,6 +50,13 @@ export interface Device {
   /** Older Agents omit both flags and expose a multifunction device. */
   canScan?: boolean;
   canPrint?: boolean;
+  connectionType?: DeviceConnectionType;
+  protocol?: string;
+  manufacturer?: string;
+  model?: string;
+  driverName?: string;
+  /** Visible in device discovery but cannot execute jobs. */
+  discoveryOnly?: boolean;
 }
 
 export interface ScanPageSize {
