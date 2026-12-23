@@ -66,6 +66,22 @@ export function createWatcher(runtime: WsRuntime, options: WatchOptions) {
   let sessionReady = false;
   let unauthorized = false;
   let recoverScheduled = false;
+  let connectAbort: AbortController | null = null;
+  let recoverAbort: AbortController | null = null;
+  let pongProbeGeneration = 0;
+  let cancelActivePongProbe: (() => void) | null = null;
+
+  const cancelPongProbe = () => {
+    if (cancelActivePongProbe) {
+      cancelActivePongProbe();
+      cancelActivePongProbe = null;
+    }
+  };
+
+  const invalidatePongProbes = () => {
+    pongProbeGeneration += 1;
+    cancelPongProbe();
+  };
 
   const clearHeartbeat = () => {
     if (heartbeatTimer) {
@@ -111,6 +127,7 @@ export function createWatcher(runtime: WsRuntime, options: WatchOptions) {
     const active = socket;
     socket = null;
     sessionReady = false;
+    invalidatePongProbes();
     clearAuthReadyTimer();
     clearHeartbeat();
     if (active) {
@@ -122,7 +139,7 @@ export function createWatcher(runtime: WsRuntime, options: WatchOptions) {
     }
   };
 
-  const verifyPong = (target: WebSocket): Promise<boolean> => {
+  const verifyPong = (target: WebSocket, probeId: number): Promise<boolean> => {
     return new Promise((resolve) => {
       let settled = false;
       const finish = (ok: boolean) => {
@@ -132,9 +149,17 @@ export function createWatcher(runtime: WsRuntime, options: WatchOptions) {
         settled = true;
         clearTimeout(timer);
         target.removeEventListener("message", onMessage);
+        if (cancelActivePongProbe === dispose) {
+          cancelActivePongProbe = null;
+        }
         resolve(ok);
       };
+      const dispose = () => finish(false);
       const onMessage = (event: MessageEvent) => {
+        if (probeId !== pongProbeGeneration) {
+          dispose();
+          return;
+        }
         const raw = typeof event.data === "string" ? event.data : "";
         const message = parseServerMessage(raw);
         if (message?.type === "pong") {
@@ -143,11 +168,15 @@ export function createWatcher(runtime: WsRuntime, options: WatchOptions) {
       };
       target.addEventListener("message", onMessage);
       const timer = setTimeout(() => finish(false), HEARTBEAT_TIMEOUT_MS);
-      if (target.readyState === WebSocket.OPEN) {
-        target.send(JSON.stringify({ type: "ping" }));
-      } else {
+      cancelActivePongProbe = dispose;
+      if (
+        probeId !== pongProbeGeneration ||
+        target.readyState !== WebSocket.OPEN
+      ) {
         finish(false);
+        return;
       }
+      target.send(JSON.stringify({ type: "ping" }));
     });
   };
 
@@ -240,11 +269,21 @@ export function createWatcher(runtime: WsRuntime, options: WatchOptions) {
     clearReconnect();
     closeActiveSocket();
     setState("connecting");
+    if (connectAbort) {
+      connectAbort.abort();
+    }
+    connectAbort = new AbortController();
+    const connectSignal = connectAbort.signal;
+
     let ticket: string;
     try {
-      ticket = await options.http.wsTicket();
+      ticket = await options.http.wsTicket(connectSignal);
     } catch (error) {
-      if (generation !== connectGeneration || stopped) {
+      if (
+        connectSignal.aborted ||
+        generation !== connectGeneration ||
+        stopped
+      ) {
         return;
       }
       if (error instanceof OtpError && error.isUnauthorized()) {
@@ -319,18 +358,29 @@ export function createWatcher(runtime: WsRuntime, options: WatchOptions) {
     });
   };
 
+  const haltUnauthorized = () => {
+    unauthorized = true;
+    recoverScheduled = false;
+    clearReconnect();
+    clearRecoverProbeTimer();
+    recoverAbort?.abort();
+    recoverAbort = null;
+    closeActiveSocket();
+    setState("degraded");
+  };
+
   const runRecoverProbe = async () => {
     if (stopped || unauthorized) {
       return;
     }
+    if (recoverAbort) {
+      recoverAbort.abort();
+    }
+    recoverAbort = new AbortController();
+    const probeSignal = recoverAbort.signal;
     try {
-      const ok = await options.http.probeHealth();
-      if (stopped || unauthorized) {
-        return;
-      }
-      if (!ok) {
-        setState("degraded");
-        scheduleReconnect();
+      await options.http.probeHealth(probeSignal);
+      if (stopped || unauthorized || probeSignal.aborted) {
         return;
       }
       const active = socket;
@@ -339,18 +389,37 @@ export function createWatcher(runtime: WsRuntime, options: WatchOptions) {
         active.readyState === WebSocket.OPEN &&
         sessionReady
       ) {
-        const pongOk = await verifyPong(active);
-        if (stopped || unauthorized) {
+        const probeId = ++pongProbeGeneration;
+        const pongOk = await verifyPong(active, probeId);
+        if (
+          stopped ||
+          unauthorized ||
+          probeSignal.aborted ||
+          probeId !== pongProbeGeneration ||
+          socket !== active
+        ) {
           return;
         }
         if (pongOk) {
-          setState("connected");
           reconnectAttempt = 0;
+          setState("connected");
           return;
         }
       }
       reconnectAttempt = 0;
       void connect();
+    } catch (error) {
+      if (stopped || probeSignal.aborted) {
+        return;
+      }
+      if (error instanceof OtpError && error.isUnauthorized()) {
+        haltUnauthorized();
+        return;
+      }
+      if (unauthorized) {
+        return;
+      }
+      scheduleReconnect();
     } finally {
       recoverScheduled = false;
     }
@@ -400,6 +469,11 @@ export function createWatcher(runtime: WsRuntime, options: WatchOptions) {
   return () => {
     stopped = true;
     connectGeneration += 1;
+    connectAbort?.abort();
+    connectAbort = null;
+    recoverAbort?.abort();
+    recoverAbort = null;
+    invalidatePongProbes();
     recoverScheduled = false;
     clearHeartbeat();
     clearReconnect();

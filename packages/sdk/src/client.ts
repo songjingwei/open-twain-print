@@ -45,6 +45,7 @@ export interface OtpClient {
   print(pdf: Blob, options: PrintOptions, key?: string): Promise<Job>;
   cancel(kind: Kind, jobId: string): Promise<Job>;
   resumePrint(jobId: string): Promise<Job>;
+  lookupPrint(key: string): Promise<Job>;
   watch(
     onEvent: (event: JobEvent) => void,
     onState: (state: WatchState) => void,
@@ -89,6 +90,7 @@ export function createClient(options: ClientOptions = {}): OtpClient {
     print: submitPrint,
     cancel: (kind, jobId) => http.cancel(kind, jobId),
     resumePrint: (jobId) => http.resumePrint(jobId),
+    lookupPrint: (key) => http.lookupPrintJob(key),
     watch: (onEvent, onState) =>
       createWatcher(
         { baseUrl, WebSocketImpl },

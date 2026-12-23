@@ -399,6 +399,27 @@
   color: var(--danger);
 }
 
+.ctl-recovery {
+  margin-bottom: 14px;
+  padding: 12px;
+  border: 1px solid #e8c99a;
+  border-radius: 10px;
+  background: #fff9f0;
+}
+
+.ctl-recovery-msg {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.ctl-recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .ctl-foot {
   flex-shrink: 0;
   margin-top: auto;

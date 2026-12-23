@@ -1,4 +1,5 @@
 import { OtpError } from "./errors.js";
+import { INTERNAL_HTTP_TIMEOUT_MS, withDeadline } from "./internal-fetch.js";
 import type {
   Capabilities,
   Device,
@@ -271,25 +272,53 @@ export function createHttp(runtime: HttpRuntime) {
       return jobFromWire(kind, row);
     },
 
-    async wsTicket(): Promise<string> {
-      const response = await fetchImpl(
-        joinUrl(runtime.baseUrl, `${API_PREFIX}/auth/ws-ticket`),
-        {
-          method: "POST",
-          headers: protectedHeaders(runtime),
+    /** Watcher connect only; whole exchange is deadline-bounded (fetch + JSON). */
+    async wsTicket(signal?: AbortSignal): Promise<string> {
+      return withDeadline(
+        async (deadlineSignal) => {
+          const response = await fetchImpl(
+            joinUrl(runtime.baseUrl, `${API_PREFIX}/auth/ws-ticket`),
+            {
+              method: "POST",
+              headers: protectedHeaders(runtime),
+              signal: deadlineSignal,
+            },
+          );
+          const body = await readJson<{ ticket: string }>(response);
+          return body.ticket;
         },
+        INTERNAL_HTTP_TIMEOUT_MS,
+        signal,
       );
-      const body = await readJson<{ ticket: string }>(response);
-      return body.ticket;
     },
 
-    async probeHealth(): Promise<boolean> {
-      try {
-        await this.health();
-        return true;
-      } catch {
-        return false;
-      }
+    async lookupPrintJob(idempotencyKey: string): Promise<Job> {
+      const response = await fetchImpl(
+        joinUrl(runtime.baseUrl, `${API_PREFIX}/print/jobs/lookup`),
+        {
+          method: "POST",
+          headers: protectedHeaders(runtime, {
+            "Idempotency-Key": idempotencyKey,
+          }),
+        },
+      );
+      const row = await readJson<Omit<Job, "kind"> & { kind?: Kind }>(response);
+      return jobFromWire("print", row);
+    },
+
+    /** Watcher recover only; throws OtpError (e.g. 401/403); other failures propagate. */
+    async probeHealth(signal?: AbortSignal): Promise<void> {
+      await withDeadline(
+        async (deadlineSignal) => {
+          const response = await fetchImpl(
+            joinUrl(runtime.baseUrl, `${API_PREFIX}/health`),
+            { signal: deadlineSignal },
+          );
+          await readJson<HealthResponse>(response);
+        },
+        INTERNAL_HTTP_TIMEOUT_MS,
+        signal,
+      );
     },
   };
 }

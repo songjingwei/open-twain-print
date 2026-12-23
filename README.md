@@ -7,7 +7,7 @@
 ## 本地模拟版已实现
 
 - 固定监听 `http://127.0.0.1:19876`（仅环回，不对外网暴露）
-- REST 基路径 `/api/v1`：`health` / `version`、设备与能力、扫描/打印任务、扫描页下载
+- REST 基路径 `/api/v1`：`health` / `version`、设备与能力、扫描/打印任务、扫描页下载；打印幂等查询 `POST /api/v1/print/jobs/lookup`（**无请求体**，`Idempotency-Key` 头，200 返回已有打印 Job，`404` + `job.notFound`；仅查询，不创建或唤醒任务）
 - 模拟设备与能力；扫描支持 `mockPages`（1–50）、`jpegQuality`、模拟故障场景（`mockScenario` / `mockFaultPage`）；打印支持模拟 `offline` / 缺纸暂停 `outOfPaper` / 结果未知 `unknown`，缺纸可通过 `POST /api/v1/print/jobs/{jobId}/resume` 在同一任务上继续
 - 上传限制 **10 MiB**；错误体 `{ error: { code, message } }`
 - 除 `GET /health`、`GET /version` 与同源 `WS /api/v1/events` 握手外，API 需 `X-OTP-Console: 1`
@@ -61,6 +61,20 @@ mise exec -- dotnet run --project src/OpenTwainPrint.Agent
 mise exec -- dotnet test OpenTwainPrint.slnx
 mise exec -- pnpm test
 ```
+
+**Agent 集成测试**（`tests/OpenTwainPrint.Agent.Integration`）：在子进程中启动已编译的 `OpenTwainPrint.Agent.dll`（**不占用**你本机默认的 `19876`；通过 `Kestrel__Endpoints__Http__Url=http://127.0.0.1:0` 绑定随机环回端口，并从日志 `Now listening on` 读取实际地址）。每个用例使用独立临时 `OTP_DATA_DIR`（仅含 Mock 数据）。`dotnet test` 会先构建 Agent 并将 `dll` / `deps.json` / `runtimeconfig.json` 复制到测试输出目录。覆盖：50 页扫描 WS 断连后 HTTP 页清单与下载、卡纸前页可读、打印同键复用与冲突、响应丢失后 `lookup` + 同键重试、`lookup` API、暂停打印强杀重启后 `unknown` 且不可 `resume`。
+
+仅跑集成项目：
+
+```bash
+mise exec -- dotnet test tests/OpenTwainPrint.Agent.Integration/OpenTwainPrint.Agent.Integration.csproj
+```
+
+## 控制台：打印核对与同键重试
+
+提交打印若**响应丢失**或出现**不确定是否已受理**（如 5xx、网络中断），控制台应**保留**本次的 `Idempotency-Key`、PDF 与参数，**不要**每次点击换新 key 盲目再次提交。可先调用 `lookupPrint(key)`（对应 `POST /api/v1/print/jobs/lookup`）核对是否已有任务；若仍不确定，在 UI 上提供**同键原请求重试**与人工确认后再解除“待核对”状态。`404 job.notFound` **不能**推断打印机未出纸；任务已是 `unknown` 时需警示且**勿**自动重打。
+
+**刷新页面**：`sessionStorage` 仅保留**待核对的幂等键**（不存 PDF）；刷新后仍可用 `lookup` 查询原任务，**不会**自动发起新的打印。
 
 ## 发布（Windows x64 示例）
 

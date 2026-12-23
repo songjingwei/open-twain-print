@@ -180,6 +180,22 @@ public sealed class JobService
         }
     }
 
+    public Job LookupPrint(string idempotencyKey)
+    {
+        lock (_gate)
+        {
+            ValidateIdempotencyKey(idempotencyKey);
+            var existing = _repository.FindIdempotency(JobKinds.Print, idempotencyKey);
+            if (existing is null)
+            {
+                throw new JobException(404, "job.notFound", "Job was not found.");
+            }
+
+            return _repository.GetJob(JobKinds.Print, existing.JobId)
+                ?? throw new JobException(500, "storage.corrupt", "Idempotency record references a missing job.");
+        }
+    }
+
     public Job Cancel(string kind, string jobId)
     {
         Job cancelledJob;

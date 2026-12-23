@@ -1,5 +1,6 @@
 import { createSignal, onCleanup, onMount } from "solid-js";
 import {
+  OtpError,
   createClient,
   type Capabilities as ApiCapabilities,
   type Device,
@@ -18,10 +19,34 @@ import {
 } from "../lib/jobs";
 import { formatUserError } from "../lib/errors";
 import { capabilitiesSignature } from "../lib/labels";
+import { mergeScanPages } from "../lib/pagesMerge";
+import { ScanPageDownloadGate } from "../lib/scanPageDownloads";
+import { scanNeedsPageSync } from "../lib/scanPageSync";
+import {
+  readPendingPrintKey,
+  readSelectedScanJobId,
+  writePendingPrintKey,
+  writeSelectedScanJobId,
+} from "../lib/printPendingStorage";
+import {
+  type PrintRecovery,
+  afterLookupNotFound,
+  afterPrintHttpError,
+  applyLinkedPrintJob,
+  applyTrackedJobRevision,
+  clearPendingOnTerminalTrack,
+  idlePrintRecovery,
+  needsPendingPersistence,
+  restoreFromStoredKey,
+  startPrintAttempt,
+} from "../lib/printRecovery";
+import { shouldClearPendingOnPrintError } from "../lib/printSubmitErrors";
 
 const POLL_MS = 2500;
+const PRINT_SUBMIT_GUARD = "print-submit";
+const PRINT_LOOKUP_GUARD = "print-lookup";
+const PRINT_RELEASE_GUARD = "print-release";
 
-/** UI-normalized device capabilities (defaults for optional API fields). */
 export interface Capabilities {
   dpi: number[];
   colorModes: string[];
@@ -58,6 +83,17 @@ function releaseBusy(current: string | null, key: string): string | null {
   return current === key ? null : current;
 }
 
+function releasePrintGuard(
+  current: string | null,
+  token: string,
+): string | null {
+  return current === token ? null : current;
+}
+
+function jobRevisionInList(jobs: Job[], jobId: string): Job | undefined {
+  return jobs.find((j) => j.jobId === jobId);
+}
+
 export function useConsole() {
   const client = createClient();
   const previews = new PreviewStore();
@@ -73,6 +109,10 @@ export function useConsole() {
   const [pages, setPages] = createSignal<Page[]>([]);
   const [previewUrls, setPreviewUrls] = createSignal<Record<string, string>>({});
   const [busy, setBusy] = createSignal<string | null>(null);
+  const [printGuard, setPrintGuard] = createSignal<string | null>(null);
+  const [printRecovery, setPrintRecovery] = createSignal<PrintRecovery>(
+    idlePrintRecovery(),
+  );
   const [error, setError] = createSignal<string | null>(null);
   const [lastRefreshAt, setLastRefreshAt] = createSignal<Date | null>(null);
 
@@ -81,6 +121,18 @@ export function useConsole() {
   let pagesOpGen = 0;
   let pollTimer: ReturnType<typeof setInterval> | undefined;
   let unwatch: (() => void) | undefined;
+  let hookAlive = true;
+  const pagesSyncInflight = new Map<string, Promise<void>>();
+  const pageDownloads = new ScanPageDownloadGate(
+    (jobId, pageId) => client.page(jobId, pageId),
+    (pageId) => previews.get(pageId) !== undefined,
+    (pageId, blob) => {
+      const url = previews.set(pageId, blob);
+      setPreviewUrls((prev) =>
+        prev[pageId] ? prev : { ...prev, [pageId]: url },
+      );
+    },
+  );
 
   function clearError() {
     setError(null);
@@ -90,11 +142,63 @@ export function useConsole() {
     setError(formatUserError(err));
   }
 
+  function syncPendingStorage(r: PrintRecovery) {
+    if (needsPendingPersistence(r)) {
+      writePendingPrintKey(r.key);
+    } else {
+      writePendingPrintKey(null);
+    }
+  }
+
+  function clearPendingPrintState() {
+    setPrintRecovery(idlePrintRecovery());
+    writePendingPrintKey(null);
+  }
+
+  function absorbPrintJobs(incoming: Job[]) {
+    if (incoming.length === 0) return;
+    const merged = mergeJobList(printJobs(), incoming);
+    setPrintJobs(merged);
+    setPrintRecovery((prev) => {
+      let next = prev;
+      if (prev.jobId) {
+        const best = jobRevisionInList(merged, prev.jobId);
+        if (best) {
+          const terminal = clearPendingOnTerminalTrack(prev, best);
+          next = terminal ?? applyTrackedJobRevision(prev, best);
+        }
+      }
+      if (next !== prev) {
+        if (next.mode === "idle" && !next.key) {
+          writePendingPrintKey(null);
+        } else {
+          syncPendingStorage(next);
+        }
+      }
+      return next;
+    });
+  }
+
+  function onPrintJobLinked(prev: PrintRecovery, job: Job): PrintRecovery {
+    const merged = mergeJobList(printJobs(), [job]);
+    const latest = jobRevisionInList(merged, job.jobId) ?? job;
+    const { recovery, clearPendingKey } = applyLinkedPrintJob(prev, latest);
+    if (clearPendingKey) {
+      writePendingPrintKey(null);
+    } else {
+      syncPendingStorage(recovery);
+    }
+    setPrintJobs(merged);
+    return recovery;
+  }
+
   function resetScanPreviewState() {
     pagesOpGen += 1;
     previews.clear();
     setPreviewUrls({});
     setPages([]);
+    pagesSyncInflight.clear();
+    pageDownloads.clear();
   }
 
   function urlsForPages(pageList: Page[]): Record<string, string> {
@@ -106,41 +210,32 @@ export function useConsole() {
     return out;
   }
 
-  async function fetchPageBlob(jobId: string, page: Page, gen: number) {
-    if (previews.get(page.pageId)) {
-      const existing = previews.get(page.pageId)!;
-      setPreviewUrls((prev) =>
-        prev[page.pageId] ? prev : { ...prev, [page.pageId]: existing },
-      );
-      return;
-    }
-    const blob = await client.page(jobId, page.pageId);
-    if (gen !== pagesOpGen || selectedScanJobId() !== jobId) return;
-    const url = previews.set(page.pageId, blob);
-    setPreviewUrls((prev) => ({ ...prev, [page.pageId]: url }));
-  }
-
-  async function syncPagesForJob(jobId: string) {
+  async function runSyncPagesForJob(jobId: string) {
     const gen = pagesOpGen;
     const hadAny = pages().length > 0;
     if (!hadAny) setBusy((b) => b ?? "pages");
-    clearError();
     try {
       const list = await client.pages(jobId);
       if (gen !== pagesOpGen || selectedScanJobId() !== jobId) return;
-      const sorted = [...list].sort((a, b) => a.sequence - b.sequence);
-      setPages(sorted);
-
-      const missing = sorted.filter((p) => !previews.get(p.pageId));
+      let mergedList: Page[] = [];
+      setPages((prev) => {
+        mergedList = mergeScanPages(prev, list);
+        return mergedList;
+      });
+      const missing = mergedList.filter((p) => !previews.get(p.pageId));
       if (missing.length > 0) {
         setBusy((b) => b ?? "pages");
-        for (const p of missing) {
-          await fetchPageBlob(jobId, p, gen);
-        }
+        await pageDownloads.ensureMany(jobId, missing, () =>
+          hookAlive &&
+          gen === pagesOpGen &&
+          selectedScanJobId() === jobId,
+        );
       }
-
       if (gen !== pagesOpGen || selectedScanJobId() !== jobId) return;
-      setPreviewUrls(urlsForPages(sorted));
+      setPreviewUrls((prev) => {
+        const current = mergeScanPages([], pages());
+        return { ...prev, ...urlsForPages(current) };
+      });
     } catch (e) {
       if (gen === pagesOpGen) setUserError(e);
     } finally {
@@ -148,6 +243,18 @@ export function useConsole() {
         setBusy((b) => releaseBusy(b, "pages"));
       }
     }
+  }
+
+  function syncPagesForJob(jobId: string): Promise<void> {
+    const inflight = pagesSyncInflight.get(jobId);
+    if (inflight) return inflight;
+    const work = runSyncPagesForJob(jobId).finally(() => {
+      if (pagesSyncInflight.get(jobId) === work) {
+        pagesSyncInflight.delete(jobId);
+      }
+    });
+    pagesSyncInflight.set(jobId, work);
+    return work;
   }
 
   async function loadCapabilitiesForDevice(dev: Device, gen: number) {
@@ -179,14 +286,15 @@ export function useConsole() {
     }
   }
 
-  async function refreshDevices() {
+  async function refreshDevices(options?: { clearPreviousError?: boolean }) {
     const gen = ++deviceOpGen;
     setBusy((b) => b ?? "devices");
-    clearError();
+    if (options?.clearPreviousError) {
+      clearError();
+    }
     try {
       const list = await client.discover();
       if (gen !== deviceOpGen) return;
-
       const currentId = device()?.deviceId;
       const dev =
         (currentId ? list.find((d) => d.deviceId === currentId) : null) ??
@@ -211,8 +319,8 @@ export function useConsole() {
         client.jobs("print"),
       ]);
       if (gen !== jobsOpGen) return;
-      setScanJobs(mergeJobList([], scan));
-      setPrintJobs(mergeJobList([], print));
+      setScanJobs((prev) => mergeJobList(prev, scan));
+      absorbPrintJobs(print);
     } catch (e) {
       if (gen === jobsOpGen) setUserError(e);
     }
@@ -224,7 +332,7 @@ export function useConsole() {
       if (kind === "scan") {
         setScanJobs((list) => mergeJobList(list, [job]));
       } else {
-        setPrintJobs((list) => mergeJobList(list, [job]));
+        absorbPrintJobs([job]);
       }
       return job;
     } catch (e) {
@@ -237,21 +345,35 @@ export function useConsole() {
     return [...scanJobs(), ...printJobs()].some((j) => isActiveStatus(j.status));
   }
 
-  function shouldSyncScanPages(job: Job | undefined): boolean {
-    if (!job) return false;
-    if (job.status === "cancelled") return false;
-    return true;
-  }
-
   function startPolling() {
+    if (!hookAlive) return;
     stopPolling();
     pollTimer = setInterval(async () => {
-      if (!hasActiveJobs()) return;
-      await refreshJobLists();
+      if (!hookAlive) return;
+      const active = hasActiveJobs();
       const id = selectedScanJobId();
+      let scanJob: Job | undefined;
+      if (id) {
+        scanJob = scanJobs().find((j) => j.jobId === id);
+      }
+      const listed = pages();
+      const needsPoll =
+        active ||
+        (!!scanJob &&
+          scanNeedsPageSync(scanJob, listed, (pid) =>
+            previews.get(pid) !== undefined,
+          ));
+      if (!needsPoll) return;
+      await refreshJobLists();
       if (!id) return;
-      const job = scanJobs().find((j) => j.jobId === id);
-      if (shouldSyncScanPages(job)) {
+      scanJob = scanJobs().find((j) => j.jobId === id);
+      const listedAfter = pages();
+      if (
+        scanJob &&
+        scanNeedsPageSync(scanJob, listedAfter, (pid) =>
+          previews.get(pid) !== undefined,
+        )
+      ) {
         await syncPagesForJob(id);
       }
     }, POLL_MS);
@@ -267,6 +389,28 @@ export function useConsole() {
   async function initialSnapshot() {
     await refreshService();
     await Promise.all([refreshDevices(), refreshJobLists()]);
+  }
+
+  async function lookupPendingPrintByKey(key: string) {
+    if (printGuard()) return;
+    setPrintGuard(PRINT_LOOKUP_GUARD);
+    try {
+      const job = await client.lookupPrint(key);
+      setPrintRecovery((prev) => onPrintJobLinked(prev, job));
+      clearError();
+    } catch (e) {
+      if (e instanceof OtpError && e.code === "job.notFound") {
+        setPrintRecovery((prev) => {
+          const next = afterLookupNotFound(prev);
+          syncPendingStorage(next);
+          return next;
+        });
+      } else {
+        setUserError(e);
+      }
+    } finally {
+      setPrintGuard((g) => releasePrintGuard(g, PRINT_LOOKUP_GUARD));
+    }
   }
 
   async function onWsEvent(event: JobEvent) {
@@ -288,7 +432,7 @@ export function useConsole() {
     if (event.type === "scan.jobStatusChanged") {
       const job =
         updatedJob ?? scanJobs().find((j) => j.jobId === event.jobId);
-      if (job && selectedScanJobId() === event.jobId && shouldSyncScanPages(job)) {
+      if (job && selectedScanJobId() === event.jobId) {
         await syncPagesForJob(event.jobId);
       }
     }
@@ -299,19 +443,34 @@ export function useConsole() {
   }
 
   function onWsConnection(state: WsState) {
-    const prev = wsState();
     setWsState(state);
-    if (state === "connected" && prev !== "connected") {
+    if (state === "connected") {
       void (async () => {
         await initialSnapshot();
         const id = selectedScanJobId();
         if (id) await syncPagesForJob(id);
+        const key = printRecovery().key;
+        if (key) await lookupPendingPrintByKey(key);
       })();
     }
   }
 
   onMount(() => {
-    void initialSnapshot().then(() => startPolling());
+    const storedKey = readPendingPrintKey();
+    if (storedKey) {
+      setPrintRecovery(restoreFromStoredKey(storedKey));
+    }
+    const storedScan = readSelectedScanJobId();
+    if (storedScan) {
+      setSelectedScanJobId(storedScan);
+    }
+    void initialSnapshot().then(async () => {
+      const id = selectedScanJobId();
+      if (id) await syncPagesForJob(id);
+      const key = printRecovery().key;
+      if (key) await lookupPendingPrintByKey(key);
+      startPolling();
+    });
     unwatch = client.watch(
       (e) => void onWsEvent(e),
       (s) => onWsConnection(s),
@@ -319,8 +478,12 @@ export function useConsole() {
   });
 
   onCleanup(() => {
+    hookAlive = false;
     unwatch?.();
     stopPolling();
+    pagesOpGen += 1;
+    pagesSyncInflight.clear();
+    pageDownloads.clear();
     previews.clear();
   });
 
@@ -338,6 +501,7 @@ export function useConsole() {
       setScanJobs((list) => mergeJobList(list, [job]));
       resetScanPreviewState();
       setSelectedScanJobId(job.jobId);
+      writeSelectedScanJobId(job.jobId);
       void syncPagesForJob(job.jobId);
       startPolling();
     } catch (e) {
@@ -347,24 +511,97 @@ export function useConsole() {
     }
   }
 
-  async function submitPrint(pdf: Blob, options: PrintOptions) {
-    const dev = device();
-    if (!dev || busy() === "print") return;
+  async function runPrintUpload(
+    pdf: Blob,
+    options: PrintOptions,
+    key: string,
+    fromRetry: boolean,
+  ) {
+    if (printGuard()) return;
+    setPrintGuard(PRINT_SUBMIT_GUARD);
     setBusy("print");
     clearError();
-    const key = randomKey("print");
     try {
-      const job = await client.print(
-        pdf,
-        { ...options, deviceId: dev.deviceId },
-        key,
-      );
-      setPrintJobs((list) => mergeJobList(list, [job]));
+      const job = await client.print(pdf, options, key);
+      setPrintRecovery((prev) => onPrintJobLinked(prev, job));
+      clearError();
       startPolling();
     } catch (e) {
-      setUserError(e);
+      if (shouldClearPendingOnPrintError(e) && !fromRetry) {
+        clearPendingPrintState();
+        setUserError(e);
+      } else {
+        setPrintRecovery((r) => {
+          const next = afterPrintHttpError(r);
+          syncPendingStorage(next);
+          return next;
+        });
+        clearError();
+      }
     } finally {
       setBusy((b) => releaseBusy(b, "print"));
+      setPrintGuard((g) => releasePrintGuard(g, PRINT_SUBMIT_GUARD));
+    }
+  }
+
+  async function submitPrint(
+    pdf: Blob,
+    options: PrintOptions,
+    pdfName = "document.pdf",
+  ) {
+    const dev = device();
+    if (!dev || busy() === "print") return;
+
+    const prev = printRecovery();
+    if (prev.mode === "pending") {
+      return;
+    }
+
+    const key = randomKey("print");
+    const frozenOptions: PrintOptions = {
+      ...options,
+      deviceId: dev.deviceId,
+    };
+    writePendingPrintKey(key);
+    setPrintRecovery(
+      startPrintAttempt(prev, {
+        key,
+        pdf,
+        pdfName,
+        options: frozenOptions,
+      }),
+    );
+    await runPrintUpload(pdf, frozenOptions, key, false);
+  }
+
+  async function lookupPendingPrint() {
+    const key = printRecovery().key;
+    if (!key) return;
+    await lookupPendingPrintByKey(key);
+  }
+
+  async function retrySameKeyPrint() {
+    const r = printRecovery();
+    if (
+      !r.key ||
+      !r.pdf ||
+      !r.options ||
+      r.unknownJob ||
+      busy() === "print"
+    ) {
+      return;
+    }
+    await runPrintUpload(r.pdf, r.options, r.key, true);
+  }
+
+  function releasePrintReconciliation() {
+    if (printGuard()) return;
+    setPrintGuard(PRINT_RELEASE_GUARD);
+    try {
+      clearPendingPrintState();
+      clearError();
+    } finally {
+      setPrintGuard((g) => releasePrintGuard(g, PRINT_RELEASE_GUARD));
     }
   }
 
@@ -378,7 +615,7 @@ export function useConsole() {
       if (kind === "scan") {
         setScanJobs((list) => mergeJobList(list, [job]));
       } else {
-        setPrintJobs((list) => mergeJobList(list, [job]));
+        absorbPrintJobs([job]);
       }
     } catch (e) {
       setUserError(e);
@@ -394,7 +631,7 @@ export function useConsole() {
     clearError();
     try {
       const job = await client.resumePrint(jobId);
-      setPrintJobs((list) => mergeJobList(list, [job]));
+      absorbPrintJobs([job]);
       startPolling();
     } catch (e) {
       setUserError(e);
@@ -407,6 +644,7 @@ export function useConsole() {
     if (jobId === selectedScanJobId()) return;
     resetScanPreviewState();
     setSelectedScanJobId(jobId);
+    writeSelectedScanJobId(jobId);
     if (jobId) void syncPagesForJob(jobId);
   }
 
@@ -422,6 +660,8 @@ export function useConsole() {
     pages,
     previewUrls,
     busy,
+    printGuard,
+    printRecovery,
     error,
     lastRefreshAt,
     clearError,
@@ -430,6 +670,9 @@ export function useConsole() {
     refreshJobLists,
     submitScan,
     submitPrint,
+    lookupPendingPrint,
+    retrySameKeyPrint,
+    releasePrintReconciliation,
     cancelJob,
     resumePrint,
     selectScanJob,

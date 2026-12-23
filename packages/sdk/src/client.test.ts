@@ -62,4 +62,35 @@ describe("createClient", () => {
     await expect(client.scan({}, "same-key")).rejects.toThrow();
     expect(postCalls).toBe(2);
   });
+
+  it("lookupPrint delegates to lookup endpoint without auto-retry", async () => {
+    let lookups = 0;
+    const fetchImpl = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/print/jobs/lookup")) {
+        lookups += 1;
+        expect(init?.method).toBe("POST");
+        return new Response(
+          JSON.stringify({
+            jobId: "p1",
+            kind: "print",
+            deviceId: "mock-01",
+            status: "accepted",
+            revision: 1,
+            pageCount: 0,
+            createdAt: "t",
+          }),
+          { status: 200 },
+        );
+      }
+      throw new Error(url);
+    });
+    const client = createClient({
+      baseUrl: "http://127.0.0.1:19876",
+      fetch: fetchImpl as typeof fetch,
+    });
+    const job = await client.lookupPrint("my-key");
+    expect(job.jobId).toBe("p1");
+    expect(lookups).toBe(1);
+  });
 });

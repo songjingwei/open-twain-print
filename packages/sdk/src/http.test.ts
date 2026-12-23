@@ -1,5 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { OtpError } from "./errors.js";
 import { createHttp } from "./http.js";
+import { INTERNAL_HTTP_TIMEOUT_MS } from "./internal-fetch.js";
 
 describe("http client", () => {
   it("sends console header and idempotency key for scan", async () => {
@@ -209,6 +211,167 @@ describe("http client", () => {
       { deviceId: "mock-02", mockScenario: "outOfPaper" },
       "k",
     );
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("lookupPrintJob posts lookup with idempotency key and no body", async () => {
+    const fetchImpl = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/print/jobs/lookup")) {
+        expect(init?.method).toBe("POST");
+        expect(init?.body).toBeUndefined();
+        const headers = new Headers(init?.headers);
+        expect(headers.get("Idempotency-Key")).toBe("print-key-1");
+        expect(headers.get("X-OTP-Console")).toBe("1");
+        return new Response(
+          JSON.stringify({
+            jobId: "job-print-lookup",
+            kind: "print",
+            deviceId: "mock-01",
+            status: "running",
+            revision: 2,
+            pageCount: 0,
+            createdAt: "t",
+          }),
+          { status: 200 },
+        );
+      }
+      throw new Error(url);
+    });
+    const http = createHttp({
+      baseUrl: "http://127.0.0.1:19876",
+      console: true,
+      fetchImpl: fetchImpl as typeof fetch,
+    });
+    const job = await http.lookupPrintJob("print-key-1");
+    expect(job.jobId).toBe("job-print-lookup");
+    expect(job.kind).toBe("print");
+  });
+
+  it("lookupPrintJob throws OtpError job.notFound on 404", async () => {
+    const fetchImpl = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({ error: { code: "job.notFound", message: "missing" } }),
+        { status: 404 },
+      );
+    });
+    const http = createHttp({
+      baseUrl: "http://127.0.0.1:19876",
+      console: true,
+      fetchImpl: fetchImpl as typeof fetch,
+    });
+    await expect(http.lookupPrintJob("gone")).rejects.toMatchObject({
+      code: "job.notFound",
+      status: 404,
+    } satisfies Partial<OtpError>);
+  });
+
+  it("probeHealth throws OtpError on 401", async () => {
+    const fetchImpl = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({ error: { code: "auth.missing", message: "no" } }),
+        { status: 401 },
+      );
+    });
+    const http = createHttp({
+      baseUrl: "http://127.0.0.1:19876",
+      console: true,
+      fetchImpl: fetchImpl as typeof fetch,
+    });
+    await expect(http.probeHealth()).rejects.toMatchObject({
+      code: "auth.missing",
+      status: 401,
+    } satisfies Partial<OtpError>);
+  });
+
+  it("probeHealth rejects when fetch never settles", async () => {
+    vi.useFakeTimers();
+    const fetchImpl = vi.fn(
+      (_input: RequestInfo, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(new DOMException("aborted", "AbortError"));
+          });
+        }),
+    );
+    const http = createHttp({
+      baseUrl: "http://127.0.0.1:19876",
+      console: true,
+      fetchImpl: fetchImpl as typeof fetch,
+    });
+    const pending = http.probeHealth();
+    const assertion = expect(pending).rejects.toBeDefined();
+    await vi.advanceTimersByTimeAsync(INTERNAL_HTTP_TIMEOUT_MS + 1);
+    await assertion;
+  });
+
+  it("probeHealth rejects when response body json never completes", async () => {
+    vi.useFakeTimers();
+    const fetchImpl = vi.fn(async (_input: RequestInfo, init?: RequestInit) => {
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            init?.signal?.addEventListener("abort", () => controller.close());
+            controller.enqueue(new TextEncoder().encode("{\"status\":"));
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    });
+    const http = createHttp({
+      baseUrl: "http://127.0.0.1:19876",
+      console: true,
+      fetchImpl: fetchImpl as typeof fetch,
+    });
+    const pending = http.probeHealth();
+    const assertion = expect(pending).rejects.toBeDefined();
+    await vi.advanceTimersByTimeAsync(INTERNAL_HTTP_TIMEOUT_MS + 1);
+    await assertion;
+  });
+
+  it("wsTicket uses deadline-bounded fetch with signal", async () => {
+    const fetchImpl = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/auth/ws-ticket")) {
+        expect(init?.method).toBe("POST");
+        expect(init?.signal).toBeDefined();
+        return new Response(JSON.stringify({ ticket: "t1" }), { status: 200 });
+      }
+      throw new Error(url);
+    });
+    const http = createHttp({
+      baseUrl: "http://127.0.0.1:19876",
+      console: true,
+      fetchImpl: fetchImpl as typeof fetch,
+    });
+    expect(await http.wsTicket()).toBe("t1");
+  });
+
+  it("wsTicket rejects when ticket json never completes", async () => {
+    vi.useFakeTimers();
+    const fetchImpl = vi.fn(async (_input: RequestInfo, init?: RequestInit) => {
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            init?.signal?.addEventListener("abort", () => controller.close());
+            controller.enqueue(new TextEncoder().encode("{\"ticket\":"));
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    });
+    const http = createHttp({
+      baseUrl: "http://127.0.0.1:19876",
+      console: true,
+      fetchImpl: fetchImpl as typeof fetch,
+    });
+    const pending = http.wsTicket();
+    const assertion = expect(pending).rejects.toBeDefined();
+    await vi.advanceTimersByTimeAsync(INTERNAL_HTTP_TIMEOUT_MS + 1);
+    await assertion;
   });
 
   it("does not attach console header to health", async () => {

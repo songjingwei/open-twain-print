@@ -117,14 +117,18 @@ const AppShell: Component<{ c: ConsoleStore }> = (props) => {
   const deviceOnline = () => props.c.device()?.status === "online";
   const devicesBusy = () => props.c.busy() === "devices" || consoleRefreshing();
 
-  const refreshDevicesOnly = () => void props.c.refreshDevices();
+  const refreshDevicesOnly = () =>
+    void props.c.refreshDevices({ clearPreviousError: true });
 
   const refreshConsoleAll = async () => {
     if (devicesBusy()) return;
     setConsoleRefreshing(true);
     try {
       await props.c.refreshService();
-      await Promise.all([props.c.refreshDevices(), props.c.refreshJobLists()]);
+      await Promise.all([
+        props.c.refreshDevices({ clearPreviousError: true }),
+        props.c.refreshJobLists(),
+      ]);
     } finally {
       setConsoleRefreshing(false);
     }

@@ -100,6 +100,9 @@ api.MapGet("/scan/jobs/{jobId}/pages/{pageId}", async (string jobId, string page
 api.MapPost("/print/jobs", async (HttpRequest request, JobService jobs) =>
     await CreatePrintJobAsync(request, jobs).ConfigureAwait(false));
 
+api.MapPost("/print/jobs/lookup", (HttpRequest request, JobService jobs) =>
+    SafeJobResult(() => jobs.LookupPrint(request.Headers["Idempotency-Key"].ToString())));
+
 api.MapGet("/print/jobs", (JobService jobs) =>
     Results.Json(jobs.List("print"), OtpJsonContext.Default.JobArray));
 

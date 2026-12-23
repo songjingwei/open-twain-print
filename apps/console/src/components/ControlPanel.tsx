@@ -1,4 +1,4 @@
-import { createSignal, type Component } from "solid-js";
+import { createSignal, Show, type Component } from "solid-js";
 import type { ConsoleStore } from "../hooks/useConsole";
 import {
   ScanPanel,
@@ -11,6 +11,7 @@ import {
   type PrintFormState,
 } from "./PrintPanel";
 import { scanSubmitBlockedReason } from "../lib/deviceOptions";
+import { printBlockedHint } from "../lib/printRecovery";
 import "./controls.css";
 
 export type ControlMode = "scan" | "print";
@@ -117,14 +118,42 @@ export const ControlPanel: Component<{
 
   const canSubmitScan = () =>
     !noDevice() && !scanSubmitBlockedReason(props.c.capabilities());
+  const printSubmitting = () => props.c.printGuard() === "print-submit";
+  const showPrintRecovery = () =>
+    props.c.printRecovery().mode === "pending" && !printSubmitting();
+  const printRecovery = () => props.c.printRecovery();
+
   const canSubmitPrint = () =>
-    !!props.pdf && !noDevice() && !fileError() && !pdfValidating();
+    !!props.pdf &&
+    !noDevice() &&
+    !fileError() &&
+    !pdfValidating() &&
+    !showPrintRecovery() && !printSubmitting();
 
   const primaryDisabled = () => {
     if (noDevice()) return true;
     if (props.mode === "scan") return scanBusy() || !canSubmitScan();
     return printBusy() || !canSubmitPrint();
   };
+
+  const canRetryOriginal = () => {
+    const r = printRecovery();
+    return (
+      showPrintRecovery() &&
+      !r.unknownJob &&
+      !!r.pdf &&
+      !!r.options &&
+      !printBusy() &&
+      !props.c.printGuard()
+    );
+  };
+
+  const canLookup = () =>
+    showPrintRecovery() &&
+    !!printRecovery().key &&
+    !props.c.printGuard();
+
+  const canRelease = () => showPrintRecovery() && !props.c.printGuard();
 
   const isMockDevice = () => props.c.device()?.mock === true;
 
@@ -165,6 +194,7 @@ export const ControlPanel: Component<{
     void props.c.submitPrint(
       file,
       printOptionsFromForm(printForm(), ctx),
+      file.name,
     );
   };
 
@@ -219,6 +249,48 @@ export const ControlPanel: Component<{
           aria-labelledby="ctl-tab-print"
           hidden={props.mode !== "print"}
         >
+          <Show
+            when={printSubmitting()}
+            fallback={
+              <Show when={showPrintRecovery()}>
+                <div class="ctl-recovery" role="status">
+                  <p class="ctl-recovery-msg">
+                    {printBlockedHint(printRecovery())}
+                  </p>
+                  <div class="ctl-recovery-actions">
+                    <button
+                      type="button"
+                      class="ctl-opt ctl-opt--compact"
+                      disabled={!canLookup()}
+                      onClick={() => void props.c.lookupPendingPrint()}
+                    >
+                      核对原任务
+                    </button>
+                    <button
+                      type="button"
+                      class="ctl-opt ctl-opt--compact"
+                      disabled={!canRetryOriginal()}
+                      onClick={() => void props.c.retrySameKeyPrint()}
+                    >
+                      重试原请求
+                    </button>
+                    <button
+                      type="button"
+                      class="ctl-opt ctl-opt--compact"
+                      disabled={!canRelease()}
+                      onClick={() => props.c.releasePrintReconciliation()}
+                    >
+                      已核对，解除待办
+                    </button>
+                  </div>
+                </div>
+              </Show>
+            }
+          >
+            <div class="ctl-recovery ctl-recovery--submitting" role="status">
+              <p class="ctl-recovery-msg">正在提交打印，请稍候…</p>
+            </div>
+          </Show>
           <PrintPanel
             c={props.c}
             pdf={props.pdf}
