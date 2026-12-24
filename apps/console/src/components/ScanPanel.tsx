@@ -19,7 +19,7 @@ import { pickOption } from "../lib/selectValue";
 
 export type ScanFormState = {
   dpi: number;
-  colorMode: ScanOptions["colorMode"];
+  colorMode: ConsoleScanOptions["colorMode"];
   paperSource?: string;
   mockPages: number;
   jpegQuality: number;

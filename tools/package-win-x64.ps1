@@ -44,10 +44,26 @@ if ($LASTEXITCODE -ne 0) {
     throw "dotnet publish failed with exit code $LASTEXITCODE"
 }
 
+$extraFiles = @(
+    (Join-Path $repoRoot "THIRD-PARTY-NOTICES.md"),
+    (Join-Path $repoRoot "tools\install-autostart.ps1"),
+    (Join-Path $repoRoot "tools\uninstall-autostart.ps1")
+)
+foreach ($extra in $extraFiles) {
+    if (-not (Test-Path -LiteralPath $extra -PathType Leaf)) {
+        Write-Error "Missing packaging asset: $extra"
+        exit 1
+    }
+    Copy-Item -LiteralPath $extra -Destination $publishDir -Force
+}
+
 $requiredFiles = @(
     (Join-Path $publishDir "OpenTwainPrint.Agent.exe"),
     (Join-Path $publishDir "wwwroot\index.html"),
-    (Join-Path $publishDir "NAPS2.Worker.exe")
+    (Join-Path $publishDir "NAPS2.Worker.exe"),
+    (Join-Path $publishDir "THIRD-PARTY-NOTICES.md"),
+    (Join-Path $publishDir "install-autostart.ps1"),
+    (Join-Path $publishDir "uninstall-autostart.ps1")
 )
 
 foreach ($file in $requiredFiles) {

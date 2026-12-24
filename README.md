@@ -100,8 +100,26 @@ mise exec -- pnpm test
 mise exec -- pnpm test:e2e   # 需要 Edge 或设置 OTP_BROWSER=chrome
 ```
 
-Windows x64 一键打包发布（输出 `artifacts/OpenTwainPrint-win-x64.zip`）：
+Windows x64 一键打包发布（输出 `artifacts/OpenTwainPrint-win-x64.zip`，包含自启安装/卸载脚本与 `THIRD-PARTY-NOTICES.md`）：
 
 ```bash
 mise exec -- pnpm package:win-x64
 ```
+
+### Windows x64 安装与用户登录自启
+
+解压 `OpenTwainPrint-win-x64.zip` 后，在解压目录执行（无需管理员权限，默认安装至 `%LOCALAPPDATA%\OpenTwainPrint\app` 并注册当前用户登录自启，运行于用户交互会话以兼容 TWAIN 与打印驱动）：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install-autostart.ps1
+```
+
+常用参数：`-InPlace` 原地注册、`-NoStart` 仅注册不立即启动、`-DataDir <路径>`、`-RetentionDays <天数>`。
+
+停止进程并移除自启（可选 `-RemoveFiles` 删除程序文件，`-RemoveData` 删除历史数据）：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\uninstall-autostart.ps1
+```
+
+第三方开源组件与 LGPL 替换说明见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
