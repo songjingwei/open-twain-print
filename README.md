@@ -143,6 +143,8 @@ mise exec -- pnpm package:mac-x64      # 仅打包 Intel
 - `APPLE_SIGN_IDENTITY`（可选）：指定签名身份名，不填则自动检测证书中的 `Developer ID Application`
 - `APPLE_ID`、`APPLE_TEAM_ID`、`APPLE_APP_PASSWORD`（可选）：同时配置三项时自动调用 `xcrun notarytool` 公证
 
+**自动发布 GitHub Release**：推送 `v*` 标签（如 `git tag v0.1.0 && git push origin v0.1.0`）或在 Actions 页面手动触发 `Release` 工作流，会自动构建并发布包含 `OpenTwainPrint-win-x64.zip`、`OpenTwainPrint-osx-arm64.zip`、`OpenTwainPrint-osx-x64.zip` 及 `SHA256SUMS.txt` 的 GitHub Release。
+
 解压 `OpenTwainPrint-osx-arm64.zip`（或 `osx-x64`）后，在目录内注册 `LaunchAgent` 用户登录自启（安装至 `~/Applications/OpenTwainPrint`，日志位于 `~/Library/Logs/OpenTwainPrint/`）：
 
 ```bash
