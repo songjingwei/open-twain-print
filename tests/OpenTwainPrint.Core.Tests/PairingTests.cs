@@ -175,6 +175,15 @@ public sealed class PairingTests : IAsyncLifetime
         }
         var caps = await Body(Send("devices/mock-01/capabilities", 200, A, token));
         Assert.Empty(caps.GetProperty("paperTrays").EnumerateArray());
+        Assert.False(caps.TryGetProperty("printOptions", out _));
+        Assert.False(caps.TryGetProperty("printPaperSizes", out _));
+        var scanSizes = caps.GetProperty("scanPaperSizes");
+        Assert.Equal("mock", scanSizes.GetProperty("source").GetString());
+        Assert.Equal(scanSizes.GetRawText(), caps.GetProperty("scanSources")[0].GetProperty("paperSizes").GetRawText());
+        Assert.Contains(scanSizes.GetProperty("sizes").EnumerateArray(), s => s.GetProperty("name").GetString() == "A4");
+        Assert.NotEmpty(scanSizes.GetProperty("customRanges").EnumerateArray());
+        Assert.Equal(1, caps.GetProperty("jpegQualityRange").GetProperty("min").GetInt32());
+        Assert.Equal(100, caps.GetProperty("jpegQualityRange").GetProperty("max").GetInt32());
         await Send("PRINT/JOBS/", 403, A, token);
         await Send("print/jobs", 403, A, token, method: "POST");
         var replaced = await Grant(A, false, true);
@@ -183,6 +192,24 @@ public sealed class PairingTests : IAsyncLifetime
         await Send("scan/jobs", 403, A, print);
         await Send("print/jobs", 200, A, print);
         await Send("devices/mock-scanner/capabilities", 404, A, print);
+        var printCaps = await Body(Send("devices/mock-01/capabilities", 200, A, print));
+        Assert.False(printCaps.TryGetProperty("scanSources", out _));
+        Assert.False(printCaps.TryGetProperty("scanPaperSizes", out _));
+        var printSizes = printCaps.GetProperty("printPaperSizes");
+        Assert.Contains(printSizes.GetProperty("sizes").EnumerateArray(), s => s.GetProperty("name").GetString() == "A5");
+        Assert.NotEmpty(printSizes.GetProperty("customRanges").EnumerateArray());
+        Assert.False(printCaps.TryGetProperty("jpegQualityRange", out _));
+        Assert.Equal(new[] { "byPassTray", "tray-1" }, printCaps.GetProperty("paperTrays").Deserialize<string[]>());
+        var settings = printCaps.GetProperty("printOptions");
+        Assert.Equal(new[] { "none", "fit" }, settings.GetProperty("scalingModes").Deserialize<string[]>());
+        Assert.Contains(settings.GetProperty("mediaSizes").EnumerateArray(), s =>
+            s.GetProperty("widthMm").GetDouble() == 148 && s.GetProperty("heightMm").GetDouble() == 210);
+        Assert.Equal(1, settings.GetProperty("copies").GetProperty("min").GetInt32());
+        Assert.Equal(99, settings.GetProperty("copies").GetProperty("max").GetInt32());
+        Assert.Equal(-10, settings.GetProperty("offsetMm").GetProperty("min").GetInt32());
+        Assert.Equal(10, settings.GetProperty("offsetMm").GetProperty("max").GetInt32());
+        Assert.Equal(new[] { false, true }, settings.GetProperty("duplex").Deserialize<bool[]>());
+        Assert.Equal(new[] { true, false }, settings.GetProperty("color").Deserialize<bool[]>());
         var printDevices = await Body(Send("devices", 200, A, print));
         Assert.Equal(queues.Length + 2, printDevices.GetArrayLength());
         Assert.All(printDevices.EnumerateArray(), d => Assert.False(d.GetProperty("canScan").GetBoolean()));
@@ -201,6 +228,21 @@ public sealed class PairingTests : IAsyncLifetime
             var status = await Body(Send($"devices/{id}/status", 200, A, print));
             Assert.Equal(listed.GetProperty("status").GetString(), status.GetProperty("status").GetString());
             var queueCaps = await Body(Send($"devices/{id}/capabilities", 200, A, print));
+            Assert.False(queueCaps.TryGetProperty("printOptions", out _));
+            Assert.False(queueCaps.TryGetProperty("scanPaperSizes", out _));
+            if (queueCaps.TryGetProperty("printPaperSizes", out var forms))
+            {
+                var sources = forms.TryGetProperty("sources", out var all) ? all.EnumerateArray().ToArray() : [forms];
+                Assert.All(sources, source => Assert.Contains(source.GetProperty("source").GetString(),
+                    new[] { "windowsDeviceCapabilities", "ipp" }));
+                if (sources.Length > 1) Assert.Equal("mixed", forms.GetProperty("source").GetString());
+                Assert.True(forms.GetProperty("sizes").GetArrayLength() + forms.GetProperty("customRanges").GetArrayLength() > 0);
+                Assert.All(forms.GetProperty("sizes").EnumerateArray(), s =>
+                {
+                    Assert.False(string.IsNullOrWhiteSpace(s.GetProperty("name").GetString()));
+                    Assert.True(s.GetProperty("widthMm").GetDouble() > 0 && s.GetProperty("heightMm").GetDouble() > 0);
+                });
+            }
             Assert.Equal(0, queueCaps.GetProperty("paperTrays").GetArrayLength());
             var blocked = await Body(Send("print/jobs", 409, A, print, method: "POST", configure: request =>
             {
@@ -339,12 +381,12 @@ public sealed class PairingTests : IAsyncLifetime
         var other = await Pair(B, await Grant(B, false, true));
         using var ws = await Connect(A, await Ticket(A, token));
         await Receive(ws);
-        var result = await Body(Send("print/jobs", 202, A, token, method: "POST", configure: r =>
+        Task<JsonElement> Submit(int copies, int status) => Body(Send("print/jobs", status, A, token, method: "POST", configure: r =>
         {
             r.Headers.Add("Idempotency-Key", "print-test");
             var metadata = new { deviceId = "mock-printer", options = new {
-                paperTray = "byPassTray", mediaSize = new { widthMm = 210, heightMm = 297 },
-                scaling = "none", offsetMm = new { x = 0, y = 0 }, copies = 1, duplex = false, color = true,
+                paperTray = "tray-1", mediaSize = new { widthMm = 148, heightMm = 210 },
+                scaling = "fit", offsetMm = new { x = -10, y = 1.5 }, copies, duplex = true, color = false,
                 mockScenario = "outOfPaper" } };
             r.Content = new MultipartFormDataContent
             {
@@ -352,6 +394,8 @@ public sealed class PairingTests : IAsyncLifetime
                 { new ByteArrayContent("%PDF-1.4\n%test\n"u8.ToArray()), "pdf", "mock.pdf" }
             };
         }));
+        Assert.Equal("device.capabilityMismatch", (await Submit(100, 400)).GetProperty("error").GetProperty("code").GetString());
+        var result = await Submit(2, 202);
         var id = result.GetProperty("jobId").GetString();
         Assert.Equal(id, (await Receive(ws)).GetProperty("jobId").GetString());
         await Send($"print/jobs/{id}/resume", 404, B, other, method: "POST");

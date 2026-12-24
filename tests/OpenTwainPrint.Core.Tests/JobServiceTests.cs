@@ -89,6 +89,57 @@ public sealed class JobServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task PrintSettings_SurviveQueueAndParticipateInIdempotency()
+    {
+        static JsonElement Metadata(int copies) => JsonSerializer.SerializeToElement(new
+        {
+            deviceId = "mock-01", options = new
+            {
+                paperTray = "tray-1", mediaSize = new { widthMm = 148, heightMm = 210 },
+                scaling = "fit", offsetMm = new { x = -1.5, y = 10 }, copies, duplex = true, color = false,
+            },
+        });
+        var pdf = "%PDF-1.4\n%test\n"u8.ToArray();
+        var job = _service.Submit("print", "settings", Metadata(2), pdf);
+        Assert.Equal(job.JobId, _service.Submit("print", "settings", Metadata(2), pdf).JobId);
+        Assert.Equal("idempotency.conflict", Assert.Throws<JobException>(() =>
+            _service.Submit("print", "settings", Metadata(3), pdf)).Code);
+        await WaitForStatus("print", job.JobId, "completed", TimeSpan.FromSeconds(10));
+        var repository = new JobRepository(Path.Combine(_dataDir, "otp.db"));
+        var stored = Parse(repository.GetRequestJson(job.JobId)!);
+        var device = new MockDeviceProvider().Find("mock-01")!;
+        Assert.Equal(new MockPrintOptions("tray-1", new(148, 210), "fit", (-1.5, 10), 2, true, false, "normal"),
+            MockRequestValidation.GetPrintOptions(stored, device.Capabilities));
+        device.Printer!.Validate(Metadata(99));
+    }
+
+    [Theory]
+    [InlineData("paperTray", "\"tray-2\"")]
+    [InlineData("scaling", "\"stretch\"")]
+    [InlineData("copies", "0")]
+    [InlineData("copies", "100")]
+    [InlineData("offsetMm", "{\"x\":-10.01,\"y\":0}")]
+    [InlineData("offsetMm", "{\"x\":0,\"y\":11}")]
+    [InlineData("mediaSize", "{\"widthMm\":297.01,\"heightMm\":420}")]
+    [InlineData("mediaSize", "{\"widthMm\":297,\"heightMm\":420.01}")]
+    [InlineData("mediaSize", "{\"widthMm\":49.9,\"heightMm\":210}")]
+    [InlineData("mediaSize", "{\"widthMm\":210,\"heightMm\":49.9}")]
+    [InlineData("mediaSize", "{\"widthMm\":0,\"heightMm\":210}", "validation.invalidRequest")]
+    [InlineData("color", "1", "validation.invalidRequest")]
+    [InlineData("duplex", "\"true\"", "validation.invalidRequest")]
+    [InlineData("copies", "1.5", "validation.invalidRequest")]
+    [InlineData("offsetMm", "{\"x\":0,\"y\":0,\"z\":1}", "validation.invalidRequest")]
+    [InlineData("orientation", "\"portrait\"", "validation.invalidRequest")]
+    public void UnsupportedPrintSettings_AreRejectedBeforeStorage(string field, string value, string code = "device.capabilityMismatch")
+    {
+        var metadata = System.Text.Json.Nodes.JsonNode.Parse(PrintMetadata())!;
+        metadata["options"]![field] = System.Text.Json.Nodes.JsonNode.Parse(value);
+        var error = Assert.Throws<JobException>(() => _service.Submit("print", "invalid", Parse(metadata.ToJsonString()), "%PDF-1.4\n"u8.ToArray()));
+        Assert.Equal(code, error.Code);
+        Assert.Empty(_service.List("print"));
+    }
+
+    [Fact]
     public void Submit_PrintWithSameKeyDifferentPdf_ThrowsConflict()
     {
         var meta = Parse(PrintMetadata());

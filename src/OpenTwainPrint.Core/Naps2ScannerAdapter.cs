@@ -3,6 +3,7 @@ using System.Text.Json;
 using NAPS2.Images;
 using NAPS2.Scan;
 using NAPS2.Scan.Exceptions;
+using static OpenTwainPrint.Core.JobRequestFields;
 
 namespace OpenTwainPrint.Core;
 
@@ -17,22 +18,32 @@ internal sealed class Naps2ScannerAdapter : IScannerAdapter
         _backend = backend;
         _device = scanner.Device;
         var caps = scanner.Capabilities;
-        AddSource("flatbed", PaperSource.Flatbed, caps?.PaperSourceCaps?.SupportsFlatbed, caps?.FlatbedCaps);
-        AddSource("feeder", PaperSource.Feeder, caps?.PaperSourceCaps?.SupportsFeeder, caps?.FeederCaps);
-        var sources = _sources.Select(entry => new ScanSourceCapabilities(entry.Key, entry.Value.Dpi, entry.Value.ColorModes)).ToArray();
+        var ranges = _device.Driver == Driver.Escl ? scanner.EsclRanges : null;
+        AddSource("flatbed", PaperSource.Flatbed, caps?.PaperSourceCaps?.SupportsFlatbed, caps?.FlatbedCaps,
+            ranges?.GetValueOrDefault(PaperSource.Flatbed));
+        AddSource("feeder", PaperSource.Feeder, caps?.PaperSourceCaps?.SupportsFeeder, caps?.FeederCaps,
+            ranges?.GetValueOrDefault(PaperSource.Feeder));
+        AddSource("duplex", PaperSource.Duplex, caps?.PaperSourceCaps?.SupportsDuplex, caps?.DuplexCaps,
+            ranges?.GetValueOrDefault(PaperSource.Duplex));
+        var sources = _sources.Select(entry => new ScanSourceCapabilities(entry.Key, entry.Value.Dpi,
+            entry.Value.ColorModes, entry.Value.PaperSizes.Sizes.Select(s => s.Name).ToArray(), entry.Value.PaperSizes)).ToArray();
+        var paperSizes = PaperSizeCatalog.Union(_sources.Values.Select(source => source.PaperSizes).ToArray());
         Capabilities = new DeviceCapabilities(
             sources.SelectMany(source => source.Dpi).Distinct().Order().ToArray(),
             sources.SelectMany(source => source.ColorModes).Distinct().ToArray(),
             sources.Select(source => source.PaperSource).ToArray(),
-            sources.Length > 0 ? ["A4"] : [], sources.Length > 0 ? ["jpeg"] : [], [], 0, ScanSources: sources);
+            paperSizes?.Sizes.Select(size => size.Name).ToArray() ?? [],
+            sources.Length > 0 ? ["jpeg"] : [], [], 0, ScanSources: sources,
+            JpegQualityRange: sources.Length > 0 ? new(1, 100) : null, ScanPaperSizes: paperSizes);
     }
 
     public DeviceCapabilities Capabilities { get; }
 
-    private void AddSource(string name, PaperSource source, bool? supportsSource, PerSourceCaps? caps)
+    private void AddSource(string name, PaperSource source, bool? supportsSource, PerSourceCaps? caps,
+        CustomPaperSizeRange? esclRange)
     {
         if (supportsSource == false || caps?.DpiCaps?.Values is not { } supportedDpi ||
-            caps.BitDepthCaps is not { } bitDepth || caps.PageSizeCaps?.Fits(PageSize.A4) == false)
+            caps.BitDepthCaps is not { } bitDepth)
         {
             return;
         }
@@ -47,9 +58,10 @@ internal sealed class Naps2ScannerAdapter : IScannerAdapter
             var common = caps.DpiCaps.CommonValues!.Where(IsSupportedDpi).Distinct().Order().ToArray();
             dpi = common.Length > 0 ? common : [dpi[0]];
         }
-        if (dpi.Length > 0 && modes.Count > 0)
+        var sizes = PaperSizeCatalog.ForScanner(caps.PageSizeCaps, esclRange);
+        if (dpi.Length > 0 && modes.Count > 0 && (sizes.Sizes.Length > 0 || sizes.CustomRanges.Length > 0))
         {
-            _sources.Add(name, new SourceCapabilities(source, dpi, modes.ToArray()));
+            _sources.Add(name, new SourceCapabilities(source, dpi, modes.ToArray(), sizes));
         }
     }
 
@@ -71,7 +83,7 @@ internal sealed class Naps2ScannerAdapter : IScannerAdapter
         }
         if (!receivedPage)
         {
-            throw options.PaperSource == PaperSource.Feeder
+            throw options.PaperSource is PaperSource.Feeder or PaperSource.Duplex
                 ? new JobException(409, JobErrorCodes.DeviceOutOfPaper, "The scanner feeder contains no pages.")
                 : new JobException(500, JobErrorCodes.ScanFailed, "The scanner returned no image.");
         }
@@ -116,37 +128,22 @@ internal sealed class Naps2ScannerAdapter : IScannerAdapter
 
     private ScanOptions ReadOptions(JsonElement request)
     {
-        if (request.ValueKind != JsonValueKind.Object || !request.TryGetProperty("options", out var options) ||
-            options.ValueKind != JsonValueKind.Object)
-        {
-            throw Invalid("Scan options are required.");
-        }
-        if (request.EnumerateObject().Any(property => property.Name is not ("deviceId" or "options")) ||
-            options.EnumerateObject().Any(property => property.Name is not
-                ("dpi" or "colorMode" or "paperSource" or "pageSize" or "format" or "jpegQuality")))
-        {
-            throw Invalid("Unsupported field in real scan request.");
-        }
-        if (!options.TryGetProperty("pageSize", out var pageSize) || pageSize.ValueKind != JsonValueKind.Object ||
-            pageSize.EnumerateObject().Any(property => property.Name != "name"))
-        {
-            throw Invalid("pageSize must be an object containing a name.");
-        }
+        var options = JobRequestFields.ReadOptions(request, "dpi", "colorMode", "paperSource", "pageSize", "format", "jpegQuality");
 
         var sourceName = RequireString(options, "paperSource");
         var mode = RequireString(options, "colorMode");
-        var dpi = ReadInt(options, "dpi");
-        if (RequireString(options, "format") != "jpeg" || RequireString(pageSize, "name") != "A4")
-        {
-            throw Mismatch("Real scans support A4 and JPEG.");
-        }
-        if (!_sources.TryGetValue(sourceName, out var source) || !source.Dpi.Contains(dpi) ||
+        var dpi = RequireInt(options, "dpi");
+        if (!Capabilities.Formats.Contains(RequireString(options, "format")) ||
+            !_sources.TryGetValue(sourceName, out var source) || !source.Dpi.Contains(dpi) ||
             !source.ColorModes.Contains(mode, StringComparer.Ordinal))
         {
-            throw Mismatch("The requested paper source, DPI or color mode is unavailable on this scanner.");
+            throw Mismatch("The requested source, page size, format, DPI or color mode is unavailable on this scanner.");
         }
-        var quality = ReadInt(options, "jpegQuality", 85);
-        if (quality is < 1 or > 100)
+        var (name, size) = ReadScanSize(options, source.PaperSizes);
+        if (size.WidthMm * dpi < 25.4 || size.HeightMm * dpi < 25.4)
+            throw Invalid("Page dimensions must produce at least one pixel at the requested DPI.");
+        var quality = RequireInt(options, "jpegQuality", 85);
+        if (Capabilities.JpegQualityRange?.Contains(quality) != true)
         {
             throw Invalid("jpegQuality must be between 1 and 100.");
         }
@@ -157,29 +154,17 @@ internal sealed class Naps2ScannerAdapter : IScannerAdapter
             Device = _device,
             PaperSource = source.Source,
             BitDepth = mode switch { "grayscale" => BitDepth.Grayscale, "blackWhite" => BitDepth.BlackAndWhite, _ => BitDepth.Color },
-            PageSize = PageSize.A4,
+            PageSize = name is null
+                ? new PageSize((decimal)size.WidthMm, (decimal)size.HeightMm, PageSizeUnit.Millimetre)
+                : PaperSizeCatalog.Named(name),
             Dpi = dpi,
             Quality = quality,
-            MaxQuality = true,
+            // NAPS2 1.6.1 requests PNG or PDF for eSCL when MaxQuality is enabled.
+            MaxQuality = _device.Driver != Driver.Escl || mode == "blackWhite",
             UseNativeUI = false,
         };
     }
 
-    private static string RequireString(JsonElement obj, string name) =>
-        obj.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String &&
-        value.GetString() is { Length: > 0 } text ? text : throw Invalid($"{name} must be a string.");
-
-    private static int ReadInt(JsonElement obj, string name, int? defaultValue = null)
-    {
-        if (!obj.TryGetProperty(name, out var value) && defaultValue is { } fallback)
-        {
-            return fallback;
-        }
-        return value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number)
-            ? number : throw Invalid($"{name} must be an integer.");
-    }
-
-    private static JobException Invalid(string message) => new(400, "validation.invalidRequest", message);
     private static JobException Mismatch(string message) => new(400, "device.capabilityMismatch", message);
-    private sealed record SourceCapabilities(PaperSource Source, int[] Dpi, string[] ColorModes);
+    private sealed record SourceCapabilities(PaperSource Source, int[] Dpi, string[] ColorModes, PaperSizeCapabilities PaperSizes);
 }

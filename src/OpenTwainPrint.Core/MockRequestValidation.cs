@@ -1,279 +1,107 @@
 using System.Text.Json;
+using static OpenTwainPrint.Core.JobRequestFields;
 
 namespace OpenTwainPrint.Core;
 
 internal sealed record MockScanOptions(
-    int Dpi,
-    string ColorMode,
-    int MockPages,
-    int MockFaultPage,
-    int JpegQuality,
-    string MockScenario);
+    int Dpi, string ColorMode, int MockPages, int MockFaultPage, int JpegQuality, string MockScenario, MediaSize PageSize);
 
-internal sealed record MockPrintOptions(string MockScenario);
+internal sealed record MockPrintOptions(
+    string PaperTray, MediaSize MediaSize, string Scaling, (double X, double Y) OffsetMm,
+    int Copies, bool Duplex, bool Color, string MockScenario);
 
 internal static class MockRequestValidation
 {
-    public static readonly string[] AllowedScanScenarios =
-        ["normal", "jam", "offline", "busy"];
+    public static readonly string[] AllowedScanScenarios = ["normal", "jam", "offline", "busy"];
+    public static readonly string[] AllowedPrintScenarios = ["normal", "offline", "outOfPaper", "unknown", "busy"];
 
-    public static readonly string[] AllowedPrintScenarios =
-        ["normal", "offline", "outOfPaper", "unknown", "busy"];
-
-    public static void ValidateScan(JsonElement request)
+    public static MockScanOptions GetScanOptions(JsonElement request, DeviceCapabilities caps)
     {
-        _ = GetScanOptions(request);
-    }
-
-    public static MockScanOptions GetScanOptions(JsonElement request)
-    {
-        if (request.ValueKind != JsonValueKind.Object)
-        {
-            throw new JobException(400, "validation.invalidRequest", "Scan request must be a JSON object.");
-        }
-
-        if (!request.TryGetProperty("options", out var options) || options.ValueKind != JsonValueKind.Object)
-        {
-            throw new JobException(400, "validation.invalidRequest", "Scan options are required.");
-        }
-
+        var options = ReadOptions(request, "dpi", "colorMode", "paperSource", "pageSize", "format",
+            "mockPages", "mockFaultPage", "jpegQuality", "mockScenario");
         var dpi = RequireInt(options, "dpi");
-        if (dpi is not 150 and not 300)
-        {
-            throw new JobException(400, "device.capabilityMismatch", "dpi must be 150 or 300.");
-        }
-
         var colorMode = RequireString(options, "colorMode");
-        if (colorMode is not "grayscale" and not "color")
+        RequireSupported(caps.Dpi.Contains(dpi), "dpi");
+        RequireSupported(caps.ColorModes.Contains(colorMode), "colorMode");
+        RequireSupported(caps.PaperSources.Contains(RequireString(options, "paperSource")), "paperSource");
+        RequireSupported(caps.Formats.Contains(RequireString(options, "format")), "format");
+        var (_, pageSize) = ReadScanSize(options, caps.ScanPaperSizes!);
+
+        var mockPages = RequireInt(options, "mockPages", 3);
+        if (mockPages < 1 || mockPages > caps.MaxPages)
         {
-            throw new JobException(400, "device.capabilityMismatch", "colorMode must be grayscale or color.");
+            throw Invalid($"mockPages must be between 1 and {caps.MaxPages}.");
         }
 
-        var paperSource = RequireString(options, "paperSource");
-        if (!string.Equals(paperSource, "feeder", StringComparison.Ordinal))
+        var scenario = ParseScenario(options, caps.MockScanScenarios!);
+        var mockFaultPage = RequireInt(options, "mockFaultPage", 1);
+        if (mockFaultPage < 1 || mockFaultPage > mockPages)
         {
-            throw new JobException(400, "device.capabilityMismatch", "paperSource must be feeder.");
+            throw Invalid("mockFaultPage must be between 1 and mockPages.");
+        }
+        if (options.TryGetProperty("mockFaultPage", out _) && scenario is not ("jam" or "offline"))
+        {
+            throw Invalid("mockFaultPage applies only to jam and offline scenarios.");
         }
 
-        var format = RequireString(options, "format");
-        if (!string.Equals(format, "jpeg", StringComparison.Ordinal))
+        var jpegQuality = RequireInt(options, "jpegQuality", 85);
+        if (caps.JpegQualityRange?.Contains(jpegQuality) != true)
         {
-            throw new JobException(400, "device.capabilityMismatch", "format must be jpeg.");
+            throw Invalid("jpegQuality is outside the supported range.");
         }
-
-        if (!options.TryGetProperty("pageSize", out var pageSize) || pageSize.ValueKind != JsonValueKind.Object)
-        {
-            throw new JobException(400, "validation.invalidRequest", "pageSize is required.");
-        }
-
-        var pageSizeName = RequireString(pageSize, "name");
-        if (!string.Equals(pageSizeName, "A4", StringComparison.Ordinal))
-        {
-            throw new JobException(400, "device.capabilityMismatch", "pageSize.name must be A4.");
-        }
-
-        var mockPages = options.TryGetProperty("mockPages", out var mockPagesElement)
-            ? RequireInt(mockPagesElement)
-            : 3;
-        if (mockPages < 1 || mockPages > MockWorksheet.MaxPages)
-        {
-            throw new JobException(400, "validation.invalidRequest", $"mockPages must be between 1 and {MockWorksheet.MaxPages}.");
-        }
-
-        var scenario = ParseScenario(options, "mockScenario", AllowedScanScenarios);
-
-        var mockFaultPage = 1;
-        if (options.TryGetProperty("mockFaultPage", out var faultElement))
-        {
-            mockFaultPage = RequireInt(faultElement);
-            if (mockFaultPage < 1 || mockFaultPage > mockPages)
-            {
-                throw new JobException(400, "validation.invalidRequest", "mockFaultPage must be between 1 and mockPages.");
-            }
-
-            if (scenario is not ("jam" or "offline"))
-            {
-                throw new JobException(400, "validation.invalidRequest", "mockFaultPage applies only to jam and offline scenarios.");
-            }
-        }
-
-        var jpegQuality = options.TryGetProperty("jpegQuality", out var jpegQualityElement)
-            ? RequireInt(jpegQualityElement)
-            : 85;
-        if (jpegQuality < 1 || jpegQuality > 100)
-        {
-            throw new JobException(400, "validation.invalidRequest", "jpegQuality must be between 1 and 100.");
-        }
-
-        if (scenario is "busy")
+        if (scenario == "busy")
         {
             throw new JobException(409, JobErrorCodes.DeviceBusy, "Mock scanner is busy.");
         }
-
-        return new MockScanOptions(dpi, colorMode, mockPages, mockFaultPage, jpegQuality, scenario);
+        return new MockScanOptions(dpi, colorMode, mockPages, mockFaultPage, jpegQuality, scenario, pageSize);
     }
 
-    public static void ValidatePrint(JsonElement request)
+    public static MockPrintOptions GetPrintOptions(JsonElement request, DeviceCapabilities caps)
     {
-        _ = GetPrintOptions(request);
-    }
+        var options = ReadOptions(request, "paperTray", "mediaSize", "scaling", "offsetMm", "copies",
+            "duplex", "color", "mockScenario");
+        var media = RequireObject(options, "mediaSize", "widthMm", "heightMm");
+        var offset = RequireObject(options, "offsetMm", "x", "y");
+        var settings = new MockPrintOptions(
+            RequireString(options, "paperTray"),
+            ReadDimensions(media),
+            RequireString(options, "scaling"),
+            (RequireDouble(offset, "x"), RequireDouble(offset, "y")),
+            RequireInt(options, "copies"), RequireBool(options, "duplex"), RequireBool(options, "color"),
+            ParseScenario(options, caps.MockPrintScenarios!));
 
-    public static MockPrintOptions GetPrintOptions(JsonElement request)
-    {
-        if (request.ValueKind != JsonValueKind.Object)
-        {
-            throw new JobException(400, "validation.invalidRequest", "Print metadata must be a JSON object.");
-        }
-
-        if (!request.TryGetProperty("options", out var options) || options.ValueKind != JsonValueKind.Object)
-        {
-            throw new JobException(400, "validation.invalidRequest", "Print options are required.");
-        }
-
-        if (options.TryGetProperty("mockPages", out _) || options.TryGetProperty("mockFaultPage", out _))
-        {
-            throw new JobException(400, "validation.invalidRequest", "Print options cannot include mockPages or mockFaultPage.");
-        }
-
-        var paperTray = RequireString(options, "paperTray");
-        if (!string.Equals(paperTray, "byPassTray", StringComparison.Ordinal))
-        {
-            throw new JobException(400, "device.capabilityMismatch", "paperTray must be byPassTray.");
-        }
-
-        if (!options.TryGetProperty("mediaSize", out var mediaSize) || mediaSize.ValueKind != JsonValueKind.Object)
-        {
-            throw new JobException(400, "validation.invalidRequest", "mediaSize is required.");
-        }
-
-        var widthMm = RequireDouble(mediaSize, "widthMm");
-        var heightMm = RequireDouble(mediaSize, "heightMm");
-        if (widthMm != 210 || heightMm != 297)
-        {
-            throw new JobException(400, "device.capabilityMismatch", "mediaSize must be A4 (210x297 mm).");
-        }
-
-        var scaling = RequireString(options, "scaling");
-        if (!string.Equals(scaling, "none", StringComparison.Ordinal))
-        {
-            throw new JobException(400, "device.capabilityMismatch", "scaling must be none.");
-        }
-
-        if (!options.TryGetProperty("offsetMm", out var offsetMm) || offsetMm.ValueKind != JsonValueKind.Object)
-        {
-            throw new JobException(400, "validation.invalidRequest", "offsetMm is required.");
-        }
-
-        var offsetX = RequireDouble(offsetMm, "x");
-        var offsetY = RequireDouble(offsetMm, "y");
-        if (offsetX < -10 || offsetX > 10 || offsetY < -10 || offsetY > 10)
-        {
-            throw new JobException(400, "device.capabilityMismatch", "offsetMm must be within -10..10 mm.");
-        }
-
-        var copies = RequireInt(options, "copies");
-        if (copies != 1)
-        {
-            throw new JobException(400, "device.capabilityMismatch", "copies must be 1.");
-        }
-
-        var duplex = RequireBool(options, "duplex");
-        if (duplex)
-        {
-            throw new JobException(400, "device.capabilityMismatch", "duplex must be false.");
-        }
-
-        var color = RequireBool(options, "color");
-        if (!color)
-        {
-            throw new JobException(400, "device.capabilityMismatch", "color must be true for mock print.");
-        }
-
-        var scenario = ParseScenario(options, "mockScenario", AllowedPrintScenarios);
-
-        if (scenario is "busy")
+        var print = caps.PrintOptions!;
+        RequireSupported(caps.PaperTrays.Contains(settings.PaperTray), "paperTray");
+        RequireSupported(print.MediaSizes.Contains(settings.MediaSize) || FitsCustomRange(settings.MediaSize, caps.PrintPaperSizes!), "mediaSize");
+        RequireSupported(print.ScalingModes.Contains(settings.Scaling), "scaling");
+        RequireSupported(print.OffsetMm.Contains(settings.OffsetMm.X) && print.OffsetMm.Contains(settings.OffsetMm.Y), "offsetMm");
+        RequireSupported(print.Copies.Contains(settings.Copies), "copies");
+        RequireSupported(print.Duplex.Contains(settings.Duplex), "duplex");
+        RequireSupported(print.Color.Contains(settings.Color), "color");
+        if (settings.MockScenario == "busy")
         {
             throw new JobException(409, JobErrorCodes.DeviceBusy, "Mock printer is busy.");
         }
-
-        return new MockPrintOptions(scenario);
+        return settings;
     }
 
-    private static string ParseScenario(JsonElement options, string name, string[] allowed)
+    private static void RequireSupported(bool supported, string name)
     {
-        if (!options.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null)
+        if (!supported)
         {
+            throw new JobException(400, "device.capabilityMismatch", $"Unsupported {name} for this device.");
+        }
+    }
+
+    private static string ParseScenario(JsonElement options, string[] allowed)
+    {
+        if (!options.TryGetProperty("mockScenario", out var value) || value.ValueKind == JsonValueKind.Null)
             return "normal";
-        }
-
-        if (value.ValueKind != JsonValueKind.String)
-        {
-            throw new JobException(400, "validation.invalidRequest", $"{name} must be a string.");
-        }
-
-        var scenario = value.GetString()!;
-        if (allowed.Contains(scenario, StringComparer.Ordinal))
-        {
-            return scenario;
-        }
-
-        throw new JobException(400, "validation.invalidRequest", $"{name} value is not supported.");
+        var scenario = RequireString(options, "mockScenario");
+        return allowed.Contains(scenario) ? scenario : throw Invalid("mockScenario value is not supported.");
     }
 
-    private static string RequireString(JsonElement parent, string name)
-    {
-        if (!parent.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.String)
-        {
-            throw new JobException(400, "validation.invalidRequest", $"{name} must be a string.");
-        }
-
-        var text = value.GetString()!;
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            throw new JobException(400, "validation.invalidRequest", $"{name} must not be empty.");
-        }
-
-        return text;
-    }
-
-    private static int RequireInt(JsonElement parent, string name)
-    {
-        if (!parent.TryGetProperty(name, out var value))
-        {
-            throw new JobException(400, "validation.invalidRequest", $"{name} is required.");
-        }
-
-        return RequireInt(value);
-    }
-
-    private static int RequireInt(JsonElement value)
-    {
-        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var number))
-        {
-            throw new JobException(400, "validation.invalidRequest", "Expected an integer value.");
-        }
-
-        return number;
-    }
-
-    private static double RequireDouble(JsonElement parent, string name)
-    {
-        if (!parent.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.Number)
-        {
-            throw new JobException(400, "validation.invalidRequest", $"{name} must be a number.");
-        }
-
-        return value.GetDouble();
-    }
-
-    private static bool RequireBool(JsonElement parent, string name)
-    {
-        if (!parent.TryGetProperty(name, out var value) ||
-            (value.ValueKind != JsonValueKind.True && value.ValueKind != JsonValueKind.False))
-        {
-            throw new JobException(400, "validation.invalidRequest", $"{name} must be a boolean.");
-        }
-
-        return value.GetBoolean();
-    }
+    private static bool RequireBool(JsonElement parent, string name) =>
+        parent.TryGetProperty(name, out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False
+            ? value.GetBoolean() : throw Invalid($"{name} must be a boolean.");
 }

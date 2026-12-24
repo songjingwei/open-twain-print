@@ -43,7 +43,7 @@ export interface JobEvent {
 export type DeviceConnectionType = "usb" | "network" | "unknown" | "virtual";
 export type ScannerProtocol = "twain" | "wia" | "escl";
 export type ScanColorMode = "grayscale" | "color" | "blackWhite";
-export type ScanPaperSource = "feeder" | "flatbed";
+export type ScanPaperSource = "feeder" | "flatbed" | "duplex";
 
 export interface Device {
   deviceId: string;
@@ -61,6 +61,27 @@ export interface Device {
   driverName?: string;
   /** Visible in device discovery but cannot execute jobs. */
   discoveryOnly?: boolean;
+}
+
+export interface PaperSizeInfo extends PrintMediaSize {
+  name: string;
+}
+
+export interface CustomPaperSizeRange {
+  maxWidthMm: number;
+  maxHeightMm: number;
+  minWidthMm?: number;
+  minHeightMm?: number;
+  stepWidthMm?: number;
+  stepHeightMm?: number;
+}
+
+export interface PaperSizeCapabilities {
+  sizes: PaperSizeInfo[];
+  customRanges: CustomPaperSizeRange[];
+  source: string;
+  /** Original observations when a read-only queue has multiple size sources. */
+  sources?: PaperSizeCapabilities[];
 }
 
 export interface ScanPageSize {
@@ -83,8 +104,9 @@ export interface ScanOptions {
   dpi?: number;
   colorMode?: ScanColorMode;
   /** Use a paper source declared by the selected device. */
-  paperSource?: string;
-  pageSize?: ScanPageSize | string;
+  paperSource?: ScanPaperSource | (string & {});
+  /** A preset by name, or custom dimensions in millimetres without a preset name. */
+  pageSize?: ScanPageSize | string | (PrintMediaSize & { name?: never });
   format?: string;
   jpegQuality?: number;
   /** Mock-only: 1–50. Server default is 3 when omitted; SDK also sends 3 when deviceId is omitted. */
@@ -110,7 +132,7 @@ export interface PrintOptions {
   deviceId?: string;
   paperTray?: string;
   mediaSize?: PrintMediaSize;
-  scaling?: "none" | string;
+  scaling?: "none" | "fit" | (string & {});
   offsetMm?: PrintOffsetMm;
   copies?: number;
   duplex?: boolean;
@@ -128,6 +150,23 @@ export interface ScanSourceCapabilities {
   paperSource: string;
   dpi: number[];
   colorModes: string[];
+  pageSizes?: string[];
+  paperSizes?: PaperSizeCapabilities;
+}
+
+export interface CapabilityRange {
+  min: number;
+  max: number;
+}
+
+export interface PrintCapabilities {
+  mediaSizes: PrintMediaSize[];
+  scalingModes: string[];
+  copies: CapabilityRange;
+  duplex: boolean[];
+  color: boolean[];
+  /** Inclusive limits for each axis in millimetres. */
+  offsetMm: CapabilityRange;
 }
 
 export interface Capabilities {
@@ -136,7 +175,12 @@ export interface Capabilities {
   paperSources: string[];
   pageSizes: string[];
   formats: string[];
+  scanPaperSizes?: PaperSizeCapabilities;
+  /** Also available for read-only queues. Does not grant permission to print. */
+  printPaperSizes?: PaperSizeCapabilities;
+  jpegQualityRange?: CapabilityRange;
   paperTrays?: string[];
+  printOptions?: PrintCapabilities;
   maxPages?: number;
   /** When present, DPI and color modes are declared per paper source. */
   scanSources?: ScanSourceCapabilities[];

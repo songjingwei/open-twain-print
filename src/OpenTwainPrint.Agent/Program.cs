@@ -29,6 +29,7 @@ builder.Services.AddSingleton(options);
 builder.Services.AddSingleton<MockDeviceProvider>();
 builder.Services.AddSingleton<IDeviceProvider>(sp => sp.GetRequiredService<MockDeviceProvider>());
 builder.Services.AddSingleton<IDeviceProvider, WindowsPrintQueueProvider>();
+builder.Services.AddSingleton<WindowsQueuePaperSizes>();
 builder.Services.AddSingleton<IDeviceProvider, WindowsScannerProvider>();
 builder.Services.AddSingleton(sp =>
 {
@@ -78,13 +79,21 @@ var deviceApi = api.MapGroup("/devices").WithMetadata(ApiAccess.Devices);
 deviceApi.MapGet("", (DeviceCatalog devices, HttpContext ctx) => ListDevices(devices.GetDevices(), ctx));
 deviceApi.MapPost("/discover", (DeviceCatalog devices, HttpContext ctx) => ListDevices(devices.Discover(), ctx));
 
-deviceApi.MapGet("/{deviceId}/capabilities", (string deviceId, DeviceCatalog devices, HttpContext ctx) =>
-    devices.Find(deviceId) is not { } device || !Access.Current(ctx).CanSee(device)
-        ? Results.Json(
+deviceApi.MapGet("/{deviceId}/capabilities", async (string deviceId, DeviceCatalog devices,
+    WindowsQueuePaperSizes queueSizes, HttpContext ctx) =>
+{
+    var access = Access.Current(ctx);
+    if (devices.Find(deviceId) is not { } device || !access.CanSee(device))
+        return Results.Json(
             new ErrorEnvelope(new ErrorBody("device.notFound", "Device was not found.")),
             OtpJsonContext.Default.ErrorEnvelope,
-            statusCode: StatusCodes.Status404NotFound)
-        : Results.Json(DeviceMapping.ToCapabilities(device.Capabilities, Access.Current(ctx)), OtpJsonContext.Default.CapabilitiesDto));
+            statusCode: StatusCodes.Status404NotFound);
+
+    var caps = device.Capabilities;
+    if (access.Print && device.IsPrintQueue && device.DiscoveryOnly)
+        caps = caps with { PrintPaperSizes = await queueSizes.QueryAsync(device, ctx.RequestAborted) };
+    return Results.Json(DeviceMapping.ToCapabilities(caps, access), OtpJsonContext.Default.CapabilitiesDto);
+});
 
 deviceApi.MapGet("/{deviceId}/status", (string deviceId, DeviceCatalog devices, HttpContext ctx) =>
     devices.Find(deviceId) is not { } device || !Access.Current(ctx).CanSee(device)

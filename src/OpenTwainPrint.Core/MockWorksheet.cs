@@ -30,7 +30,7 @@ public static class MockWorksheet
     private static float Baseline(int row) => 61 + row * 22;
     private static bool Correct(int page, int row) => (page + row) % 4 != 0;
 
-    internal static void DrawSheet(SKCanvas canvas, int page, int pages, int dpi, bool color)
+    internal static void DrawSheet(SKCanvas canvas, int page, int pages, int dpi, bool color, string paperLabel)
     {
         using var face = SKTypeface.FromFamilyName("Arial");
         using var heading = new SKFont(face, 8);
@@ -54,7 +54,7 @@ public static class MockWorksheet
             canvas.DrawText($"{answer}", 108, y, SKTextAlign.Center, body, accent);
             canvas.DrawLine(18, y + 7, 192, y + 7, rule);
         }
-        canvas.DrawText($"OpenTwainPrint   /   A4   /   {dpi} DPI   /   {(color ? "Color" : "Grayscale")}",
+        canvas.DrawText($"OpenTwainPrint   /   {paperLabel}   /   {dpi} DPI   /   {(color ? "Color" : "Grayscale")}",
             18, 281, SKTextAlign.Left, small, accent);
     }
 

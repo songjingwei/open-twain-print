@@ -30,15 +30,19 @@
 2. 打开控制台的「扫描」页，点击「刷新设备」，手动选择扫描仪。协议名称用于区分连接方式。同一台复合机可能通过多个驱动或协议出现，请勿通过不同条目同时操作同一台机器。
 3. 使用不含个人信息的 A4 样张，按设备报告的能力选择进纸方式、分辨率和色彩模式。先核对设备名称，再点击「开始真实扫描」。扫描结果以 JPEG 逐页保存。模拟页数和故障参数仅用于 Mock 设备。
 
+使用 eSCL 时，灰度和彩色扫描默认向设备请求 JPEG。纯黑白（`blackWhite`）仍按 1 位黑白模式请求扫描，NAPS2.Sdk 1.6.1 在所选配置支持 PNG 时请求 PNG，否则请求 PDF。处理 PDF 需要 PDFium，当前项目未随附该依赖，缺少它时扫描会失败。所有成功的扫描页最终都保存为 JPEG，`jpegQuality` 控制最终编码质量（1–100，默认 85）。
+
 `GET /api/v1/health` 在 Windows x64 上返回 `mode: "hybrid"`，表示支持真实扫描和模拟设备，其他平台仍返回 `mock`。设备是否可用请以发现结果和能力为准。
 
-只有可信的业务站点才应获得扫描权限。授权后，站点可以发起真实扫描并下载其作业的图像。示例业务页仍指定模拟设备。生产部署前请在目标机型上验证进纸、取消、卡纸、断线和扫描结果。
+只有可信的业务站点才应获得扫描权限。授权后，站点可以发起真实扫描并下载其作业的图像。示例业务页按权限列出设备，选中后读取能力并按任务设置参数。扫描按纸源展示纸型名称和毫米尺寸，打印按设备展示。选择自定义范围后填写宽高，遵守各轴的上下限和已知步长，切换纸源或范围会清空旧尺寸。详见[纸型与自定义范围](docs/business-integration.md#读取纸型与自定义范围)。真机须明确选择并再次确认，联调请选择模拟设备。生产部署前请在目标机型上验证进纸、取消、卡纸、断线和扫描结果。
 
 发布 Windows x64 版本时请保留 `NAPS2.Worker.exe`，供 TWAIN 调用 32 位驱动。发行前需核对 [NAPS2.Sdk 及相关依赖的许可证](docs/technical-design.md#3-适配器与平台策略)。
 
 ## Windows 打印队列发现
 
-打开控制台的「打印」页并点击「刷新设备」。从「发现的队列（仅查看）」选择 Windows 已安装的打印队列，可查看名称、队列状态和可用的驱动信息。Agent 根据端口等信息推断连接类型和协议，无法确定时显示未知或省略。队列状态由 Windows 报告，不能证明实体设备可达。枚举超时时会沿用上次成功的结果，首次枚举尚未完成时可能只显示 Mock 设备。`discoveryOnly: true` 表示仅供查看，控制台会禁用作业提交。Mock 设备仍可独立选择并执行模拟任务。本期未实现真机打印或网络打印机主动探测。
+打开控制台的「打印」页并点击「刷新设备」。从「发现的队列（仅查看）」选择 Windows 已安装的打印队列，可查看名称、队列状态和可用的驱动信息。Agent 根据端口等信息推断连接类型和协议，无法确定时显示未知或省略。队列状态由 Windows 报告，不能证明实体设备可达。枚举超时时会沿用上次成功的结果，首次枚举尚未完成时可能只显示 Mock 设备。`discoveryOnly: true` 表示仅供查看，控制台会禁用作业提交。Mock 设备仍可独立选择并执行模拟任务。本期未实现真机打印或网络打印机主动搜索。
+
+查询已安装队列的能力时，Agent 按需读取 Windows 驱动返回的命名纸型和毫米尺寸。对有明确 IPP/IPPS 端口或能通过 WSD 端口 UUID 定位到设备局域网地址的队列，还会发送只读 IPP `Get-Printer-Attributes` 请求。业务示例按来源分别列出 `printPaperSizes` 中的预置和自定义范围。两者的名称、精度和可用范围可能不同。某一来源超时或失败时仍可查看另一来源。仅有驱动的最大和最小纸张信息无法确认支持自定义尺寸。
 
 - 只有控制台和获得打印权限的来源可查看打印队列。队列 ID 基于队列名称生成，重命名后会变化。同一台机器的多个队列会分别列出。只读队列的 `canPrint` 为 `false`，提交打印会返回 `409 device.discoveryOnly`。
 - SDK `client.discover()` 调用 `POST /api/v1/devices/discover` 刷新并返回完整设备列表。`client.devices()` 调用 `GET /api/v1/devices` 读取列表。控制台在刷新接口返回 404 或 405 时回退到 GET。
@@ -65,11 +69,15 @@
 
 扫描未完成、页数不符或页序异常时暂停叠加。请人工核对学生、页序和进纸方向，页数相同不能证明原卷与批阅内容对应。屏幕预览无法验证实际走纸精度。
 
-可用 `GET /api/v1/mock/marks.pdf?pages=3` 获取 1–50 页的 A4 测试 PDF，省略页数时默认 1 页。同源控制台调用时需要 `X-OTP-Console: 1`，跨站需打印权限。在同源页面中，SDK 可按以下方式试跑。
+可用 `GET /api/v1/mock/marks.pdf?pages=3` 获取 1–50 页的 A4 测试 PDF，省略页数时默认 1 页。同源控制台调用时需要 `X-OTP-Console: 1`，跨站需打印权限。在同源页面中，可以从设备列表中选取模拟设备，用 SDK 默认参数试跑。业务页面请按[设备能力设置任务参数](docs/business-integration.md#按设备能力设置每个任务)。
 
 ```ts
 const client = createClient();
-const scan = await client.scan({ deviceId: "mock-scanner", mockPages: 3 });
+const mocks = (await client.devices()).filter(d => d.mock && !d.discoveryOnly);
+const scanner = mocks.find(d => d.canScan);
+const printer = mocks.find(d => d.canPrint);
+if (!scanner || !printer) throw new Error("缺少模拟扫描或打印设备");
+const scan = await client.scan({ deviceId: scanner.deviceId });
 let snapshot = scan;
 const deadline = Date.now() + 30_000;
 while (["accepted", "running"].includes(snapshot.status) && Date.now() < deadline) {
@@ -78,12 +86,12 @@ while (["accepted", "running"].includes(snapshot.status) && Date.now() < deadlin
 }
 if (snapshot.status !== "completed") throw new Error(`扫描未完成 ${snapshot.status}`);
 const marks = await client.mockMarksPdf(snapshot.pageCount);
-await client.print(marks, { deviceId: "mock-printer" });
+await client.print(marks, { deviceId: printer.deviceId });
 ```
 
 ## 尚未实现
 
-- Windows 真机打印执行、IPP 接入、扫描与打印的真机验收
+- Windows 真机打印执行、IPP 打印作业提交、扫描与打印的真机验收
 - 生产级安全、证书部署与安装分发
 
 详见 `docs/technical-design.md`。
@@ -135,7 +143,7 @@ mise exec -- pnpm test
 
 ### 端到端可靠性测试
 
-已安装 Microsoft Edge 的机器可执行 `mise exec -- pnpm test:e2e`。也可将环境变量 `OTP_BROWSER` 设为 `chrome` 以使用已安装的 Chrome。测试会构建 SDK、控制台和 Agent，通过独立的环回端口和临时数据目录运行 Mock Agent，结束后清理测试目录。
+已安装 Microsoft Edge 的机器可执行 `mise exec -- pnpm test:e2e`。也可将环境变量 `OTP_BROWSER` 设为 `chrome` 以使用已安装的 Chrome。测试会构建 SDK、控制台和 Agent，使用独立的环回端口和临时数据目录运行 Agent，结束后清理测试目录。测试只向模拟设备提交扫描和打印任务。Agent 启动或刷新设备列表时可能会以只读方式枚举本机扫描仪和打印队列。
 
 覆盖原卷与批阅 PDF 的逐页叠加、偏移和页数不符提示、50 页扫描中途断开 WebSocket、末页下载失败后补取、刷新恢复预览、打印响应丢失后同键重试和异参冲突、跨设备并行时取消任务，以及暂停打印时强制终止 Agent 后的恢复。
 

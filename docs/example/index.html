@@ -2,24 +2,71 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>业务站点配对 · OpenTwainPrint Mock</title>
+<title>业务站点配对 · OpenTwainPrint</title>
 <style>
   body { max-width: 48rem; margin: 3rem auto; padding: 0 1rem; font: 16px/1.6 system-ui; color: #17233b; }
-  input, button { font: inherit; max-width: 100%; margin-block: .25rem; }
-  img { width: 100%; }
+  input, button, select { box-sizing: border-box; font: inherit; max-width: 100%; margin-block: .25rem; }
+  form { margin-top: 1rem; padding: 1rem; border: 1px solid #bac5d6; border-radius: .5rem; }
+  h2 { margin: 0 0 .5rem; }
+  label { display: block; min-width: 0; }
+  fieldset { border: 0; margin: .5rem 0; padding: 0; min-width: 0; }
+  fieldset:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(13rem,100%),1fr)); gap: .5rem; }
+  fieldset input, fieldset select, form > label select, img { width: 100%; }
+  [hidden] { display: none !important; }
+  .dimensions { grid-column: 1 / -1; }
+  .dimensions p { margin: 0; }
+  #queueSizes ul { columns: 16rem; padding-left: 1.25rem; }
   output { display: block; margin: 1rem 0; }
 </style>
 <h1>业务站点配对</h1>
-<p>在本机控制台授权 <strong id="origin"></strong>，再回到这里输入一次性配对码。只使用模拟数据。</p>
+<p>在本机控制台授权 <strong id="origin"></strong>，再输入一次性配对码。联调请选择模拟设备和测试 PDF。选择真机会在确认后操作硬件。</p>
 <label>配对码 <input id="code" type="password" autocomplete="off"></label>
 <button id="pair">配对</button>
 <p id="session"></p>
 <p id="connection"></p>
 <button id="watch" disabled>重新连接事件</button>
-<button id="refresh" disabled>刷新设备和任务</button>
-<button id="scan" disabled>模拟扫描一页</button>
-<p><label>选择测试 PDF <input type="file" id="file" accept="application/pdf"></label>
-<button id="print" disabled>模拟打印</button></p>
+<button id="discover" disabled>重新发现设备</button>
+<button id="refresh" disabled>刷新任务</button>
+<form id="scanForm" hidden>
+  <h2>扫描</h2>
+  <label>扫描设备<select required id="scanner"></select></label>
+  <fieldset hidden disabled id="scanSettings">
+    <label>纸源<select required id="paperSource"></select></label>
+    <label>分辨率 (DPI)<select required id="dpi"></select></label>
+    <label>色彩模式<select required id="colorMode"></select></label>
+    <label>纸型<select required id="pageSize"></select><small id="scanSizeSource"></small></label>
+    <fieldset class="dimensions" hidden disabled id="scanCustom">
+      <p id="scanRange"></p>
+      <label>扫描宽度 (mm)<input required type="number" id="scanWidth"></label>
+      <label>扫描高度 (mm)<input required type="number" id="scanHeight"></label>
+    </fieldset>
+    <label>图像格式<select required id="format"></select></label>
+    <label>JPEG 质量<input required type="number" id="jpegQuality"></label>
+  </fieldset>
+  <button id="scan" disabled>提交扫描</button>
+</form>
+<form id="printForm" hidden>
+  <h2>打印</h2>
+  <label>打印设备<select required id="printer"></select></label>
+  <div hidden id="queueSizes" aria-live="polite"></div>
+  <fieldset hidden disabled id="printSettings">
+    <label>纸盒<select required id="paperTray"></select></label>
+    <label>纸张尺寸<select required id="mediaSize"></select><small id="printSizeSource"></small></label>
+    <fieldset class="dimensions" hidden disabled id="printCustom">
+      <p id="printRange"></p>
+      <label>打印宽度 (mm)<input required type="number" id="printWidth"></label>
+      <label>打印高度 (mm)<input required type="number" id="printHeight"></label>
+    </fieldset>
+    <label>缩放<select required id="scaling"></select></label>
+    <label>份数<input required type="number" id="copies"></label>
+    <label>水平偏移 (mm)<input required type="number" step="any" id="x"></label>
+    <label>垂直偏移 (mm)<input required type="number" step="any" id="y"></label>
+    <label>打印面<select required id="duplex"></select></label>
+    <label>打印颜色<select required id="color"></select></label>
+    <label>测试 PDF<input required type="file" id="file" accept="application/pdf"></label>
+  </fieldset>
+  <button id="print" disabled>提交打印</button>
+</form>
 <output id="status"></output>
 <ul id="jobs"></ul>
 <img hidden id="preview" alt="扫描首页">

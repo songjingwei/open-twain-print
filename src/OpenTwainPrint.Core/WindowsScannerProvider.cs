@@ -73,7 +73,8 @@ public sealed class WindowsScannerProvider : IDeviceProvider
     }
 }
 
-internal sealed record DiscoveredScanner(ScanDevice Device, ScanCaps? Capabilities);
+internal sealed record DiscoveredScanner(ScanDevice Device, ScanCaps? Capabilities,
+    IReadOnlyDictionary<PaperSource, CustomPaperSizeRange>? EsclRanges = null);
 
 internal interface IScannerBackend
 {

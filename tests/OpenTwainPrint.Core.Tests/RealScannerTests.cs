@@ -103,6 +103,15 @@ public sealed class RealScannerTests
                 Assert.Equal(new[] { "grayscale", "blackWhite" }, feeder.ColorModes);
             });
         adapter.Validate(Request("scanner"));
+        Assert.Equal(new[] { "A4" }, caps.PageSizes);
+        Assert.Equal("fallback", caps.ScanPaperSizes!.Source);
+        Assert.Empty(caps.ScanPaperSizes.CustomRanges);
+        Assert.Equal("device.capabilityMismatch", Assert.Throws<JobException>(() => adapter.Validate(
+            Request("scanner", dimensions: new { widthMm = 210, heightMm = 297 }))).Code);
+        Assert.Equal(new CapabilityRange(1, 100), caps.JpegQualityRange);
+        Assert.Equal("device.capabilityMismatch", Assert.Throws<JobException>(() => adapter.Validate(Request("scanner", size: "A5"))).Code);
+        Assert.Equal("device.capabilityMismatch", Assert.Throws<JobException>(() => adapter.Validate(Request("scanner", size: "A3"))).Code);
+        Assert.Equal("device.capabilityMismatch", Assert.Throws<JobException>(() => adapter.Validate(Request("scanner", "duplex"))).Code);
         adapter.Validate(Request("scanner", "feeder", 300, "blackWhite"));
         Assert.Equal("device.capabilityMismatch", Assert.Throws<JobException>(() =>
             adapter.Validate(Request("scanner", "feeder", 150, "color"))).Code);
@@ -113,6 +122,95 @@ public sealed class RealScannerTests
             using var request = JsonDocument.Parse(Request("scanner").GetRawText().Replace("\"format\":\"jpeg\"", "\"format\":\"jpeg\"" + extra));
             Assert.Equal("validation.invalidRequest", Assert.Throws<JobException>(() => adapter.Validate(request.RootElement)).Code);
         }
+    }
+
+    [Theory]
+    [InlineData("flatbed", "A5", PaperSource.Flatbed)]
+    [InlineData("duplex", "A3", PaperSource.Duplex)]
+    [InlineData("duplex", "Letter", PaperSource.Duplex)]
+    [InlineData("flatbed", "custom", PaperSource.Flatbed)]
+    public async Task PaperSizesAndDuplex_AreValidatedAndAppliedPerSource(string source, string size, PaperSource expected)
+    {
+        static PerSourceCaps Source(PageSize area, int dpi) => new()
+        {
+            PageSizeCaps = new() { ScanArea = area }, DpiCaps = new() { Values = [dpi] },
+            BitDepthCaps = new() { SupportsColor = true },
+        };
+        var caps = new ScanCaps
+        {
+            PaperSourceCaps = new() { SupportsFlatbed = true, SupportsFeeder = true, SupportsDuplex = true },
+            FlatbedCaps = Source(PageSize.A5, 150), FeederCaps = Source(PageSize.A4, 300),
+            DuplexCaps = Source(PageSize.A3, 150),
+        };
+        ScanOptions? used = null;
+        async IAsyncEnumerable<IScannerPage> Scan(ScanOptions options, [EnumeratorCancellation] CancellationToken token)
+        {
+            used = options;
+            await Task.Yield();
+            token.ThrowIfCancellationRequested();
+            yield return new FakePage();
+        }
+        var adapter = new Naps2ScannerAdapter(new FakeBackend { Scan = Scan }, new DiscoveredScanner(
+            new ScanDevice(Driver.Escl, "scanner", "Scanner"), caps));
+        var sources = adapter.Capabilities.ScanSources!;
+        Assert.Contains("A5", sources[0].PageSizes!);
+        Assert.DoesNotContain("A4", sources[0].PageSizes!);
+        Assert.Contains("A4", sources[1].PageSizes!);
+        Assert.DoesNotContain("Letter", sources[1].PageSizes!);
+        foreach (var preset in new[] { "A3", "A4", "A5", "Letter", "Legal", "B4", "B5" })
+            Assert.Contains(preset, sources[2].PageSizes!);
+        Assert.All(sources, s => Assert.Equal(s.PageSizes, s.PaperSizes!.Sizes.Select(p => p.Name)));
+        Assert.Equal(new CustomPaperSizeRange(148, 210), Assert.Single(sources[0].PaperSizes!.CustomRanges));
+        Assert.Equal(3, adapter.Capabilities.ScanPaperSizes!.CustomRanges.Length);
+        Assert.Equal("naps2ScanArea", adapter.Capabilities.ScanPaperSizes.Source);
+        Assert.Contains("A3", adapter.Capabilities.PageSizes);
+        foreach (var invalid in new[] { Request("scanner"), Request("scanner", "feeder", 300, size: "A3"),
+                     Request("scanner", "duplex", 300), Request("scanner", "duplex", size: "Unknown"),
+                     Request("scanner", dimensions: new { widthMm = 148.01, heightMm = 210 }) })
+            Assert.Equal("device.capabilityMismatch", Assert.Throws<JobException>(() => adapter.Validate(invalid)).Code);
+        var dimensions = size == "custom" ? new { widthMm = 125.5, heightMm = 175.25 } : null;
+        await using var pages = adapter.ScanAsync(Request("scanner", source, size: size, dimensions: dimensions), CancellationToken.None).GetAsyncEnumerator();
+        Assert.True(await pages.MoveNextAsync());
+        Assert.Equal(expected, used!.PaperSource);
+        Assert.Equal(size switch
+        {
+            "A3" => PageSize.A3, "A5" => PageSize.A5, "Letter" => PageSize.Letter,
+            _ => new PageSize(125.5m, 175.25m, PageSizeUnit.Millimetre),
+        }, used.PageSize);
+        Assert.False(used.MaxQuality);
+    }
+
+    [Fact]
+    public void CustomOnlySourceAndFixedSource_KeepSeparateLimits()
+    {
+        static PerSourceCaps Source(PageSize area, bool custom) => new()
+        {
+            PageSizeCaps = new() { ScanArea = area, SupportsCustomPageSize = custom },
+            DpiCaps = new() { Values = [150] }, BitDepthCaps = new() { SupportsColor = true },
+        };
+        var caps = new ScanCaps
+        {
+            FlatbedCaps = Source(new PageSize(40, 60, PageSizeUnit.Millimetre), true),
+            FeederCaps = Source(new PageSize(209, 296, PageSizeUnit.Millimetre), false),
+            DuplexCaps = Source(new PageSize(80, 30, PageSizeUnit.Millimetre), true),
+        };
+        var adapter = new Naps2ScannerAdapter(new FakeBackend(), new DiscoveredScanner(
+            new ScanDevice(Driver.Wia, "scanner", "Scanner"), caps));
+        var sources = adapter.Capabilities.ScanSources!;
+        Assert.Empty(sources[0].PageSizes!);
+        Assert.Equal(new CustomPaperSizeRange(40, 60), Assert.Single(sources[0].PaperSizes!.CustomRanges));
+        Assert.Empty(sources[1].PaperSizes!.CustomRanges);
+        Assert.Contains("A4", sources[1].PageSizes!);
+        Assert.Equal(2, adapter.Capabilities.ScanPaperSizes!.CustomRanges.Length);
+        Assert.DoesNotContain(new CustomPaperSizeRange(80, 60), adapter.Capabilities.ScanPaperSizes.CustomRanges);
+        adapter.Validate(Request("scanner", dimensions: new { widthMm = 40, heightMm = 60 }));
+        adapter.Validate(Request("scanner", "feeder"));
+        Assert.Equal("device.capabilityMismatch", Assert.Throws<JobException>(() => adapter.Validate(
+            Request("scanner", "feeder", dimensions: new { widthMm = 40, heightMm = 60 }))).Code);
+        Assert.Equal("validation.invalidRequest", Assert.Throws<JobException>(() => adapter.Validate(
+            Request("scanner", dimensions: new { widthMm = 1e-100, heightMm = 60 }))).Code);
+        var rangeJson = JsonSerializer.SerializeToElement(sources[0].PaperSizes!.CustomRanges[0]);
+        Assert.Equal(2, rangeJson.EnumerateObject().Count());
     }
 
     [Fact]
@@ -126,6 +224,46 @@ public sealed class RealScannerTests
 
         Assert.Equal(new[] { 75, 100, 150, 200, 300, 400, 600 }, GetDpi(DpiCaps.ForRange(75, 600, 1)));
         Assert.Equal(new[] { 75 }, GetDpi(new DpiCaps { Values = [50, .. Enumerable.Range(75, 16), 601] }));
+    }
+
+    [Theory]
+    [InlineData(Driver.Escl, "color", BitDepth.Color, false)]
+    [InlineData(Driver.Escl, "grayscale", BitDepth.Grayscale, false)]
+    [InlineData(Driver.Escl, "blackWhite", BitDepth.BlackAndWhite, true)]
+    [InlineData(Driver.Wia, "color", BitDepth.Color, true)]
+    [InlineData(Driver.Wia, "grayscale", BitDepth.Grayscale, true)]
+    [InlineData(Driver.Twain, "color", BitDepth.Color, true)]
+    [InlineData(Driver.Twain, "grayscale", BitDepth.Grayscale, true)]
+    public async Task Adapter_PreservesBitDepthAndJpegQualityWhenChoosingTransferFormat(
+        Driver driver, string mode, BitDepth depth, bool maxQuality)
+    {
+        var page = new FakePage();
+        ScanOptions? used = null;
+        async IAsyncEnumerable<IScannerPage> Scan(ScanOptions options, [EnumeratorCancellation] CancellationToken token)
+        {
+            used = options;
+            await Task.Yield();
+            token.ThrowIfCancellationRequested();
+            yield return page;
+        }
+
+        var adapter = new Naps2ScannerAdapter(new FakeBackend { Scan = Scan }, Scanner(driver));
+        var request = JsonSerializer.SerializeToElement(new
+        {
+            options = new
+            {
+                paperSource = mode == "color" ? "flatbed" : "feeder", dpi = mode == "color" ? 150 : 300,
+                colorMode = mode, pageSize = new { name = "A4" }, format = "jpeg", jpegQuality = 73,
+            },
+        });
+        await using var pages = adapter.ScanAsync(request, CancellationToken.None).GetAsyncEnumerator();
+        Assert.True(await pages.MoveNextAsync());
+        Assert.NotNull(used);
+        Assert.Equal(driver, used.Driver);
+        Assert.Equal(depth, used.BitDepth);
+        Assert.Equal(maxQuality, used.MaxQuality);
+        Assert.Equal(73, used.Quality);
+        Assert.Equal(73, page.Quality);
     }
 
     [Fact]
@@ -235,10 +373,10 @@ public sealed class RealScannerTests
 
     private static Access GrantAccess(bool scan) => new(new Grant("test", scan, !scan), DateTime.MaxValue, CancellationToken.None);
 
-    private static JsonElement Request(string id, string source = "flatbed", int dpi = 150, string mode = "color") =>
+    private static JsonElement Request(string id, string source = "flatbed", int dpi = 150, string mode = "color", string size = "A4", object? dimensions = null) =>
         JsonSerializer.SerializeToElement(new { deviceId = id, options = new
         {
-            dpi, colorMode = mode, paperSource = source, pageSize = new { name = "A4" }, format = "jpeg",
+            dpi, colorMode = mode, paperSource = source, pageSize = dimensions ?? new { name = size }, format = "jpeg",
         } });
 
     private static DiscoveredScanner Scanner(Driver driver) => new(new ScanDevice(driver, "same-id", "Test Scanner"), new ScanCaps

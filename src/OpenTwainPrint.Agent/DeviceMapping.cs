@@ -22,5 +22,9 @@ internal static class DeviceMapping
             access.Scan ? capabilities.MaxPages : 0,
             access.Scan ? capabilities.MockScanScenarios : null,
             access.Print ? capabilities.MockPrintScenarios : null,
-            access.Scan ? capabilities.ScanSources : null);
+            access.Scan ? capabilities.ScanSources : null,
+            access.Scan ? capabilities.JpegQualityRange : null,
+            access.Print ? capabilities.PrintOptions : null,
+            access.Scan ? capabilities.ScanPaperSizes : null,
+            access.Print ? capabilities.PrintPaperSizes : null);
 }

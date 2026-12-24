@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createHttp } from "./http.js";
+import type { Capabilities, PaperSizeCapabilities, ScanPaperSource } from "./index.js";
 
 describe("http client", () => {
   it("loads the requested number of mock marking pages as a protected PDF", async () => {
@@ -66,6 +67,7 @@ describe("http client", () => {
           colorMode: "grayscale",
           paperSource: "feeder",
           format: "jpeg",
+          jpegQuality: 85,
           pageSize: { name: "A4" },
           mockPages: 3,
         });
@@ -195,6 +197,96 @@ describe("http client", () => {
       pageSize: "A4", format: "jpeg", jpegQuality: 91,
     }, "scan-key");
     expect(job.kind).toBe("scan");
+  });
+
+  it("retains named forms, multiple custom ranges and per-source dimensions", async () => {
+    const paperSizes: PaperSizeCapabilities = {
+      source: "driver", sizes: [{ name: "信封 #10", widthMm: 104.7, heightMm: 241.3 }],
+      customRanges: [
+        { maxWidthMm: 220, maxHeightMm: 356, minWidthMm: 50, minHeightMm: 80, stepWidthMm: 0.1, stepHeightMm: 0.5 },
+        { maxWidthMm: 297, maxHeightMm: 210 },
+      ],
+    };
+    const caps: Capabilities = {
+      dpi: [300], colorModes: ["color"], paperSources: ["feeder"], pageSizes: ["信封 #10"], formats: ["jpeg"],
+      scanPaperSizes: paperSizes, printPaperSizes: {
+        ...paperSizes, source: "mixed", sources: [
+          { ...paperSizes, source: "windowsDeviceCapabilities", customRanges: [] },
+          { ...paperSizes, source: "ipp" },
+        ],
+      },
+      scanSources: [{ paperSource: "feeder", dpi: [300], colorModes: ["color"], paperSizes }],
+    };
+    const http = createHttp({ baseUrl: "", console: true, fetchImpl: async () => Response.json(caps) });
+    expect(await http.capabilities("device")).toEqual(caps);
+  });
+
+  it("keeps legacy named pages and custom dimensions distinct in scan JSON and print metadata", async () => {
+    const pages: unknown[] = [];
+    const http = createHttp({ baseUrl: "", console: true, fetchImpl: async (url, init) => {
+      if (url === "/api/v1/scan/jobs") pages.push(JSON.parse(String(init?.body)).options.pageSize);
+      else {
+        expect(url).toBe("/api/v1/print/jobs");
+        const metadata = (init?.body as FormData).get("metadata");
+        pages.push(JSON.parse(String(metadata)).options.mediaSize);
+      }
+      return Response.json({ jobId: "job" });
+    } });
+    const dimensions = { widthMm: 107.25, heightMm: 298.5 };
+    await http.scanJob({ deviceId: "scanner", pageSize: "A4" }, "str");
+    await http.scanJob({ deviceId: "scanner", pageSize: { name: "A5" } }, "named");
+    await http.scanJob({ deviceId: "scanner", pageSize: dimensions }, "custom");
+    await http.printJob(new Blob(["%PDF"]), { deviceId: "printer", mediaSize: dimensions }, "print");
+    expect(pages).toEqual([{ name: "A4" }, { name: "A5" }, dimensions, dimensions]);
+  });
+
+  it("preserves per-source sizes and forwards duplex scan settings", async () => {
+    const paperSource: ScanPaperSource = "duplex";
+    const capabilities: Capabilities = {
+      paperSources: [paperSource], dpi: [200], colorModes: ["color"],
+      pageSizes: ["A4", "A5"], formats: ["jpeg"], jpegQualityRange: { min: 60, max: 95 },
+      scanSources: [{ paperSource, dpi: [200], colorModes: ["color"], pageSizes: ["A5"] }],
+    };
+    const http = createHttp({ baseUrl: "", console: true, fetchImpl: async (url, init) => {
+      if (url === "/api/v1/devices/scanner/capabilities") return Response.json(capabilities);
+      expect(url).toBe("/api/v1/scan/jobs");
+      expect(JSON.parse(String(init?.body))).toEqual({ deviceId: "scanner", options: {
+        paperSource: "duplex", dpi: 200, colorMode: "color", pageSize: { name: "A5" },
+        format: "jpeg", jpegQuality: 95,
+      } });
+      return Response.json({ jobId: "s" });
+    } });
+    const caps = await http.capabilities("scanner");
+    expect(caps).toEqual(capabilities);
+    await http.scanJob({ deviceId: "scanner", paperSource, dpi: 200, colorMode: "color",
+      pageSize: caps.scanSources?.[0]?.pageSizes?.[0], format: "jpeg", jpegQuality: caps.jpegQualityRange?.max,
+    }, "scan-key");
+  });
+
+  it("preserves print capabilities and sends typed non-default PDF metadata", async () => {
+    const mediaSize = { widthMm: 148, heightMm: 210 };
+    const capabilities: Capabilities = {
+      dpi: [], colorModes: [], paperSources: [], pageSizes: [], formats: [], paperTrays: ["tray-1"],
+      printOptions: { mediaSizes: [mediaSize], scalingModes: ["none", "fit"],
+        copies: { min: 1, max: 99 }, duplex: [false, true], color: [true, false], offsetMm: { min: -5, max: 5 } },
+    };
+    const http = createHttp({ baseUrl: "", console: true, fetchImpl: async (url, init) => {
+      if (url === "/api/v1/devices/printer/capabilities") return Response.json(capabilities);
+      expect(url).toBe("/api/v1/print/jobs");
+      const form = init?.body as FormData;
+      expect(await (form.get("pdf") as Blob).text()).toBe("%PDF");
+      expect(JSON.parse(String(form.get("metadata")))).toEqual({ deviceId: "printer", options: {
+        paperTray: "tray-1", mediaSize, scaling: "fit", offsetMm: { x: -1.5, y: 2 },
+        copies: 4, duplex: true, color: false,
+      } });
+      return Response.json({ jobId: "p" });
+    } });
+    const caps = await http.capabilities("printer");
+    expect(caps).toEqual(capabilities);
+    await http.printJob(new Blob(["%PDF"]), { deviceId: "printer", paperTray: caps.paperTrays?.[0],
+      mediaSize: caps.printOptions?.mediaSizes[0], scaling: "fit", offsetMm: { x: -1.5, y: 2 },
+      copies: 4, duplex: true, color: false,
+    }, "print-key");
   });
 
   it("posts print resume and returns job snapshot", async () => {

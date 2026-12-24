@@ -18,9 +18,13 @@ public sealed class MockWorksheetTests
         var scanner = Assert.Single(devices, d => d.Scanner != null && d.Printer == null);
         Assert.Empty(scanner.Capabilities.PaperTrays);
         Assert.Null(scanner.Capabilities.MockPrintScenarios);
+        Assert.Null(scanner.Capabilities.PrintOptions);
+        Assert.Equal(new CapabilityRange(1, 100), scanner.Capabilities.JpegQualityRange);
         var printer = Assert.Single(devices, d => d.Printer != null && d.Scanner == null);
         Assert.Empty(printer.Capabilities.Formats);
         Assert.Null(printer.Capabilities.MockScanScenarios);
+        Assert.Null(printer.Capabilities.JpegQualityRange);
+        Assert.NotNull(printer.Capabilities.PrintOptions);
     }
 
     [Fact]

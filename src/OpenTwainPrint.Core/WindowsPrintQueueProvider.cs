@@ -92,7 +92,8 @@ public sealed class WindowsPrintQueueProvider : IDeviceProvider
             $"win-print-{Convert.ToHexStringLower(identity)}", name, GetStatus((PrinterStatus)status, (PrinterAttributes)attributes),
             Mock: false, Capabilities: new([], [], [], [], [], [], 0), Scanner: null, Printer: null,
             ConnectionType: connectionType, Protocol: protocol,
-            DriverName: string.IsNullOrWhiteSpace(driver) ? null : driver, DiscoveryOnly: true, IsPrintQueue: true);
+            DriverName: string.IsNullOrWhiteSpace(driver) ? null : driver, DiscoveryOnly: true, IsPrintQueue: true)
+        { QueuePort = port };
     }
 
     private static (string Type, string? Protocol) GetConnection(string name, string port, PrinterAttributes attributes)

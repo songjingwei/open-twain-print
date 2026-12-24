@@ -27,7 +27,11 @@ public sealed record CapabilitiesDto(
     int MaxPages,
     string[]? MockScanScenarios = null,
     string[]? MockPrintScenarios = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ScanSourceCapabilities[]? ScanSources = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ScanSourceCapabilities[]? ScanSources = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CapabilityRange? JpegQualityRange = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PrintOptionCapabilities? PrintOptions = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PaperSizeCapabilities? ScanPaperSizes = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PaperSizeCapabilities? PrintPaperSizes = null);
 
 public sealed record HealthDto(string Status, string Mode);
 

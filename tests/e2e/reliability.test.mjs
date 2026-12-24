@@ -286,6 +286,73 @@ test('Mock Agent reliability', async t => {
       await page.close();
     });
 
+    await t.test('SDK submits non-default options advertised by the Mock Agent', async () => {
+      const devices = await client.devices();
+      const scanner = devices.find(d => d.mock && d.canScan && !d.discoveryOnly && d.deviceId === 'mock-scanner');
+      const printer = devices.find(d => d.mock && d.canPrint && !d.discoveryOnly && d.deviceId === 'mock-printer');
+      assert.ok(scanner && printer);
+      const scanCaps = await client.capabilities(scanner.deviceId);
+      assert.deepEqual(scanCaps.jpegQualityRange, { min: 1, max: 100 });
+      assert.ok(scanCaps.dpi.includes(150) && scanCaps.colorModes.includes('color'));
+      assert.ok(scanCaps.paperSources.includes('feeder') && scanCaps.pageSizes.includes('A4'));
+      assert.ok(scanCaps.formats.includes('jpeg'));
+      assert.equal(scanCaps.printOptions, undefined);
+      assert.equal(scanCaps.printPaperSizes, undefined);
+      const feeder = scanCaps.scanSources.find(s => s.paperSource === 'feeder');
+      assert.deepEqual(feeder.paperSizes, scanCaps.scanPaperSizes);
+      assert.deepEqual(feeder.paperSizes.sizes.map(s => s.name), scanCaps.pageSizes);
+      const range = { minWidthMm: 50, minHeightMm: 50, maxWidthMm: 297, maxHeightMm: 420 };
+      assert.deepEqual(feeder.paperSizes.customRanges, [range]);
+      const custom = { widthMm: 125.5, heightMm: 175.25 };
+      const scanOptions = {
+        deviceId: scanner.deviceId, dpi: 150, colorMode: 'color', paperSource: 'feeder',
+        pageSize: 'A4', format: 'jpeg', jpegQuality: 92, mockPages: 1,
+      };
+      const scanned = await waitStatus(client, await client.scan(scanOptions), 'completed');
+      assert.equal(scanned.pageCount, 1);
+      const sized = await waitStatus(client, await client.scan({ ...scanOptions, pageSize: custom }), 'completed');
+      const [sheet] = await client.pages(sized.jobId);
+      const jpeg = await client.page(sized.jobId, sheet.pageId);
+      const preview = await browser.newPage();
+      try {
+        const pixels = await preview.evaluate(async data => {
+          const image = new Image();
+          image.src = `data:image/jpeg;base64,${data}`;
+          await image.decode();
+          return [image.naturalWidth, image.naturalHeight];
+        }, Buffer.from(await jpeg.arrayBuffer()).toString('base64'));
+        assert.deepEqual(pixels, [custom.widthMm, custom.heightMm].map(mm => Math.round(mm / 25.4 * scanOptions.dpi)));
+      } finally {
+        await preview.close();
+      }
+      await assert.rejects(client.scan({ ...scanOptions, pageSize: { ...custom, heightMm: range.maxHeightMm + 1 } }), { status: 400 });
+      await assert.rejects(client.scan({ ...scanOptions, jpegQuality: scanCaps.jpegQualityRange.max + 1 }), { status: 400 });
+
+      const printCaps = await client.capabilities(printer.deviceId);
+      assert.equal(printCaps.jpegQualityRange, undefined);
+      assert.deepEqual(new Set(printCaps.paperTrays), new Set(['byPassTray', 'tray-1']));
+      const limits = printCaps.printOptions;
+      const a5 = { widthMm: 148, heightMm: 210 };
+      assert.equal(printCaps.scanPaperSizes, undefined);
+      assert.deepEqual(printCaps.printPaperSizes.customRanges, [range]);
+      assert.deepEqual(limits.mediaSizes, printCaps.printPaperSizes.sizes.map(({ widthMm, heightMm }) => ({ widthMm, heightMm })));
+      for (const expected of [{ widthMm: 210, heightMm: 297 }, a5, { widthMm: 297, heightMm: 420 }]) {
+        assert.ok(limits.mediaSizes.some(s => s.widthMm === expected.widthMm && s.heightMm === expected.heightMm));
+      }
+      assert.deepEqual(new Set(limits.scalingModes), new Set(['none', 'fit']));
+      assert.deepEqual(limits.copies, { min: 1, max: 99 });
+      assert.deepEqual(limits.offsetMm, { min: -10, max: 10 });
+      for (const choices of [limits.duplex, limits.color]) assert.deepEqual(new Set(choices), new Set([true, false]));
+      const printOptions = {
+        deviceId: printer.deviceId, paperTray: 'tray-1', mediaSize: a5, scaling: 'fit',
+        offsetMm: { x: -1.5, y: 2.25 }, copies: 2, duplex: true, color: false,
+      };
+      await waitStatus(client, await client.print(pdf, printOptions), 'completed');
+      await waitStatus(client, await client.print(pdf, { ...printOptions, mediaSize: custom }), 'completed');
+      await assert.rejects(client.print(pdf, { ...printOptions, mediaSize: { ...custom, widthMm: range.minWidthMm - 1 } }), { status: 400 });
+      await assert.rejects(client.print(pdf, { ...printOptions, copies: limits.copies.max + 1 }), { status: 400 });
+    });
+
     await t.test('cancel queued, running and paused jobs while independent devices progress', async () => {
       const paused = await waitStatus(client, await client.print(pdf, print), 'paused');
       const queued = await client.print(pdf, { deviceId: print.deviceId });

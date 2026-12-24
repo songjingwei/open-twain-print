@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+using System.Text;
 using System.Text.Json;
 using OpenTwainPrint.Agent;
 using Xunit;
@@ -146,6 +148,102 @@ public sealed class DeviceDiscoveryTests
         {
             TestDataDirectory.Delete(dataDirectory);
         }
+    }
+
+    [Fact]
+    public void WindowsPaperForms_PreserveVendorAliasesUnicodeAndTenthsWithoutInferringCustomSupport()
+    {
+        var fullName = new string('纸', 64);
+        var result = WindowsQueuePaperSizes.ReadCapabilities((cap, data) =>
+        {
+            switch (cap)
+            {
+                case 1: return 0x1bf03; // no DM_PAPERWIDTH or DM_PAPERLENGTH
+                case 4: return (1480 << 16) | 1047;
+                case 5: return (4500 << 16) | 3200;
+                case 2:
+                    BinaryPrimitives.WriteUInt16LittleEndian(data!, 256);
+                    BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(2), 257);
+                    BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(4), 65530);
+                    return 3;
+                case 16:
+                    Encoding.Unicode.GetBytes(fullName, data!);
+                    Encoding.Unicode.GetBytes("厂商信封\0ignored", data.AsSpan(128));
+                    return 3;
+                case 3:
+                    if (data is not null)
+                        for (var i = 0; i < 3; i++)
+                        {
+                            BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(i * 8), 1047);
+                            BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(i * 8 + 4), 2413);
+                        }
+                    return 3;
+                default: return -1;
+            }
+        });
+        Assert.NotNull(result);
+        Assert.Equal(new[] { fullName, "厂商信封", "DMPAPER 65530" }, result.Sizes.Select(s => s.Name));
+        Assert.All(result.Sizes, size => Assert.Equal(new PaperSizeInfo(size.Name, 104.7, 241.3), size));
+        Assert.Empty(result.CustomRanges);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(2)]
+    public void WindowsCustomRange_IsIndependentOfMissingOrFailedFormRead(int count)
+    {
+        var caps = WindowsQueuePaperSizes.ReadCapabilities((cap, data) => cap switch
+        {
+            1 => 0x0c,
+            3 when data is null => count,
+            4 => (501 << 16) | 502,
+            5 => (4201 << 16) | 2973,
+            _ => -1,
+        });
+        Assert.NotNull(caps);
+        Assert.Empty(caps.Sizes);
+        Assert.Equal(new CustomPaperSizeRange(297.3, 420.1, 50.2, 50.1), Assert.Single(caps.CustomRanges));
+        Assert.Empty(WindowsQueuePaperSizes.CustomRanges(-1, 0x01000100, 0x02000200));
+        Assert.Empty(WindowsQueuePaperSizes.CustomRanges(4, 0x01000100, 0x02000200));
+        Assert.Empty(WindowsQueuePaperSizes.CustomRanges(12, 0x02000100, 0x01000200));
+    }
+
+    [Fact]
+    public async Task QueueSizeLookup_IsLazyAndIsolatesSlowAndFailedDrivers()
+    {
+        var slow = WindowsPrintQueueProvider.MapQueue("slow", "USB001", null, 0, 0);
+        var fast = WindowsPrintQueueProvider.MapQueue("fast", "USB002", null, 0, 0);
+        var failed = WindowsPrintQueueProvider.MapQueue("failed", null, null, 0, 0);
+        var provider = new WindowsPrintQueueProvider(() => [slow, fast, failed], TimeSpan.FromSeconds(1));
+        var calls = 0;
+        using var release = new ManualResetEventSlim();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sizes = new WindowsQueuePaperSizes(device =>
+        {
+            if (device == failed) throw new IOException();
+            if (device == slow)
+            {
+                Interlocked.Increment(ref calls);
+                started.TrySetResult();
+                release.Wait();
+            }
+            return new([new("A4", 210, 297)], [], "test");
+        }, TimeSpan.FromMilliseconds(250));
+        Assert.Equal(3, provider.Discover().Count);
+        Assert.Equal(0, calls);
+        try
+        {
+            var first = sizes.QueryAsync(slow);
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Null(await first.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.Null(await sizes.QueryAsync(slow with { Status = "offline" }));
+            Assert.Equal(1, calls);
+            Assert.Null(await sizes.QueryAsync(failed));
+            Assert.NotNull(await sizes.QueryAsync(fast));
+            Assert.Equal(3, provider.Discover().Count);
+        }
+        finally { release.Set(); }
     }
 
     [Fact]

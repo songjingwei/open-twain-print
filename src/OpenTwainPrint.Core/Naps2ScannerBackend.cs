@@ -8,16 +8,20 @@ namespace OpenTwainPrint.Core;
 
 internal sealed class Naps2ScannerBackend(ILogger logger) : IScannerBackend
 {
+    private readonly EsclPaperSizeReader _esclSizes = new();
+
     public async Task<IReadOnlyList<DiscoveredScanner>> DiscoverAsync(Driver driver)
     {
         using var context = CreateContext(driver);
         var controller = new ScanController(context);
         var options = new ScanOptions { Driver = driver, EsclOptions = new() { SearchTimeout = 1500 } };
         var devices = await controller.GetDeviceList(options).ConfigureAwait(false);
-        var scanners = new List<DiscoveredScanner>();
+        var scanners = new List<Task<DiscoveredScanner>>();
         using var capabilityBudget = new CancellationTokenSource(TimeSpan.FromSeconds(2));
         foreach (var device in devices.DistinctBy(device => device.ID, StringComparer.Ordinal))
         {
+            var sizes = driver == Driver.Escl && !capabilityBudget.IsCancellationRequested
+                ? _esclSizes.ReadAsync(device, capabilityBudget.Token) : null;
             ScanCaps? capabilities = null;
             if (!capabilityBudget.IsCancellationRequested)
             {
@@ -34,9 +38,13 @@ internal sealed class Naps2ScannerBackend(ILogger logger) : IScannerBackend
                     logger.LogDebug(ex, "Could not read {Driver} scanner capabilities", driver);
                 }
             }
-            scanners.Add(new DiscoveredScanner(device, capabilities));
+            scanners.Add(CombineAsync(device, capabilities, sizes));
         }
-        return scanners;
+        return await Task.WhenAll(scanners).ConfigureAwait(false);
+
+        static async Task<DiscoveredScanner> CombineAsync(ScanDevice device, ScanCaps? caps,
+            Task<Dictionary<PaperSource, CustomPaperSizeRange>>? sizes) =>
+            new(device, caps, sizes is null ? null : await sizes.ConfigureAwait(false));
     }
 
     public async IAsyncEnumerable<IScannerPage> ScanAsync(ScanOptions options,

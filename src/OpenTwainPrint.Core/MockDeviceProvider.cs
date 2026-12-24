@@ -13,30 +13,42 @@ public sealed class MockDeviceProvider : IDeviceProvider
 
     public MockDeviceProvider()
     {
+        var paperSizes = PaperSizeCatalog.Mock();
+        var names = paperSizes.Sizes.Select(size => size.Name).ToArray();
+        var media = paperSizes.Sizes.Select(size => new MediaSize(size.WidthMm, size.HeightMm)).Distinct().ToArray();
+        var feeder = new ScanSourceCapabilities("feeder", [150, 300], ["grayscale", "color"], names, paperSizes);
         var capabilities = new DeviceCapabilities(
-            Dpi: [150, 300],
-            ColorModes: ["grayscale", "color"],
-            PaperSources: ["feeder"],
-            PageSizes: ["A4"],
+            Dpi: feeder.Dpi,
+            ColorModes: feeder.ColorModes,
+            PaperSources: [feeder.PaperSource],
+            PageSizes: names,
             Formats: ["jpeg"],
-            PaperTrays: ["byPassTray"],
+            PaperTrays: ["byPassTray", "tray-1"],
             MaxPages: MockWorksheet.MaxPages,
             MockScanScenarios: MockRequestValidation.AllowedScanScenarios,
-            MockPrintScenarios: MockRequestValidation.AllowedPrintScenarios);
+            MockPrintScenarios: MockRequestValidation.AllowedPrintScenarios,
+            ScanSources: [feeder],
+            JpegQualityRange: new(1, 100),
+            PrintOptions: new(media, ["none", "fit"], new(1, 99),
+                [false, true], [true, false], new(-10, 10)),
+            ScanPaperSizes: paperSizes, PrintPaperSizes: paperSizes);
+
+        var scanner = new MockScannerAdapter(capabilities);
+        var printer = new MockPrinterAdapter(capabilities);
 
         _devices = [
             new(DefaultDeviceId, "模拟复合机", "online", true, capabilities,
-                new MockScannerAdapter(), new MockPrinterAdapter(), ConnectionType: "virtual"),
+                scanner, printer, ConnectionType: "virtual"),
             new(ScannerId, "模拟 ADF 扫描仪", "online", true,
-                capabilities with { PaperTrays = [], MockPrintScenarios = null },
-                new MockScannerAdapter(), null, ConnectionType: "virtual"),
+                capabilities with { PaperTrays = [], MockPrintScenarios = null, PrintOptions = null, PrintPaperSizes = null },
+                scanner, null, ConnectionType: "virtual"),
             new(PrinterId, "模拟彩色打印机", "online", true,
                 capabilities with
                 {
                     Dpi = [], ColorModes = [], PaperSources = [], PageSizes = [], Formats = [],
-                    MaxPages = 0, MockScanScenarios = null,
+                    MaxPages = 0, MockScanScenarios = null, JpegQualityRange = null, ScanSources = null, ScanPaperSizes = null,
                 },
-                null, new MockPrinterAdapter(), ConnectionType: "virtual"),
+                null, printer, ConnectionType: "virtual"),
         ];
     }
 
@@ -46,17 +58,17 @@ public sealed class MockDeviceProvider : IDeviceProvider
         _devices.FirstOrDefault(device => device.DeviceId == deviceId);
 }
 
-internal sealed class MockScannerAdapter : IScannerAdapter
+internal sealed class MockScannerAdapter(DeviceCapabilities capabilities) : IScannerAdapter
 {
     private const int PageDelayMs = 220;
 
-    public void Validate(JsonElement request) => MockRequestValidation.ValidateScan(request);
+    public void Validate(JsonElement request) => _ = MockRequestValidation.GetScanOptions(request, capabilities);
 
     public async IAsyncEnumerable<byte[]> ScanAsync(
         JsonElement request,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        var options = MockRequestValidation.GetScanOptions(request);
+        var options = MockRequestValidation.GetScanOptions(request, capabilities);
         for (var sequence = 1; sequence <= options.MockPages; sequence++)
         {
             if (sequence == options.MockFaultPage && options.MockScenario is "jam")
@@ -75,14 +87,15 @@ internal sealed class MockScannerAdapter : IScannerAdapter
                 options.MockPages,
                 options.Dpi,
                 options.ColorMode,
-                options.JpegQuality);
+                options.JpegQuality,
+                options.PageSize);
         }
     }
 }
 
-internal sealed class MockPrinterAdapter : IPrinterAdapter
+internal sealed class MockPrinterAdapter(DeviceCapabilities capabilities) : IPrinterAdapter
 {
-    public void Validate(JsonElement request) => MockRequestValidation.ValidatePrint(request);
+    public void Validate(JsonElement request) => _ = MockRequestValidation.GetPrintOptions(request, capabilities);
 
     public async Task PrintAsync(
         JsonElement request,
@@ -91,19 +104,19 @@ internal sealed class MockPrinterAdapter : IPrinterAdapter
         CancellationToken cancellationToken)
     {
         _ = pdfPath;
-        var scenario = MockRequestValidation.GetPrintOptions(request).MockScenario;
-        if (scenario is "offline")
+        var options = MockRequestValidation.GetPrintOptions(request, capabilities);
+        if (options.MockScenario is "offline")
         {
             throw new JobException(409, JobErrorCodes.DeviceOffline, "Mock printer is offline.");
         }
 
-        if (scenario is "unknown")
+        if (options.MockScenario is "unknown")
         {
             throw new JobException(409, JobErrorCodes.PrintOutcomeUnknown, "Mock print outcome is unknown.");
         }
 
-        await Task.Delay(30, cancellationToken).ConfigureAwait(false);
-        if (scenario is "outOfPaper")
+        await Task.Delay(30 * options.Copies, cancellationToken).ConfigureAwait(false);
+        if (options.MockScenario is "outOfPaper")
         {
             await pauseAsync(JobErrorCodes.DeviceOutOfPaper).ConfigureAwait(false);
         }

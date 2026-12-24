@@ -1,8 +1,56 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace OpenTwainPrint.Core;
 
-public sealed record ScanSourceCapabilities(string PaperSource, int[] Dpi, string[] ColorModes);
+public sealed record PaperSizeInfo(string Name, double WidthMm, double HeightMm);
+
+public sealed record CustomPaperSizeRange(
+    double MaxWidthMm, double MaxHeightMm,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? MinWidthMm = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? MinHeightMm = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? StepWidthMm = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? StepHeightMm = null)
+{
+    internal bool Contains(MediaSize size) =>
+        FitsAxis(size.WidthMm, MinWidthMm ?? 0, MaxWidthMm, StepWidthMm) &&
+        FitsAxis(size.HeightMm, MinHeightMm ?? 0, MaxHeightMm, StepHeightMm);
+
+    private static bool FitsAxis(double value, double min, double max, double? step)
+    {
+        if (!double.IsFinite(value) || value <= 0 || value < min || value > max) return false;
+        if (step is not { } increment) return true;
+        if (!double.IsFinite(increment) || increment <= 0) return false;
+        var count = Math.Round((value - min) / increment);
+        var aligned = Math.FusedMultiplyAdd(count, increment, min);
+        // Allow only rounding at the scale of the represented millimetre value.
+        return double.IsFinite(aligned) && Math.Abs(value - aligned) <= 2 * (value - Math.BitDecrement(value));
+    }
+}
+
+public sealed record PaperSizeCapabilities(PaperSizeInfo[] Sizes, CustomPaperSizeRange[] CustomRanges, string Source)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PaperSizeCapabilities[]? Sources { get; init; }
+}
+
+public sealed record ScanSourceCapabilities(string PaperSource, int[] Dpi, string[] ColorModes, string[]? PageSizes = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PaperSizeCapabilities? PaperSizes = null);
+
+public sealed record CapabilityRange(int Min, int Max)
+{
+    public bool Contains(double value) => value >= Min && value <= Max;
+}
+
+public sealed record MediaSize(double WidthMm, double HeightMm);
+
+public sealed record PrintOptionCapabilities(
+    MediaSize[] MediaSizes,
+    string[] ScalingModes,
+    CapabilityRange Copies,
+    bool[] Duplex,
+    bool[] Color,
+    CapabilityRange OffsetMm);
 
 public sealed record DeviceCapabilities(
     int[] Dpi,
@@ -14,7 +62,11 @@ public sealed record DeviceCapabilities(
     int MaxPages,
     string[]? MockScanScenarios = null,
     string[]? MockPrintScenarios = null,
-    ScanSourceCapabilities[]? ScanSources = null);
+    ScanSourceCapabilities[]? ScanSources = null,
+    CapabilityRange? JpegQualityRange = null,
+    PrintOptionCapabilities? PrintOptions = null,
+    PaperSizeCapabilities? ScanPaperSizes = null,
+    PaperSizeCapabilities? PrintPaperSizes = null);
 
 public sealed record DeviceAdapter(
     string DeviceId,
@@ -30,7 +82,11 @@ public sealed record DeviceAdapter(
     string? Model = null,
     string? DriverName = null,
     bool DiscoveryOnly = false,
-    bool IsPrintQueue = false);
+    bool IsPrintQueue = false)
+{
+    // Spooler lookup only. Never include the port in the public device DTO.
+    internal string? QueuePort { get; init; }
+}
 
 public interface IDeviceProvider
 {
