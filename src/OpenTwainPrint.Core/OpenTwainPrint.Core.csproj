@@ -14,11 +14,12 @@
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.13" />
     <PackageReference Include="NAPS2.Sdk" Version="1.6.1" />
     <PackageReference Include="NAPS2.Images.Gdi" Version="1.6.1" />
+    <PackageReference Include="NAPS2.Images.Skia" Version="1.6.1" />
     <PackageReference Include="NAPS2.Sdk.Worker.Win32" Version="1.6.1" />
-    <PackageReference Include="SkiaSharp" Version="3.119.0" />
-    <!-- Include Win32 natives so Agent can `dotnet publish -r win-x64` from macOS/Linux. -->
-    <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="3.119.0" />
-    <PackageReference Include="SkiaSharp.NativeAssets.macOS" Version="3.119.0" Condition="$([MSBuild]::IsOSPlatform('OSX'))" />
-    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="3.119.0" Condition="$([MSBuild]::IsOSPlatform('Linux'))" />
+    <PackageReference Include="SkiaSharp" Version="4.156.0" />
+    <!-- Include Win32/macOS natives so Agent can publish cross-platform. -->
+    <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="4.156.0" />
+    <PackageReference Include="SkiaSharp.NativeAssets.macOS" Version="4.156.0" Condition="$([MSBuild]::IsOSPlatform('OSX')) Or $(RuntimeIdentifier.StartsWith('osx'))" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.156.0" Condition="$([MSBuild]::IsOSPlatform('Linux')) Or $(RuntimeIdentifier.StartsWith('linux'))" />
   </ItemGroup>
 </Project>

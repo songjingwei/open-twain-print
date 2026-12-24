@@ -1,6 +1,6 @@
 # OpenTwainPrint
 
-本机扫描与打印工具及纯 TypeScript SDK。通过环回地址 `http://127.0.0.1:19876` 提供 HTTP API、WebSocket 事件和内置控制台；Windows x64 下支持 NAPS2.Sdk（TWAIN / WIA / eSCL）真实扫描与 Windows PDF 静默打印，同时内置模拟设备便于无硬件联调。
+本机扫描与打印工具及纯 TypeScript SDK。通过环回地址 `http://127.0.0.1:19876` 提供 HTTP API、WebSocket 事件和内置控制台；支持 **Windows x64**（TWAIN / WIA / eSCL 真实扫描与 PDF 静默打印）和 **macOS arm64 / x64**（eSCL / AirScan 真实扫描与 CUPS PDF 静默打印），同时内置模拟设备便于无硬件联调。
 
 ## 快速开始
 
@@ -74,10 +74,10 @@ stop();
 - `POST /api/v1/print/jobs/{jobId}/resume`
 - `WS /api/v1/events`（连接后立即收到 `{"type":"ready"}`，支持 `ping` / `pong`）
 
-## Windows 真实扫描与打印
+## 真实扫描与打印（Windows & macOS）
 
-- **扫描**：Windows x64 下通过 NAPS2.Sdk 自动发现 TWAIN、WIA 和 eSCL（AirScan）扫描仪，结果以 JPEG 逐页保存（`jpegQuality` 1–100，默认 85）。发布 Windows x64 时请保留 `NAPS2.Worker.exe`。
-- **打印**：Windows x64 下自动发现已安装的 USB / 网络打印队列与驱动纸盒（`paperTray`），默认启用 PDF 静默打印（PDFium 300 DPI 渲染，支持 A4/A3/A5/Letter、双面、色彩与 ±10 mm 硬边距偏移补偿）。虚拟队列（如 `FILE:`、OneNote 等）保持 `discoveryOnly: true`。
+- **Windows x64**：通过 NAPS2.Sdk 自动发现 TWAIN、WIA 和 eSCL（AirScan）扫描仪（发布时请保留 `NAPS2.Worker.exe`）；自动发现已安装的 USB / 网络打印队列与驱动纸盒（`paperTray`），默认启用 PDF 静默打印（PDFium 300 DPI 渲染，支持 A4/A3/A5/Letter、双面、色彩与 ±10 mm 硬边距偏移补偿）。虚拟队列（如 `FILE:`、OneNote 等）保持 `discoveryOnly: true`。
+- **macOS（Apple Silicon `osx-arm64` & Intel `osx-x64`）**：通过 NAPS2.Sdk 自动发现局域网 eSCL（AirScan）扫描仪；通过系统 CUPS 自动发现已安装的 USB / 网络（IPP / IPPS / AirPrint / SMB）打印队列，解析真实纸盒（`InputSlot`）、纸型、双面与色彩能力，并直接通过 `lp` 静默下发 PDF（支持多份、缩放与 ±10 mm 偏移）。
 - **套印校准**：仓库内提供 A4 套印校准样张 `docs/calibration-a4.pdf`（由 `tools/Calibration.cs` 生成）。
 
 ## 本地 Mock 联调
@@ -123,3 +123,27 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\uninstall-autostart.ps1
 ```
 
 第三方开源组件与 LGPL 替换说明见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+
+### macOS 打包、代码签名与用户登录自启
+
+在已安装 Apple Developer ID 证书的 Mac 上一键打包并自动签名（同时产出 `osx-arm64` 与 `osx-x64`）：
+
+```bash
+mise exec -- pnpm package:mac          # 同时打包 arm64 + x64，自动检测本机 Developer ID Application 证书
+mise exec -- pnpm package:mac-arm64    # 仅打包 Apple Silicon
+mise exec -- pnpm package:mac-x64      # 仅打包 Intel
+```
+
+如需同时提交 Apple 公证，设置 `APPLE_NOTARY_PROFILE`（经 `xcrun notarytool store-credentials` 创建）或 `APPLE_ID` / `APPLE_TEAM_ID` / `APPLE_APP_PASSWORD` 环境变量即可。
+
+解压 `OpenTwainPrint-osx-arm64.zip`（或 `osx-x64`）后，在目录内注册 `LaunchAgent` 用户登录自启（安装至 `~/Applications/OpenTwainPrint`，日志位于 `~/Library/Logs/OpenTwainPrint/`）：
+
+```bash
+bash ./install-autostart-mac.sh
+```
+
+停止进程并移除自启（可选 `--remove-files`、`--remove-data`）：
+
+```bash
+bash ./uninstall-autostart-mac.sh
+```

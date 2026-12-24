@@ -4,7 +4,7 @@ OpenTwainPrint 分发包（包括 `OpenTwainPrint-win-x64.zip` 与内嵌前端�
 
 ## 1. LGPL 组件与替换说明
 
-### NAPS2.Sdk / NAPS2.Images.Gdi / NAPS2.Sdk.Worker.Win32 (1.6.1)
+### NAPS2.Sdk / NAPS2.Images.Gdi / NAPS2.Images.Skia / NAPS2.Sdk.Worker.Win32 (1.6.1)
 - **许可证**：LGPL-2.1-or-later（部分组件可能包含其他兼容开源许可）
 - **项目地址**：https://github.com/cyanfish/naps2
 - **NuGet 许可页**：https://www.nuget.org/packages/NAPS2.Sdk/1.6.1/License
@@ -15,7 +15,7 @@ OpenTwainPrint 分发包（包括 `OpenTwainPrint-win-x64.zip` 与内嵌前端�
 | 组件 | 版本 | 许可证 | 项目地址 |
 | --- | --- | --- | --- |
 | bblanchon.PDFium.Win32 (PDFium) | 162.0.8230 | Apache-2.0 / BSD-3-Clause | https://github.com/bblanchon/pdfium-binaries |
-| SkiaSharp & SkiaSharp.NativeAssets.Win32 | 3.119.0 | MIT | https://github.com/mono/SkiaSharp |
+| SkiaSharp & SkiaSharp.NativeAssets.* | 4.156.0 | MIT | https://github.com/mono/SkiaSharp |
 | Microsoft.Data.Sqlite | 10.0.13 | MIT | https://github.com/dotnet/efcore |
 | System.Drawing.Common | 10.0.13 | MIT | https://github.com/dotnet/winforms |
 | .NET / ASP.NET Core Runtime | 10.0 | MIT | https://github.com/dotnet/runtime |

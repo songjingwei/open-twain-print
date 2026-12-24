@@ -52,3 +52,51 @@ jobs:
           name: OpenTwainPrint-win-x64
           path: artifacts/OpenTwainPrint-win-x64.zip
           retention-days: 14
+
+  build-test-package-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build SDK and console
+        run: pnpm build
+
+      - name: Typecheck frontend
+        run: pnpm typecheck
+
+      - name: Test frontend
+        run: pnpm test
+
+      - name: Test .NET solution
+        run: dotnet test OpenTwainPrint.slnx
+
+      - name: Package macOS arm64 & x64 releases
+        run: bash tools/package-mac.sh --rid all --skip-frontend-build
+
+      - name: Upload macOS arm64 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenTwainPrint-osx-arm64
+          path: artifacts/OpenTwainPrint-osx-arm64.zip
+          retention-days: 14
+
+      - name: Upload macOS x64 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenTwainPrint-osx-x64
+          path: artifacts/OpenTwainPrint-osx-x64.zip
+          retention-days: 14

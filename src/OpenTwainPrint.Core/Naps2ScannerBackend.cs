@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using NAPS2.Images;
 using NAPS2.Images.Gdi;
+using NAPS2.Images.Skia;
 using NAPS2.Scan;
 
 namespace OpenTwainPrint.Core;
@@ -99,24 +100,30 @@ internal sealed class Naps2ScannerBackend(ILogger logger) : IScannerBackend
 
     private ScanningContext CreateContext(Driver driver)
     {
-        if (!OperatingSystem.IsWindowsVersionAtLeast(7))
+        if (OperatingSystem.IsWindowsVersionAtLeast(7))
         {
-            throw new PlatformNotSupportedException("The GDI scanning backend requires Windows.");
-        }
-        var context = new ScanningContext(new GdiImageContext()) { Logger = logger };
-        try
-        {
-            if (driver == Driver.Twain)
+            var context = new ScanningContext(new GdiImageContext()) { Logger = logger };
+            try
             {
-                context.SetUpWin32Worker();
+                if (driver == Driver.Twain)
+                {
+                    context.SetUpWin32Worker();
+                }
+                return context;
             }
-            return context;
+            catch
+            {
+                context.Dispose();
+                throw;
+            }
         }
-        catch
+
+        if (OperatingSystem.IsMacOS())
         {
-            context.Dispose();
-            throw;
+            return new ScanningContext(new SkiaImageContext()) { Logger = logger };
         }
+
+        throw new PlatformNotSupportedException("Scanner backend is supported on Windows and macOS.");
     }
 
     private sealed class Naps2Page(ProcessedImage image) : IScannerPage

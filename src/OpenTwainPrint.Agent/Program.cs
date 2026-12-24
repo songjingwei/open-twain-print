@@ -29,8 +29,10 @@ builder.Services.AddSingleton(options);
 builder.Services.AddSingleton<MockDeviceProvider>();
 builder.Services.AddSingleton<IDeviceProvider>(sp => sp.GetRequiredService<MockDeviceProvider>());
 builder.Services.AddSingleton<IDeviceProvider, WindowsPrintQueueProvider>();
+builder.Services.AddSingleton<IDeviceProvider, MacPrintQueueProvider>();
 builder.Services.AddSingleton<WindowsQueuePaperSizes>();
 builder.Services.AddSingleton<IDeviceProvider, WindowsScannerProvider>();
+builder.Services.AddSingleton<IDeviceProvider, MacScannerProvider>();
 builder.Services.AddSingleton(sp =>
 {
     var logger = sp.GetRequiredService<ILogger<DeviceCatalog>>();
@@ -56,7 +58,7 @@ app.UseStaticFiles();
 var api = app.MapGroup("/api/v1");
 
 api.MapGet("/health", () => Results.Json(
-    new HealthDto("ok", WindowsScannerProvider.IsSupported ? "hybrid" : "mock"),
+    new HealthDto("ok", WindowsScannerProvider.IsSupported || MacScannerProvider.IsSupported ? "hybrid" : "mock"),
     OtpJsonContext.Default.HealthDto));
 
 api.MapGet("/version", () => Results.Json(
