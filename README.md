@@ -2,6 +2,8 @@
 
 本机扫描与打印工具及纯 TypeScript SDK。通过环回地址 `http://127.0.0.1:19876` 提供 HTTP API、WebSocket 事件和内置控制台；支持 **Windows x64**（TWAIN / WIA / eSCL 真实扫描与 PDF 静默打印）和 **macOS arm64 / x64**（eSCL / AirScan 真实扫描与 CUPS PDF 静默打印），同时内置模拟设备便于无硬件联调。
 
+扫描与打印任务由 **HTTP** 提交与查询（状态以 HTTP 快照为准）；**WebSocket** 只推送任务变更。同一进程托管 API 与控制台，不对外网口监听。范围、安全模型和仓库地图见 [docs/overview.md](docs/overview.md)。
+
 ## 快速开始
 
 环境要求：Node.js 22+（仓库经 mise 管理 `pnpm 10.28.2`）与 `.NET SDK 10.0.405`。
@@ -58,7 +60,19 @@ const print = await client.print(pdfBlob, {
 stop();
 ```
 
-完整浏览器示例见 `docs/example/index.html`。
+完整浏览器示例见 `docs/example/index.html`。业务接入步骤见 [docs/business-integration.md](docs/business-integration.md)。
+
+## 文档
+
+| 文档 | 读者 |
+| --- | --- |
+| [docs/overview.md](docs/overview.md) | 当前实现范围、平台、任务语义（先看这篇） |
+| [docs/business-integration.md](docs/business-integration.md) | 业务站点如何调 SDK |
+| [docs/example/](docs/example/) | 最小浏览器示例 |
+| [docs/technical-design.md](docs/technical-design.md) | 早期评审稿（档案；以 overview 与 README 为准） |
+| [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) | 第三方许可与 LGPL 替换 |
+
+业务侧 coding agent 接入 skill（复制到业务仓库 `.agents/skills/open-twain-print/`）：[`.agents/skills/open-twain-print/SKILL.md`](.agents/skills/open-twain-print/SKILL.md)。
 
 ## API 概览
 

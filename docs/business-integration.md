@@ -1,5 +1,7 @@
 # 业务站点接入 OpenTwainPrint Agent
 
+产品范围与任务语义见 [overview.md](overview.md)。Agent 默认 `http://127.0.0.1:19876`：用 HTTP 提交扫描/打印并以快照为准；用 WebSocket `/api/v1/events` 收通知。
+
 ## 运行示例
 
 1. 按 [README](../README.md#快速开始) 构建并启动本机 Agent（默认监听 `http://127.0.0.1:19876`）。业务页面和 Agent 在同一台用户机器的浏览器中直接通信，服务器端请求 `127.0.0.1` 会访问服务器自己。
