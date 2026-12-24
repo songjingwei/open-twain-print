@@ -61,6 +61,46 @@ test('Mock Agent reliability', async t => {
     const pdf = await client.mockMarksPdf(1);
     const print = { deviceId: 'mock-printer', mockScenario: 'outOfPaper' };
 
+    await t.test('submit only advertised scanner options without mock parameters', async () => {
+      const page = await browser.newPage();
+      const scanner = {
+        deviceId: 'test-wia', name: 'Test flatbed', mock: false, protocol: 'wia',
+        canScan: true, canPrint: false, status: 'online',
+      };
+      // Keep this test independent of installed scanners and never submit to hardware.
+      await page.route('**/devices/discover', async route => {
+        const response = await route.fetch();
+        await route.fulfill({ response, json: [...await response.json(), scanner] });
+      });
+      await page.route('**/devices/test-wia/capabilities', route => route.fulfill({ json: {
+        dpi: [200, 300], colorModes: ['grayscale', 'color'], paperSources: ['flatbed', 'feeder'], pageSizes: ['A4'],
+        scanSources: [
+          { paperSource: 'flatbed', dpi: [200], colorModes: ['color'] },
+          { paperSource: 'feeder', dpi: [300], colorModes: ['grayscale'] },
+        ],
+        formats: ['jpeg'], paperTrays: [], maxPages: 1,
+      } }));
+      await page.route('**/scan/jobs', route => route.request().method() === 'POST'
+        ? route.fulfill({ status: 409, json: { error: { code: 'device.busy', message: 'Busy' } } })
+        : route.continue());
+      await page.goto(url);
+      await page.getByLabel('选择扫描设备').selectOption(scanner.deviceId);
+      const submit = page.getByRole('button', { name: '开始真实扫描', disabled: false });
+      await submit.waitFor();
+      assert.equal(await page.locator('#ctl-scan-pages').isVisible(), false);
+      const pending = page.waitForRequest(r => r.method() === 'POST' && r.url().endsWith('/scan/jobs'));
+      await submit.click();
+      const { deviceId, options } = (await pending).postDataJSON();
+      assert.equal(deviceId, scanner.deviceId);
+      assert.deepEqual(Object.keys(options).filter(key => key.startsWith('mock')), []);
+      assert.equal(options.dpi, 200);
+      assert.equal(options.paperSource, 'flatbed');
+      assert.equal(options.colorMode, 'color');
+      assert.equal(options.pageSize.name, 'A4');
+      assert.equal(options.format, 'jpeg');
+      await page.close();
+    });
+
     await t.test('refresh a read-only queue without losing the selected scanner', async () => {
       const page = await browser.newPage();
       const queue = {

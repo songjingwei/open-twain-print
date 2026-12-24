@@ -10,7 +10,7 @@ import {
   printOptionsFromForm,
   type PrintFormState,
 } from "./PrintPanel";
-import { scanSubmitBlockedReason } from "../lib/deviceOptions";
+import { requiresExplicitScannerSelection, scanSubmitBlockedReason } from "../lib/deviceOptions";
 import "./controls.css";
 
 export type ControlMode = "scan" | "print";
@@ -106,7 +106,9 @@ export const ControlPanel: Component<{
   const printBusy = () => props.c.busy() === "print";
   const jobUnavailable = () => !props.c.device() || props.c.device()?.discoveryOnly === true;
 
-  const canSubmitScan = () => !scanSubmitBlockedReason(props.c.capabilities());
+  const isMockDevice = () => props.c.device()?.mock === true;
+  const canSubmitScan = () => !props.c.refreshingDevices() &&
+    !scanSubmitBlockedReason(props.c.capabilities(), isMockDevice(), scanForm().paperSource);
   const canSubmitPrint = () =>
     !!props.pdf && !!props.c.capabilities() && !fileError() && !pdfValidating();
 
@@ -116,11 +118,11 @@ export const ControlPanel: Component<{
     return printBusy() || !canSubmitPrint();
   };
 
-  const isMockDevice = () => props.c.device()?.mock === true;
-
   const primaryLabel = () => {
     if (props.mode === "scan") {
-      return scanBusy() ? "扫描中…" : "开始扫描";
+      const dev = props.c.device();
+      if (scanBusy()) return "扫描中…";
+      return dev && requiresExplicitScannerSelection(dev) ? "开始真实扫描" : "开始扫描";
     }
     if (printBusy()) return "提交中…";
     return isMockDevice() ? "提交模拟打印" : "提交打印";
@@ -197,7 +199,7 @@ export const ControlPanel: Component<{
         >
           <ScanPanel
             c={props.c}
-            disabled={scanBusy() || jobUnavailable()}
+            disabled={scanBusy() || jobUnavailable() || props.c.refreshingDevices()}
             form={scanForm()}
             onChange={patchScan}
           />

@@ -3,7 +3,7 @@ import { render } from "solid-js/web";
 import type { Device, Job } from "@open-twain-print/sdk";
 import { expect, it, vi } from "vitest";
 import { App } from "./App";
-import { useConsole, type ConsoleStore } from "./hooks/useConsole";
+import { useConsole, type Capabilities, type ConsoleStore } from "./hooks/useConsole";
 
 vi.mock("./hooks/useConsole", () => ({ useConsole: vi.fn() }));
 vi.mock("./lib/pdfFile", () => ({ validatePdfFile: async () => null }));
@@ -108,6 +108,67 @@ it("refreshes and displays a Windows queue while retaining Mock printing", async
     expect(primary().disabled).toBe(false);
     primary().click();
     expect(submitPrint).toHaveBeenCalledTimes(1);
+  } finally {
+    dispose();
+  }
+});
+
+it("requires selection and uses only the reported controls for a real scanner", () => {
+  const scanner: Device = {
+    deviceId: "naps2-scanner", name: "Office scanner", status: "online", protocol: "escl",
+    canScan: true, canPrint: false, mock: false,
+  };
+  const [device, setDevice] = createSignal<Device | null>(null);
+  const [caps, setCaps] = createSignal<Capabilities>({
+    dpi: [200, 600], colorModes: ["blackWhite", "auto"], paperSources: ["feeder", "flatbed", "unknown"],
+    pageSizes: ["A4"], formats: ["jpeg"], paperTrays: [], maxPages: 50, mockScanScenarios: ["jam"],
+    scanSources: [
+      { paperSource: "flatbed", dpi: [200], colorModes: ["blackWhite"] },
+      { paperSource: "feeder", dpi: [300, 600], colorModes: ["color"] },
+    ],
+  });
+  const submitScan = vi.fn();
+  vi.mocked(useConsole).mockReturnValue({
+    mode: () => "scan", device, devices: () => [scanner], availableDevices: () => [scanner],
+    selectDevice: (id: string) => { if (id === scanner.deviceId) setDevice(scanner); },
+    capabilities: () => device() && caps(), refreshingDevices: () => false,
+    serviceOk: () => true, serviceMode: () => "mock", wsState: () => "connected",
+    busy: () => null, error: () => null, lastRefreshAt: () => null,
+    scanJobs: () => [], printJobs: () => [], selectedScanJobId: () => null,
+    pages: () => [], previewUrls: () => ({}), submitScan,
+  } as unknown as ConsoleStore);
+
+  const dispose = render(() => <App />, document.body);
+  const primary = () => document.querySelector<HTMLButtonElement>(".ctl-primary")!;
+  const scan = document.querySelector("#ctl-panel-scan")!;
+  const radio = (label: string) => Array.from(scan.querySelectorAll<HTMLButtonElement>('[role="radio"]'))
+    .find((button) => button.textContent?.trim() === label)!;
+  try {
+    expect(primary().disabled).toBe(true);
+    const select = document.querySelector<HTMLSelectElement>('select[aria-label="选择扫描设备"]')!;
+    expect(select.value).toBe("");
+    select.value = scanner.deviceId;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(document.querySelector(".otp-deviceMeta")?.textContent).toContain("eSCL");
+    expect(primary().textContent).toContain("开始真实扫描");
+    expect(scan.textContent).not.toMatch(/模拟页数|模拟场景|故障页|unknown|auto|300 DPI/);
+    expect(scan.querySelector(".ctl-summary-line")?.textContent).toMatch(/A4.*JPEG/);
+    expect(radio("平板").getAttribute("aria-checked")).toBe("true");
+    expect(radio("黑白").getAttribute("aria-checked")).toBe("true");
+    expect(radio("600 DPI")).toBeUndefined();
+    radio("自动进纸器（ADF）").click();
+    expect(radio("黑白")).toBeUndefined();
+    expect(radio("彩色").getAttribute("aria-checked")).toBe("true");
+    radio("600 DPI").click();
+    primary().click();
+    expect(submitScan).toHaveBeenCalledExactlyOnceWith({
+      dpi: 600, colorMode: "color", paperSource: "feeder", pageSize: { name: "A4" },
+      format: "jpeg", jpegQuality: 85,
+    });
+
+    setCaps((previous) => ({ ...previous, scanSources: [] }));
+    expect(scan.querySelector('[role="alert"]')?.textContent).toContain("进纸方式");
+    expect(primary().disabled).toBe(true);
   } finally {
     dispose();
   }

@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using OpenTwainPrint.Core;
 
 namespace OpenTwainPrint.Agent;
 
@@ -25,7 +26,8 @@ public sealed record CapabilitiesDto(
     string[] PaperTrays,
     int MaxPages,
     string[]? MockScanScenarios = null,
-    string[]? MockPrintScenarios = null);
+    string[]? MockPrintScenarios = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ScanSourceCapabilities[]? ScanSources = null);
 
 public sealed record HealthDto(string Status, string Mode);
 

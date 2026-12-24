@@ -10,11 +10,7 @@ public sealed class WindowsPrintQueueProvider : IDeviceProvider
 {
     private const uint EnumerateInstalledQueues = 0x00000002 | 0x00000004; // LOCAL | CONNECTIONS
     private const int InsufficientBuffer = 122;
-    private readonly Func<IReadOnlyList<DeviceAdapter>>? _enumerate;
-    private readonly TimeSpan _discoveryTimeout;
-    private readonly object _discoveryGate = new();
-    private PendingDiscovery? _pending;
-    private IReadOnlyList<DeviceAdapter> _lastSuccessful = [];
+    private readonly BoundedDeviceDiscovery? _discovery;
 
     public WindowsPrintQueueProvider() : this(
         OperatingSystem.IsWindows() ? ReadInstalledQueues : null, TimeSpan.FromSeconds(1))
@@ -23,50 +19,13 @@ public sealed class WindowsPrintQueueProvider : IDeviceProvider
 
     internal WindowsPrintQueueProvider(Func<IReadOnlyList<DeviceAdapter>>? enumerate, TimeSpan discoveryTimeout)
     {
-        _enumerate = enumerate;
-        _discoveryTimeout = discoveryTimeout;
+        if (enumerate is not null)
+        {
+            _discovery = new BoundedDeviceDiscovery(() => Task.FromResult(enumerate()), discoveryTimeout);
+        }
     }
 
-    public IReadOnlyList<DeviceAdapter> Discover()
-    {
-        if (_enumerate is null)
-        {
-            return [];
-        }
-
-        PendingDiscovery pending;
-        lock (_discoveryGate)
-        {
-            if (_pending is null)
-            {
-                // A blocked spooler call owns one dedicated thread and never multiplies on refresh.
-                var enumeration = Task.Factory.StartNew(_enumerate, CancellationToken.None,
-                    TaskCreationOptions.LongRunning, TaskScheduler.Default);
-                _pending = new PendingDiscovery(enumeration, Task.WhenAny(enumeration, Task.Delay(_discoveryTimeout)));
-            }
-
-            pending = _pending;
-        }
-
-        pending.BoundedWait.GetAwaiter().GetResult();
-        lock (_discoveryGate)
-        {
-            if (!pending.Enumeration.IsCompleted)
-            {
-                return _lastSuccessful;
-            }
-
-            if (ReferenceEquals(_pending, pending))
-            {
-                _pending = null;
-                _lastSuccessful = pending.Enumeration.IsCompletedSuccessfully ? pending.Enumeration.Result : [];
-            }
-        }
-
-        return pending.Enumeration.GetAwaiter().GetResult();
-    }
-
-    private sealed record PendingDiscovery(Task<IReadOnlyList<DeviceAdapter>> Enumeration, Task BoundedWait);
+    public IReadOnlyList<DeviceAdapter> Discover() => _discovery is null ? [] : _discovery.DiscoverAsync().GetAwaiter().GetResult();
 
     public DeviceAdapter? Find(string deviceId) => Discover().FirstOrDefault(device => device.DeviceId == deviceId);
 

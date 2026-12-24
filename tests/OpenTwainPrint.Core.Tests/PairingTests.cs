@@ -158,11 +158,15 @@ public sealed class PairingTests : IAsyncLifetime
         await Send("health", 403, token: token);
         await Send("health", 200, A, token);
         var devices = await Body(Send("devices/discover", 200, A, token, method: "POST"));
-        Assert.Equal(2, devices.GetArrayLength());
-        Assert.All(devices.EnumerateArray(), d => Assert.False(d.GetProperty("canPrint").GetBoolean()));
+        Assert.Equal(2, devices.EnumerateArray().Count(d => d.GetProperty("mock").GetBoolean()));
+        Assert.All(devices.EnumerateArray(), d =>
+        {
+            Assert.True(d.GetProperty("canScan").GetBoolean());
+            Assert.False(d.GetProperty("canPrint").GetBoolean());
+        });
         await Send("devices/mock-printer/status", 404, A, token);
         var consoleDevices = await Body(Send("devices", 200, console: true));
-        var queues = consoleDevices.EnumerateArray().Where(d => !d.GetProperty("mock").GetBoolean()).ToArray();
+        var queues = consoleDevices.EnumerateArray().Where(d => d.GetProperty("discoveryOnly").GetBoolean()).ToArray();
         foreach (var queue in queues)
         {
             var id = queue.GetProperty("deviceId").GetString();
@@ -182,6 +186,12 @@ public sealed class PairingTests : IAsyncLifetime
         var printDevices = await Body(Send("devices", 200, A, print));
         Assert.Equal(queues.Length + 2, printDevices.GetArrayLength());
         Assert.All(printDevices.EnumerateArray(), d => Assert.False(d.GetProperty("canScan").GetBoolean()));
+        foreach (var scanner in devices.EnumerateArray().Where(d => !d.GetProperty("mock").GetBoolean()))
+        {
+            var id = scanner.GetProperty("deviceId").GetString();
+            await Send($"devices/{id}/status", 404, A, print);
+            await Send($"devices/{id}/capabilities", 404, A, print);
+        }
         foreach (var queue in queues)
         {
             var id = queue.GetProperty("deviceId").GetString();

@@ -8,6 +8,7 @@ import { PagePreview } from "./components/PagePreview";
 import { AccessPanel } from "./components/AccessPanel";
 import { JobHistory } from "./components/JobHistory";
 import { printOffsetFromForm, type PrintFormState } from "./components/PrintPanel";
+import { requiresExplicitScannerSelection } from "./lib/deviceOptions";
 import { connectionTypeLabel, protocolLabel } from "./lib/labels";
 import "./shell.css";
 
@@ -178,12 +179,18 @@ const AppShell: Component<{ c: ConsoleStore }> = (props) => {
             <div class="otp-deviceCopy">
               <div class="otp-deviceTitleRow">
                 <h1 class="otp-deviceName">
-                  <Show when={props.c.availableDevices().length > 1} fallback={props.c.device()?.name ?? "未发现设备"}>
+                  <Show
+                    when={props.c.availableDevices().length > 1 || (!props.c.device() && props.c.availableDevices().length > 0)}
+                    fallback={props.c.device()?.name ?? "未发现设备"}
+                  >
                     <select
                       aria-label={mode() === "scan" ? "选择扫描设备" : "选择打印设备"}
                       disabled={devicesBusy()}
                       onChange={(e) => props.c.selectDevice(e.currentTarget.value)}
                     >
+                      <Show when={!props.c.device()}>
+                        <option value="" disabled selected>请选择扫描设备</option>
+                      </Show>
                       <For each={deviceGroups}>
                         {(group) => {
                           const options = () => props.c.availableDevices().filter(group.includes);
@@ -213,12 +220,17 @@ const AppShell: Component<{ c: ConsoleStore }> = (props) => {
                   )}
                 </Show>
               </div>
-              <Show when={props.c.device()} fallback={<p class="otp-deviceHint">请刷新以发现可用设备</p>}>
+              <Show when={props.c.device()} fallback={
+                <p class="otp-deviceHint">
+                  {props.c.availableDevices().length ? "请手动选择要使用的扫描仪" : "请刷新以发现可用设备"}
+                </p>
+              }>
                 {(dev) => (
                   <>
-                    <Show when={dev().discoveryOnly || dev().mock}>
+                    <Show when={dev().discoveryOnly || dev().mock || (mode() === "scan" && requiresExplicitScannerSelection(dev()))}>
                       <p class="otp-deviceHint">
-                        {dev().discoveryOnly ? "仅供查看 · 无法提交作业" : "模拟设备，不会实际扫描或打印"}
+                        {dev().discoveryOnly ? "仅供查看 · 无法提交作业"
+                          : dev().mock ? "模拟设备，不会实际扫描或打印" : "扫描会操作所选的真实设备"}
                       </p>
                     </Show>
                     <dl class="otp-deviceMeta">
@@ -226,7 +238,7 @@ const AppShell: Component<{ c: ConsoleStore }> = (props) => {
                         {(value) => <div><dt>连接</dt><dd>{connectionTypeLabel(value())}</dd></div>}
                       </Show>
                       <Show when={dev().protocol}>
-                        {(value) => <div><dt>协议</dt><dd>{value()}</dd></div>}
+                        {(value) => <div><dt>协议</dt><dd>{protocolLabel(value())}</dd></div>}
                       </Show>
                       <Show when={dev().manufacturer}>
                         {(value) => <div><dt>厂商</dt><dd>{value()}</dd></div>}

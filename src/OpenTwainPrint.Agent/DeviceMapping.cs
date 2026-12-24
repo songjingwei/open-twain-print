@@ -21,5 +21,6 @@ internal static class DeviceMapping
             access.Print ? capabilities.PaperTrays : [],
             access.Scan ? capabilities.MaxPages : 0,
             access.Scan ? capabilities.MockScanScenarios : null,
-            access.Print ? capabilities.MockPrintScenarios : null);
+            access.Print ? capabilities.MockPrintScenarios : null,
+            access.Scan ? capabilities.ScanSources : null);
 }

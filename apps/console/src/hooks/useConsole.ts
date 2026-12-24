@@ -18,6 +18,7 @@ import {
   type WsState,
 } from "../lib/jobs";
 import { formatUserError } from "../lib/errors";
+import { requiresExplicitScannerSelection, supportsRealScanOptions } from "../lib/deviceOptions";
 
 const POLL_MS = 2500;
 const SELECTED_SCAN = "otp.selectedScan";
@@ -30,20 +31,23 @@ export interface Capabilities {
   pageSizes: string[];
   formats: string[];
   paperTrays: string[];
+  scanSources?: ApiCapabilities["scanSources"];
   maxPages: number;
   mockScanScenarios?: string[];
   mockPrintScenarios?: string[];
 }
 
 function normalizeCapabilities(caps: ApiCapabilities): Capabilities {
+  const { maxPages } = caps;
   return {
-    dpi: caps.dpi,
-    colorModes: caps.colorModes,
-    paperSources: caps.paperSources,
-    pageSizes: caps.pageSizes,
-    formats: caps.formats,
+    dpi: Array.isArray(caps.dpi) ? caps.dpi : [],
+    colorModes: Array.isArray(caps.colorModes) ? caps.colorModes : [],
+    paperSources: Array.isArray(caps.paperSources) ? caps.paperSources : [],
+    pageSizes: Array.isArray(caps.pageSizes) ? caps.pageSizes : [],
+    formats: Array.isArray(caps.formats) ? caps.formats : [],
     paperTrays: caps.paperTrays ?? ["byPassTray"],
-    maxPages: caps.maxPages ?? 50,
+    scanSources: caps.scanSources === undefined ? undefined : Array.isArray(caps.scanSources) ? caps.scanSources : [],
+    maxPages: maxPages && Number.isSafeInteger(maxPages) && maxPages > 0 ? maxPages : 50,
     mockScanScenarios: caps.mockScanScenarios,
     mockPrintScenarios: caps.mockPrintScenarios,
   };
@@ -70,15 +74,21 @@ export function useConsole() {
   const [refreshingDevices, setRefreshingDevices] = createSignal(false);
   const [mode, setMode] = createSignal<"scan" | "print">("scan");
   const [selectedIds, setSelectedIds] = createSignal({ scan: "", print: "" });
+  const [confirmedScannerId, setConfirmedScannerId] = createSignal<string | null>(null);
   const availableDevices = createMemo(() => devices().filter((dev) => {
     if (dev.discoveryOnly) return mode() === "print" || dev.canScan === true;
     return mode() === "scan" ? dev.canScan !== false : dev.canPrint !== false;
   }));
   const device = createMemo(() => {
     const list = availableDevices();
-    return list.find((dev) => dev.deviceId === selectedIds()[mode()])
-      ?? list.find((dev) => !dev.discoveryOnly)
-      ?? list[0]
+    const selected = list.find((dev) => dev.deviceId === selectedIds()[mode()]);
+    if (mode() === "print") {
+      return selected ?? list.find((dev) => !dev.discoveryOnly) ?? list[0] ?? null;
+    }
+    if (selected && (!requiresExplicitScannerSelection(selected) ||
+      selected.deviceId === confirmedScannerId())) return selected;
+    return list.find((dev) => !dev.discoveryOnly && !requiresExplicitScannerSelection(dev))
+      ?? list.find((dev) => dev.discoveryOnly)
       ?? null;
   });
   const jobDeviceId = createMemo(() => {
@@ -87,11 +97,20 @@ export function useConsole() {
   });
 
   function selectDevice(id: string) {
-    if (!availableDevices().some((dev) => dev.deviceId === id)) return;
+    if (refreshingDevices()) return;
+    const dev = availableDevices().find((candidate) => candidate.deviceId === id);
+    if (!dev) return;
     clearError();
+    if (mode() === "scan") {
+      setConfirmedScannerId(requiresExplicitScannerSelection(dev) ? id : null);
+    }
     setSelectedIds((prev) => ({ ...prev, [mode()]: id }));
   }
-  const [capabilities, setCapabilities] = createSignal<Capabilities | null>(null);
+  const [loadedCapabilities, setLoadedCapabilities] = createSignal<{ device: Device; value: Capabilities } | null>(null);
+  const capabilities = createMemo(() => {
+    const loaded = loadedCapabilities();
+    return loaded && loaded.device === device() ? loaded.value : null;
+  });
   const [scanJobs, setScanJobs] = createSignal<Job[]>([]);
   const [printJobs, setPrintJobs] = createSignal<Job[]>([]);
   const [selectedScanJobId, setSelectedScanJobId] = createSignal<string | null>(null);
@@ -206,12 +225,12 @@ export function useConsole() {
 
   createEffect(() => {
     const dev = device();
-    setCapabilities(null);
+    setLoadedCapabilities(null);
     if (!dev || dev.discoveryOnly) return;
     let stale = false;
     onCleanup(() => { stale = true; });
     void client.capabilities(dev.deviceId).then((caps) => {
-      if (!stale) setCapabilities(normalizeCapabilities(caps));
+      if (!stale && caps) setLoadedCapabilities({ device: dev, value: normalizeCapabilities(caps) });
     }).catch((err) => {
       if (!stale) setUserError(err);
     });
@@ -241,6 +260,11 @@ export function useConsole() {
       });
       if (disposed) return;
 
+      const confirmedId = confirmedScannerId();
+      if (confirmedId && !list.some((dev) => dev.deviceId === confirmedId && dev.canScan !== false && requiresExplicitScannerSelection(dev))) {
+        setConfirmedScannerId(null);
+        setSelectedIds((prev) => ({ ...prev, scan: "" }));
+      }
       setDevices(list);
       setLastRefreshAt(new Date());
     } catch (e) {
@@ -379,14 +403,22 @@ export function useConsole() {
   });
 
   async function submitScan(options: ScanOptions) {
-    const deviceId = jobDeviceId();
-    if (!deviceId || mode() !== "scan" || !capabilities() || busy() === "scan") return;
+    const dev = device();
+    const caps = capabilities();
+    if (disposed || !dev || dev.discoveryOnly || mode() !== "scan" ||
+      !caps || refreshingDevices() || busy() === "scan") return;
+    let request = options;
+    if (requiresExplicitScannerSelection(dev)) {
+      if (confirmedScannerId() !== dev.deviceId || !supportsRealScanOptions(caps, options)) return;
+      const { mockPages, mockScenario, mockFaultPage, ...realOptions } = options;
+      request = realOptions;
+    }
     setBusy("scan");
     clearError();
     const key = randomKey("scan");
     try {
       const job = await client.scan(
-        { ...options, deviceId },
+        { ...request, deviceId: dev.deviceId },
         key,
       );
       setScanJobs((list) => mergeJobList(list, [job]));

@@ -1,4 +1,5 @@
 import type { MockPrintScenario, MockScanScenario } from "@open-twain-print/sdk";
+import { apiErrorLabel } from "./errors";
 
 const SCAN_SCENARIO_ZH: Record<string, string> = {
   normal: "正常",
@@ -80,7 +81,7 @@ export function jobErrorLabel(code: string | null | undefined): string | null {
     "device.busy": "设备忙",
     "print.outcomeUnknown": "打印结果未知",
   };
-  return map[code] ?? code;
+  return (Object.hasOwn(map, code) ? map[code] : undefined) ?? apiErrorLabel(code) ?? code;
 }
 
 export function jobStatusDetail(job: {
@@ -94,12 +95,8 @@ export function jobStatusDetail(job: {
   }
 
   const err = jobErrorLabel(job.errorCode);
-  if (
-    err &&
-    (job.status === "paused" || job.status === "failed")
-  ) {
-    return err;
-  }
+  if (err && (job.status === "paused" || job.status === "failed")) return err;
+  if (job.kind === "scan" && job.status === "failed") return "扫描失败，请检查设备后重试";
   return null;
 }
 

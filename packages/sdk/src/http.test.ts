@@ -158,6 +158,45 @@ describe("http client", () => {
     );
   });
 
+  it("preserves source-specific scanner capabilities from the Agent", async () => {
+    const scanSources = [
+      { paperSource: "flatbed", dpi: [600], colorModes: ["blackWhite"] },
+      { paperSource: "feeder", dpi: [300], colorModes: ["color"] },
+    ];
+    const http = createHttp({
+      baseUrl: "", console: true,
+      fetchImpl: async (url) => {
+        expect(url).toBe("/api/v1/devices/naps2-wia-device/capabilities");
+        return Response.json({ dpi: [300, 600], colorModes: ["color", "blackWhite"],
+          paperSources: ["flatbed", "feeder"], pageSizes: ["A4"], formats: ["jpeg"], scanSources });
+      },
+    });
+    const capabilities = await http.capabilities("naps2-wia-device");
+    expect(capabilities.scanSources).toEqual(scanSources);
+  });
+
+  it("forwards an explicit scanner's native options without adding Mock fields", async () => {
+    const http = createHttp({
+      baseUrl: "", console: true,
+      fetchImpl: async (url, init) => {
+        expect(url).toBe("/api/v1/scan/jobs");
+        expect(JSON.parse(String(init?.body))).toEqual({
+          deviceId: "naps2-wia-device",
+          options: {
+            dpi: 600, colorMode: "blackWhite", paperSource: "flatbed",
+            pageSize: { name: "A4" }, format: "jpeg", jpegQuality: 91,
+          },
+        });
+        return Response.json({ jobId: "scan-1", deviceId: "naps2-wia-device", status: "accepted" }, { status: 202 });
+      },
+    });
+    const job = await http.scanJob({
+      deviceId: "naps2-wia-device", dpi: 600, colorMode: "blackWhite", paperSource: "flatbed",
+      pageSize: "A4", format: "jpeg", jpegQuality: 91,
+    }, "scan-key");
+    expect(job.kind).toBe("scan");
+  });
+
   it("posts print resume and returns job snapshot", async () => {
     const fetchImpl = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
       const url = String(input);

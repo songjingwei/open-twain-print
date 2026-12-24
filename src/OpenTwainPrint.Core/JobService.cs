@@ -69,7 +69,7 @@ public sealed class JobService
             var device = _devices.Find(deviceId)
                 ?? throw new JobException(404, "device.notFound", "Device was not found.");
 
-            if (device.DiscoveryOnly && canSeeDevice?.Invoke(device) == false)
+            if (!device.Mock && canSeeDevice?.Invoke(device) == false)
             {
                 throw new JobException(404, "device.notFound", "Device was not found.");
             }
@@ -437,7 +437,7 @@ public sealed class JobService
         var job = _repository.GetJobById(pending.JobId)
             ?? throw new InvalidOperationException("Pending scan job disappeared.");
         var device = _devices.Find(job.DeviceId)
-            ?? throw new InvalidOperationException("Scan device disappeared.");
+            ?? throw new JobException(409, JobErrorCodes.DeviceOffline, "The scanner is unavailable.");
         EnsureExecutable(device);
         var scanner = device.Scanner
             ?? throw new InvalidOperationException("Device scanner is not available.");

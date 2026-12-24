@@ -41,6 +41,9 @@ export interface JobEvent {
 }
 
 export type DeviceConnectionType = "usb" | "network" | "unknown" | "virtual";
+export type ScannerProtocol = "twain" | "wia" | "escl";
+export type ScanColorMode = "grayscale" | "color" | "blackWhite";
+export type ScanPaperSource = "feeder" | "flatbed";
 
 export interface Device {
   deviceId: string;
@@ -51,6 +54,7 @@ export interface Device {
   canScan?: boolean;
   canPrint?: boolean;
   connectionType?: DeviceConnectionType;
+  /** Scanner protocols include twain, wia and escl. Other devices may report other protocols. */
   protocol?: string;
   manufacturer?: string;
   model?: string;
@@ -72,11 +76,13 @@ export type MockPrintScenario =
   | "outOfPaper"
   | "unknown";
 
+/** For a real scanner, pass its deviceId and settings declared in its capabilities. */
 export interface ScanOptions {
   /** Target device; default `mock-01` when omitted (legacy). */
   deviceId?: string;
   dpi?: number;
-  colorMode?: "grayscale" | "color";
+  colorMode?: ScanColorMode;
+  /** Use a paper source declared by the selected device. */
   paperSource?: string;
   pageSize?: ScanPageSize | string;
   format?: string;
@@ -118,6 +124,12 @@ export interface HealthResponse {
   mode?: string;
 }
 
+export interface ScanSourceCapabilities {
+  paperSource: string;
+  dpi: number[];
+  colorModes: string[];
+}
+
 export interface Capabilities {
   dpi: number[];
   colorModes: string[];
@@ -126,6 +138,8 @@ export interface Capabilities {
   formats: string[];
   paperTrays?: string[];
   maxPages?: number;
+  /** When present, DPI and color modes are declared per paper source. */
+  scanSources?: ScanSourceCapabilities[];
   /** Mock device: supported scan simulation scenarios. */
   mockScanScenarios?: string[];
   /** Mock device: supported print simulation scenarios. */

@@ -22,8 +22,12 @@ export type {
   PrintMediaSize,
   PrintOffsetMm,
   PrintOptions,
+  ScanColorMode,
   ScanOptions,
   ScanPageSize,
+  ScanPaperSource,
+  ScanSourceCapabilities,
+  ScannerProtocol,
   WatchHandle,
   WatchState,
 } from "./types.js";

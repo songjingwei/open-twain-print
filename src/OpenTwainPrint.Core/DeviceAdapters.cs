@@ -2,6 +2,8 @@ using System.Text.Json;
 
 namespace OpenTwainPrint.Core;
 
+public sealed record ScanSourceCapabilities(string PaperSource, int[] Dpi, string[] ColorModes);
+
 public sealed record DeviceCapabilities(
     int[] Dpi,
     string[] ColorModes,
@@ -11,7 +13,8 @@ public sealed record DeviceCapabilities(
     string[] PaperTrays,
     int MaxPages,
     string[]? MockScanScenarios = null,
-    string[]? MockPrintScenarios = null);
+    string[]? MockPrintScenarios = null,
+    ScanSourceCapabilities[]? ScanSources = null);
 
 public sealed record DeviceAdapter(
     string DeviceId,
@@ -58,5 +61,6 @@ public static class JobErrorCodes
     public const string DeviceOffline = "device.offline";
     public const string DeviceDiscoveryOnly = "device.discoveryOnly";
     public const string DeviceOutOfPaper = "device.outOfPaper";
+    public const string ScanFailed = "scan.failed";
     public const string PrintOutcomeUnknown = "print.outcomeUnknown";
 }

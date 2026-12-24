@@ -36,8 +36,25 @@ describe("scanOptionsFromForm", () => {
       caps,
     });
     expect(opts?.mockPages).toBeUndefined();
-    expect(opts?.mockScenario).toBeUndefined();
+    expect(opts).not.toHaveProperty("mockScenario");
+    expect(opts).not.toHaveProperty("mockFaultPage");
     expect(opts?.paperSource).toBe("feeder");
+  });
+
+  it("uses selected advertised source and falls back to advertised DPI and color", () => {
+    const context = {
+      mockDevice: false,
+      mockScanScenarios: ["jam"],
+      caps: { ...caps, dpi: [200, 600], colorModes: ["blackWhite"], paperSources: ["feeder", "flatbed"] },
+    };
+    expect(scanOptionsFromForm(baseForm(), 50, context)).toEqual({
+      dpi: 200, colorMode: "blackWhite", paperSource: "flatbed",
+      pageSize: { name: "A4" }, format: "jpeg", jpegQuality: 85,
+    });
+    expect(scanOptionsFromForm({ ...baseForm(), dpi: 600, paperSource: "feeder" }, 50, context))
+      .toMatchObject({ dpi: 600, paperSource: "feeder" });
+    expect(scanOptionsFromForm(baseForm(), 50, { ...context, caps: { ...context.caps, paperSources: [] } }))
+      .toBeNull();
   });
 
   it("omits mockScenario when capability list is undeclared", () => {

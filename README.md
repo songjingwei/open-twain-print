@@ -1,6 +1,6 @@
 # OpenTwainPrint
 
-本项目通过环回地址提供 HTTP API、WebSocket 事件与三台 Mock 设备，用于本机联调扫描和打印任务。本期真实设备支持仅限发现 Windows 已安装打印队列。控制台静态资源由 Agent 同源托管（`pnpm build` 输出到 `src/OpenTwainPrint.Agent/wwwroot`，该目录不入库）。
+本项目通过环回地址提供 HTTP API、WebSocket 事件与三台 Mock 设备，用于本机联调扫描和打印任务。Windows 下通过 NAPS2.Sdk 接入扫描仪，已安装的 Windows 打印队列仅供查看。控制台静态资源由 Agent 同源托管（`pnpm build` 输出到 `src/OpenTwainPrint.Agent/wwwroot`，该目录不入库）。
 
 > **数据与隐私**：Agent 将 PDF 与扫描页保存在本机数据目录（见 `OTP_DATA_DIR`）。获得扫描权限的站点可下载其来源的扫描页。请勿使用真实学生个人信息、试卷原件或其它敏感生产数据做联调。
 
@@ -24,9 +24,21 @@
 
 见[接入指南](docs/business-integration.md)和[可部署的示例页面](docs/example/index.html)。默认 HTTP/WS 仅供 Mock 联调。生产跨站须使用受信任的 HTTPS/WSS，实测目标浏览器、证书与网络策略。
 
+## Windows 扫描仪
+
+1. 在已登录的 Windows 用户会话中启动 Agent。使用 TWAIN 或 WIA 前先安装适用的驱动。网络扫描仪需要支持 eSCL（AirScan），且本机网络允许设备发现。
+2. 打开控制台的「扫描」页，点击「刷新设备」，手动选择扫描仪。协议名称用于区分连接方式。同一台复合机可能通过多个驱动或协议出现，请勿通过不同条目同时操作同一台机器。
+3. 使用不含个人信息的 A4 样张，按设备报告的能力选择进纸方式、分辨率和色彩模式。先核对设备名称，再点击「开始真实扫描」。扫描结果以 JPEG 逐页保存。模拟页数和故障参数仅用于 Mock 设备。
+
+`GET /api/v1/health` 在 Windows x64 上返回 `mode: "hybrid"`，表示支持真实扫描和模拟设备，其他平台仍返回 `mock`。设备是否可用请以发现结果和能力为准。
+
+只有可信的业务站点才应获得扫描权限。授权后，站点可以发起真实扫描并下载其作业的图像。示例业务页仍指定模拟设备。生产部署前请在目标机型上验证进纸、取消、卡纸、断线和扫描结果。
+
+发布 Windows x64 版本时请保留 `NAPS2.Worker.exe`，供 TWAIN 调用 32 位驱动。发行前需核对 [NAPS2.Sdk 及相关依赖的许可证](docs/technical-design.md#3-适配器与平台策略)。
+
 ## Windows 打印队列发现
 
-打开控制台的「打印」页并点击「刷新设备」。从「发现的队列（仅查看）」选择 Windows 已安装的打印队列，可查看名称、队列状态和可用的驱动信息。Agent 根据端口等信息推断连接类型和协议，无法确定时显示未知或省略。队列状态由 Windows 报告，不能证明实体设备可达。枚举超时时会沿用上次成功的结果，首次枚举尚未完成时可能只显示 Mock 设备。`discoveryOnly: true` 表示仅供查看，控制台会禁用作业提交。Mock 设备仍可独立选择并执行模拟任务。本期未实现真机打印执行、真实扫描或网络设备主动探测。
+打开控制台的「打印」页并点击「刷新设备」。从「发现的队列（仅查看）」选择 Windows 已安装的打印队列，可查看名称、队列状态和可用的驱动信息。Agent 根据端口等信息推断连接类型和协议，无法确定时显示未知或省略。队列状态由 Windows 报告，不能证明实体设备可达。枚举超时时会沿用上次成功的结果，首次枚举尚未完成时可能只显示 Mock 设备。`discoveryOnly: true` 表示仅供查看，控制台会禁用作业提交。Mock 设备仍可独立选择并执行模拟任务。本期未实现真机打印或网络打印机主动探测。
 
 - 只有控制台和获得打印权限的来源可查看打印队列。队列 ID 基于队列名称生成，重命名后会变化。同一台机器的多个队列会分别列出。只读队列的 `canPrint` 为 `false`，提交打印会返回 `409 device.discoveryOnly`。
 - SDK `client.discover()` 调用 `POST /api/v1/devices/discover` 刷新并返回完整设备列表。`client.devices()` 调用 `GET /api/v1/devices` 读取列表。控制台在刷新接口返回 404 或 405 时回退到 GET。
@@ -71,7 +83,7 @@ await client.print(marks, { deviceId: "mock-printer" });
 
 ## 尚未实现
 
-- Windows 真机打印执行、TWAIN / eSCL 真实扫描、IPP 真机接入与验收
+- Windows 真机打印执行、IPP 接入、扫描与打印的真机验收
 - 生产级安全、证书部署与安装分发
 
 详见 `docs/technical-design.md`。

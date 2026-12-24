@@ -1,4 +1,4 @@
-# HTTPS 业务站点接入 Mock Agent
+# HTTPS 业务站点接入 OpenTwainPrint Agent
 
 ## 运行示例
 
@@ -39,6 +39,26 @@ export async function connect(input: HTMLInputElement, show: (message: string) =
 ```
 
 `pair` 返回 `{origin,scan,print,expiresAt}`。SDK 只在该实例内存中保存 Bearer，不向业务回调或返回对象提供令牌。不要记录配对请求或响应、请求头、WS 首帧、扫描页、PDF 和幂等键，不要将这些值放入 URL、浏览器存储、埋点或错误报告。SDK 的 HTTP 请求禁用自动跳转、缓存和 Cookie。自定义 `fetch`、页面脚本、Service Worker 和浏览器扩展都可能读取敏感内容，必须可信。退出页面时调用 `stop()` 并释放客户端、文件与预览 URL。停止订阅不会撤销授权。
+
+### 使用真实扫描仪
+
+示例页面固定使用模拟设备。业务系统接入 Windows 扫描仪时，调用 `await client.discover()` 刷新列表，让用户从 `!device.mock && device.canScan && !device.discoveryOnly` 的设备中选择。`protocol` 可为 `twain`、`wia` 或 `escl`。同一台机器的不同协议会分别列出。请使用返回的 `deviceId`，不要把 IP 地址、驱动名称或硬件编号当成设备 ID。
+
+通过 `await client.capabilities(deviceId)` 获取能力。若返回 `scanSources`，请在所选 `paperSource` 对应条目内选择 `dpi` 和 `colorModes`，避免把平板和自动进纸器的能力混用。没有可用组合时请刷新设备，检查驱动和连接。下面的调用仅适用于用户已选择并确认支持 300 DPI 灰度的自动进纸器。
+
+```ts
+const job = await client.scan({
+  deviceId,
+  paperSource: "feeder",
+  dpi: 300,
+  colorMode: "grayscale",
+  pageSize: "A4",
+  format: "jpeg",
+  jpegQuality: 85,
+});
+```
+
+平板使用 `flatbed`。真实扫描不接受 `mockPages`、`mockScenario` 和 `mockFaultPage`。作业中途失败或取消后，先核对已保存的页面和纸张位置，再决定是否重新进纸。
 
 按业务操作调用 `client.scan(options)` 或 `client.print(pdf, options)`。每次创建任务都有幂等键。一次操作需要重试时显式保留同一键并传给 `scan(options, key)` 或 `print(pdf, options, key)`，保持参数和文件完全一致。响应丢失先核对任务，结果未知时勿自动重印。事件只提示变更，初连、恢复和漏事件时用 `jobs(kind)`、`job(kind, jobId)`、`pages(jobId)` 核对。使用 `page(jobId, pageId)` 带鉴权下载 Blob，预览结束用 `URL.revokeObjectURL` 释放。
 
