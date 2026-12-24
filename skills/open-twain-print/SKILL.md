@@ -7,7 +7,12 @@ description: 业务站点接入本机 OpenTwainPrint：检测/说明本机 Agent
 
 本 skill 给 **业务项目** 的 coding agent：在老师电脑上的浏览器里调用本机 Agent。不要实现 OCR、批阅、试卷对应；那些属于业务系统。
 
-细节与纸型 UI 见本仓库（或已发布文档）`docs/business-integration.md`、范围见 `docs/overview.md`、可运行示例 `docs/example/`。
+文档（安装后仍从 GitHub 阅读，不要假设当前仓库是 OpenTwainPrint）：
+
+- 范围：https://github.com/songjingwei/open-twain-print/blob/main/docs/overview.md
+- 业务接入：https://github.com/songjingwei/open-twain-print/blob/main/docs/business-integration.md
+- 浏览器示例：https://github.com/songjingwei/open-twain-print/tree/main/docs/example
+- 安装与打包：https://github.com/songjingwei/open-twain-print/blob/main/README.md
 
 ## 两端分别是什么
 
@@ -22,13 +27,13 @@ Windows x64：TWAIN / WIA / eSCL 扫描 + 系统队列 PDF 打印。macOS：eSCL
 
 ## 接入前检查
 
-1. 本机 Agent 已启动（安装包登录自启，或开发时 `dotnet run --project src/OpenTwainPrint.Agent`）。
+1. 本机 Agent 已启动（GitHub Release 解压后的登录自启脚本，或开发者本机运行 Agent）。
 2. `GET http://127.0.0.1:19876/api/v1/health` 为 JSON。浏览器可能弹出「本地网络」权限，须允许。
 3. 业务页 CSP：`connect-src` 含 Agent 的 http(s) 与 ws(s)；预览图需要 `img-src blob:`。
 4. 业务站若是 **HTTPS**，混合内容通常要求 Agent 也 HTTPS/WSS，证书 SAN 覆盖所用环回名。HTTP 业务站可用默认 `http://`。
 5. `baseUrl` 写死为部署约定（一般为 `http://127.0.0.1:19876`）。**禁止**从查询参数、hash、跳转、`postMessage` 读取地址。SDK 只接受 `127.0.0.1` / `localhost` / `[::1]` 的 http(s) origin。
 
-工作区可 `import { createClient, OtpError } from "@open-twain-print/sdk"`。独立站点引用构建后的 ES 模块（示例把 `packages/sdk/dist/index.js` 与页面放一起）。
+工作区可 `import { createClient, OtpError } from "@open-twain-print/sdk"`。独立站点引用构建后的 ES 模块。
 
 ## 客户端用法（优先 SDK）
 

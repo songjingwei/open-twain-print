@@ -72,7 +72,26 @@ stop();
 | [docs/technical-design.md](docs/technical-design.md) | 早期评审稿（档案；以 overview 与 README 为准） |
 | [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) | 第三方许可与 LGPL 替换 |
 
-业务侧 coding agent 接入 skill（复制到业务仓库 `.agents/skills/open-twain-print/`）：[`.agents/skills/open-twain-print/SKILL.md`](.agents/skills/open-twain-print/SKILL.md)。
+## 业务侧 Agent Skill
+
+源文件：[skills/open-twain-print/SKILL.md](skills/open-twain-print/SKILL.md)。在业务仓库安装后，Claude Code、Cursor、Codex、OpenCode、Pi 等会从 `.agents/skills/` 加载。
+
+```bash
+# 当前项目（默认写入 .agents/skills/open-twain-print）
+npx skills add songjingwei/open-twain-print --skill open-twain-print
+
+# 用户级（所有项目）
+npx skills add songjingwei/open-twain-print --skill open-twain-print -g
+
+# 指定助手，例如只给 Claude Code
+npx skills add songjingwei/open-twain-print --skill open-twain-print -a claude-code
+```
+
+Pi 也可按 git 包装载仓库里的 `skills/`：
+
+```bash
+pi install git:github.com/songjingwei/open-twain-print
+```
 
 ## API 概览
 
