@@ -114,15 +114,10 @@ public sealed class DeviceDiscoveryTests
     }
 
     [Fact]
-    public void DiscoveryOnlyQueues_ArePrintVisibleAndRejectJobsBeforeStorage()
+    public void DiscoveryOnlyQueues_RejectJobsBeforeStorage()
     {
         var queue = WindowsPrintQueueProvider.MapQueue("Office Printer", null, null, 0, 0);
         var provider = new StubProvider(() => [queue]);
-        var scan = new Access(new Grant("scan", true, false), DateTime.MaxValue, CancellationToken.None);
-        var print = new Access(new Grant("print", false, true), DateTime.MaxValue, CancellationToken.None);
-        Assert.False(scan.CanSee(queue));
-        Assert.True(print.CanSee(queue));
-        Assert.True(Access.Console.CanSee(queue));
 
         var dataDirectory = Directory.CreateTempSubdirectory("otp-discovery-").FullName;
         try
@@ -131,16 +126,12 @@ public sealed class DeviceDiscoveryTests
             var request = JsonSerializer.SerializeToElement(new { deviceId = queue.DeviceId });
             var pdf = "%PDF-1.4\n"u8.ToArray();
             var printError = Assert.Throws<JobException>(() =>
-                service.Submit("print", "queue-print", request, pdf, print.Subject, print.CanSee));
+                service.Submit("print", "queue-print", request, pdf));
             Assert.Equal(409, printError.StatusCode);
             Assert.Equal(JobErrorCodes.DeviceDiscoveryOnly, printError.Code);
-            var hidden = Assert.Throws<JobException>(() =>
-                service.Submit("scan", "hidden-queue", request, null, scan.Subject, scan.CanSee));
-            Assert.Equal(404, hidden.StatusCode);
-            Assert.Equal("device.notFound", hidden.Code);
-            var consoleScan = Assert.Throws<JobException>(() => service.Submit("scan", "queue-scan", request, null));
-            Assert.Equal(JobErrorCodes.DeviceDiscoveryOnly, consoleScan.Code);
-            Assert.Empty(service.List("print", print.Subject));
+            var scanError = Assert.Throws<JobException>(() => service.Submit("scan", "queue-scan", request, null));
+            Assert.Equal(JobErrorCodes.DeviceDiscoveryOnly, scanError.Code);
+            Assert.Empty(service.List("print"));
             Assert.Empty(service.List("scan"));
             Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(dataDirectory, "jobs")));
         }

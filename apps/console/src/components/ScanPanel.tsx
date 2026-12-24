@@ -1,5 +1,4 @@
 import { createEffect, createMemo, For, on, Show, type Component } from "solid-js";
-import type { MockScanScenario, ScanOptions } from "@open-twain-print/sdk";
 import type { ConsoleStore } from "../hooks/useConsole";
 import { protocolLabel } from "../lib/labels";
 import {
@@ -8,6 +7,8 @@ import {
   mockScanScenarioHint,
   mockScanScenarioLabel,
   shouldShowMockFaultPage,
+  type ConsoleScanOptions,
+  type MockScanScenario,
 } from "../lib/mockScenarios";
 import {
   scanChoices,
@@ -348,10 +349,10 @@ export function scanOptionsFromForm(
     mockScanScenarios?: string[];
     caps: import("../hooks/useConsole").Capabilities | null;
   },
-): ScanOptions | null {
+): ConsoleScanOptions | null {
   if (!ctx?.caps || scanSubmitBlockedReason(ctx.caps, ctx.mockDevice, form.paperSource)) return null;
   const quality = Math.min(100, Math.max(1, Math.floor(form.jpegQuality) || 85));
-  const base: ScanOptions = {
+  const base: ConsoleScanOptions = {
     ...selectedScanFields(form, scanChoices(ctx.caps, ctx.mockDevice, form.paperSource)),
     format: "jpeg",
     jpegQuality: quality,

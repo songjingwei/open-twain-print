@@ -40,11 +40,6 @@ function clearSession() {
   for (const id of ["connection", "session", "status"]) el(id).textContent = "";
 }
 
-function expired() {
-  clearSession();
-  el("status").textContent = "授权失效，请在控制台重新授权并配对。";
-}
-
 async function run(action) {
   const current = active;
   if (!current) return;
@@ -52,10 +47,9 @@ async function run(action) {
     await action(current);
   } catch (error) {
     if (active !== current) return;
-    if (error instanceof OtpError && error.status === 401) return expired();
-    el("status").textContent = error instanceof OtpError && error.status === 403
-      ? "权限不足，请检查站点授权。"
-      : "请求失败，请检查服务和站点授权。提交结果不明时请先刷新任务，切勿直接重试。";
+    el("status").textContent = error instanceof OtpError
+      ? `请求失败（${error.code}）：${error.message}`
+      : "请求失败，请检查本机服务是否已启动。提交结果不明时请先刷新任务，切勿直接重试。";
   }
 }
 
@@ -65,35 +59,31 @@ function watch() {
   stop = active.client.watch(() => {
     el("status").textContent = "任务有变化，请刷新查看最新快照。";
   }, state => {
-    if (state === "unauthorized") return expired();
     el("connection").textContent = {
       connecting: "正在连接事件服务…", connected: "事件已连接", degraded: "事件连接中断，正在重试…",
-      disconnected: "已停止重试，请检查服务与授权，手动重连或重新配对。",
+      disconnected: "连接已断开，请检查本机服务并手动重连。",
     }[state];
     el("watch").disabled = state !== "disconnected";
   });
 }
 
-el("pair").onclick = async () => {
+el("connect").onclick = async () => {
   clearSession();
-  const code = el("code").value.trim();
-  el("code").value = "";
-  if (!code) return;
-  el("pair").disabled = true;
+  el("connect").disabled = true;
   try {
-    const client = createClient({ baseUrl, console: false });
-    const session = await client.pair(code);
-    active = { client, ...session };
-    el("session").textContent = `已配对 ${session.origin}，有效至 ${new Date(session.expiresAt).toLocaleString()}`;
+    const client = createClient({ baseUrl });
+    const health = await client.health();
+    active = { client, scan: true, print: true };
+    el("session").textContent = `已连接 ${baseUrl}（模式：${health.mode ?? "unknown"}）`;
     el("refresh").disabled = false;
     el("discover").disabled = false;
     el("discover").click();
     watch();
     el("refresh").click();
   } catch {
-    el("status").textContent = "配对失败，请检查来源、配对码、本机服务及浏览器网络权限。";
+    el("status").textContent = "连接失败，请确认本机 Agent 已启动。";
   } finally {
-    el("pair").disabled = false;
+    el("connect").disabled = false;
   }
 };
 el("watch").onclick = watch;

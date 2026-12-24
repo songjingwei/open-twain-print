@@ -37,8 +37,6 @@ public sealed record HealthDto(string Status, string Mode);
 
 public sealed record VersionDto(string Version);
 
-public sealed record TicketDto(string Ticket);
-
 public sealed record ErrorBody(string Code, string Message);
 
 public sealed record ErrorEnvelope(ErrorBody Error);

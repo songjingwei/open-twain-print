@@ -80,7 +80,7 @@ export interface PaperSizeCapabilities {
   sizes: PaperSizeInfo[];
   customRanges: CustomPaperSizeRange[];
   source: string;
-  /** Original observations when a read-only queue has multiple size sources. */
+  /** Original observations when a queue has multiple size sources. */
   sources?: PaperSizeCapabilities[];
 }
 
@@ -88,18 +88,9 @@ export interface ScanPageSize {
   name: string;
 }
 
-export type MockScanScenario = "normal" | "jam" | "offline" | "busy";
-
-export type MockPrintScenario =
-  | "normal"
-  | "busy"
-  | "offline"
-  | "outOfPaper"
-  | "unknown";
-
-/** For a real scanner, pass its deviceId and settings declared in its capabilities. */
+/** Pass the target deviceId and settings declared in its capabilities. */
 export interface ScanOptions {
-  /** Target device; default `mock-01` when omitted (legacy). */
+  /** Target device; defaults to `mock-01` when omitted. */
   deviceId?: string;
   dpi?: number;
   colorMode?: ScanColorMode;
@@ -109,12 +100,6 @@ export interface ScanOptions {
   pageSize?: ScanPageSize | string | (PrintMediaSize & { name?: never });
   format?: string;
   jpegQuality?: number;
-  /** Mock-only: 1–50. Server default is 3 when omitted; SDK also sends 3 when deviceId is omitted. */
-  mockPages?: number;
-  /** Mock-only fault scenario for scan. */
-  mockScenario?: MockScanScenario;
-  /** Mock-only: page index (1..mockPages) where jam/offline triggers; default 1. */
-  mockFaultPage?: number;
 }
 
 export interface PrintMediaSize {
@@ -128,7 +113,7 @@ export interface PrintOffsetMm {
 }
 
 export interface PrintOptions {
-  /** Target device; default `mock-01` when omitted (legacy). */
+  /** Target device; defaults to `mock-01` when omitted. */
   deviceId?: string;
   paperTray?: string;
   mediaSize?: PrintMediaSize;
@@ -137,8 +122,6 @@ export interface PrintOptions {
   copies?: number;
   duplex?: boolean;
   color?: boolean;
-  /** Mock-only fault scenario for print. */
-  mockScenario?: MockPrintScenario;
 }
 
 export interface HealthResponse {
@@ -176,7 +159,6 @@ export interface Capabilities {
   pageSizes: string[];
   formats: string[];
   scanPaperSizes?: PaperSizeCapabilities;
-  /** Also available for read-only queues. Does not grant permission to print. */
   printPaperSizes?: PaperSizeCapabilities;
   jpegQualityRange?: CapabilityRange;
   paperTrays?: string[];
@@ -184,28 +166,9 @@ export interface Capabilities {
   maxPages?: number;
   /** When present, DPI and color modes are declared per paper source. */
   scanSources?: ScanSourceCapabilities[];
-  /** Mock device: supported scan simulation scenarios. */
-  mockScanScenarios?: string[];
-  /** Mock device: supported print simulation scenarios. */
-  mockPrintScenarios?: string[];
 }
 
-export type WatchState = "connecting" | "connected" | "degraded" | "unauthorized" | "disconnected";
-
-export interface OriginGrant {
-  origin: string;
-  scan: boolean;
-  print: boolean;
-}
-
-export interface PairingCode {
-  code: string;
-  expiresAt: string;
-}
-
-export interface Session extends OriginGrant {
-  expiresAt: string;
-}
+export type WatchState = "connecting" | "connected" | "degraded" | "disconnected";
 
 export interface ApiErrorBody {
   error: {
@@ -215,10 +178,8 @@ export interface ApiErrorBody {
 }
 
 export interface ClientOptions {
-  /** Agent origin only. Business clients must specify a loopback origin. */
+  /** Agent origin (e.g. "http://127.0.0.1:19876"). Defaults to current origin. */
   baseUrl?: string;
-  /** Defaults to same-origin console mode. Use false to pair from HTTPS. */
-  console?: boolean;
   fetch?: typeof fetch;
   WebSocket?: typeof WebSocket;
 }

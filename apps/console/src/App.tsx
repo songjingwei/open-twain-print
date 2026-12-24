@@ -5,7 +5,6 @@ import { useConsole, type ConsoleStore } from "./hooks/useConsole";
 import { StatusBar } from "./components/StatusBar";
 import { ControlPanel } from "./components/ControlPanel";
 import { PagePreview } from "./components/PagePreview";
-import { AccessPanel } from "./components/AccessPanel";
 import { JobHistory } from "./components/JobHistory";
 import { printOffsetFromForm, type PrintFormState } from "./components/PrintPanel";
 import { requiresExplicitScannerSelection } from "./lib/deviceOptions";
@@ -269,8 +268,6 @@ const AppShell: Component<{ c: ConsoleStore }> = (props) => {
             </span>
           </button>
         </section>
-
-        <AccessPanel client={props.c} />
 
         {props.c.error() && (
           <div class="otp-alert" role="alert" aria-live="assertive">

@@ -3,7 +3,6 @@ import {
   isJobEvent,
   parseServerMessage,
   pongPayload,
-  ticketAuthPayload,
 } from "./messages.js";
 
 describe("messages", () => {
@@ -24,8 +23,7 @@ describe("messages", () => {
     expect(parseServerMessage(JSON.stringify({ nope: true }))).toBeNull();
   });
 
-  it("builds auth and pong payloads", () => {
-    expect(JSON.parse(ticketAuthPayload("t-123"))).toEqual({ ticket: "t-123" });
+  it("builds pong payload", () => {
     expect(JSON.parse(pongPayload())).toEqual({ type: "pong" });
   });
 });

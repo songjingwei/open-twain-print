@@ -71,8 +71,6 @@ export function wsStateLabel(state: WsState): string {
       return "已连接";
     case "connecting":
       return "连接中";
-    case "unauthorized":
-      return "授权失效，已停止重连";
     case "disconnected":
       return "连接中断，已停止重连";
     case "degraded":

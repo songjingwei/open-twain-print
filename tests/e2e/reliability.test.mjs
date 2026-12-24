@@ -58,7 +58,7 @@ test('Mock Agent reliability', async t => {
     agent = await startAgent(dir);
     const { client, url } = agent;
     browser = await chromium.launch({ channel: process.env.OTP_BROWSER || 'msedge' });
-    const pdf = await client.mockMarksPdf(1);
+    const pdf = await fetch(`${url}/api/v1/mock/marks.pdf?pages=1`).then(r => r.blob());
     const print = { deviceId: 'mock-printer', mockScenario: 'outOfPaper' };
 
     await t.test('submit only advertised scanner options without mock parameters', async () => {
@@ -178,9 +178,16 @@ test('Mock Agent reliability', async t => {
     await t.test('scan 50 pages across a WS outage at page 20, then restore preview after reload', async () => {
       const page = await browser.newPage();
       await page.addInitScript(() => {
+        window.allowReconnect = false;
+        window.wsConnections = 0;
         window.WebSocket = class extends WebSocket {
           constructor(...args) {
             super(...args);
+            const n = ++window.wsConnections;
+            if (n > 1 && !window.allowReconnect) {
+              setTimeout(() => this.close(), 0);
+              return;
+            }
             this.addEventListener('message', e => {
               const event = JSON.parse(e.data);
               if (event.type === 'scan.pageCompleted' && event.sequence === 20) {
@@ -190,12 +197,6 @@ test('Mock Agent reliability', async t => {
             });
           }
         };
-      });
-      let allowReconnect = false;
-      let tickets = 0;
-      await page.route('**/auth/ws-ticket', route => {
-        if (++tickets > 1 && !allowReconnect) return route.abort();
-        return route.continue();
       });
       let failedLastPage = false;
       await page.route('**/pages/*-page-0050', route => {
@@ -215,7 +216,7 @@ test('Mock Agent reliability', async t => {
       await page.waitForFunction(() => window.disconnectedAt === 20);
       const [scan] = await client.jobs('scan');
       await waitStatus(client, scan, 'completed');
-      assert.ok(tickets > 1);
+      assert.ok(await page.evaluate(() => window.wsConnections > 1));
       // Keep WS offline until polling alone recovers even a failed final download.
       await page.getByText('1 / 50', { exact: true }).waitFor();
       const pages = await client.pages(scan.jobId);
@@ -225,7 +226,7 @@ test('Mock Agent reliability', async t => {
       if (!downloaded.includes(last)) await page.waitForResponse(r => r.ok() && r.url().endsWith(last));
       assert.equal(failedLastPage, true);
       assert.deepEqual(downloaded, pages.map(p => p.pageId));
-      allowReconnect = true;
+      await page.evaluate(() => { window.allowReconnect = true; });
       await page.getByText('连接正常', { exact: true }).waitFor({ timeout: 45000 });
       await page.reload();
       await page.getByText('1 / 50', { exact: true }).waitFor();

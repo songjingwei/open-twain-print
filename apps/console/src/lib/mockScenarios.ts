@@ -1,5 +1,32 @@
-import type { MockPrintScenario, MockScanScenario } from "@open-twain-print/sdk";
+import { OtpError, type Capabilities as SdkCapabilities, type PrintOptions, type ScanOptions } from "@open-twain-print/sdk";
 import { apiErrorLabel } from "./errors";
+
+export type MockScanScenario = "normal" | "jam" | "offline" | "busy";
+export type MockPrintScenario = "normal" | "busy" | "offline" | "outOfPaper" | "unknown";
+
+export interface ConsoleScanOptions extends ScanOptions {
+  mockPages?: number;
+  mockScenario?: MockScanScenario;
+  mockFaultPage?: number;
+}
+
+export interface ConsolePrintOptions extends PrintOptions {
+  mockScenario?: MockPrintScenario;
+}
+
+export interface RawCapabilities extends SdkCapabilities {
+  mockScanScenarios?: string[];
+  mockPrintScenarios?: string[];
+}
+
+export async function fetchMockMarksPdf(pages: number): Promise<Blob> {
+  const response = await fetch(`/api/v1/mock/marks.pdf?pages=${encodeURIComponent(pages)}`, {
+    credentials: "omit",
+    cache: "no-store",
+  });
+  if (!response.ok) throw await OtpError.fromResponse(response);
+  return response.blob();
+}
 
 const SCAN_SCENARIO_ZH: Record<string, string> = {
   normal: "正常",

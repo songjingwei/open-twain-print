@@ -158,7 +158,6 @@ export const ControlPanel: Component<{
     const file = props.pdf;
     if (!file) return;
     const options = printOptionsFromForm(props.printForm, ctx);
-    if (!ctx.mockDevice && !window.confirm(`确认在 ${props.c.device()?.name} 上打印 ${file.name}？\nA4 原尺寸，单面${options.color ? "彩色" : "黑白"}，1 份。提交后请在 Windows 队列中核对出纸情况。`)) return;
     void props.c.submitPrint(file, options);
   };
 

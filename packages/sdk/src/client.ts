@@ -3,9 +3,6 @@ import { IdempotencyStore } from "./idempotency.js";
 import type {
   ClientOptions,
   Job,
-  OriginGrant,
-  PairingCode,
-  Session,
   JobEvent,
   Kind,
   PrintOptions,
@@ -36,11 +33,6 @@ function resolveWebSocket(options: ClientOptions): typeof WebSocket {
 }
 
 export interface OtpClient {
-  /** Keeps the Bearer private to this client. Start a new watch after pairing. */
-  pair(code: string): Promise<Session>;
-  origins(): Promise<OriginGrant[]>;
-  authorize(grant: OriginGrant, confirm: true): Promise<PairingCode>;
-  revoke(origin: string, confirm: true): Promise<{ ok: true }>;
   health(): ReturnType<ReturnType<typeof createHttp>["health"]>;
   devices(): ReturnType<ReturnType<typeof createHttp>["devices"]>;
   discover(): ReturnType<ReturnType<typeof createHttp>["discover"]>;
@@ -49,8 +41,6 @@ export interface OtpClient {
   job(kind: Kind, jobId: string): ReturnType<ReturnType<typeof createHttp>["job"]>;
   pages(jobId: string): ReturnType<ReturnType<typeof createHttp>["pages"]>;
   page(jobId: string, pageId: string): Promise<Blob>;
-  /** Generate a synthetic A4 marking layer for the Mock worksheet (1–50 pages). */
-  mockMarksPdf(pages: number): Promise<Blob>;
   scan(options: ScanOptions, key?: string): Promise<Job>;
   print(pdf: Blob, options: PrintOptions, key?: string): Promise<Job>;
   cancel(kind: Kind, jobId: string): Promise<Job>;
@@ -63,17 +53,14 @@ export interface OtpClient {
 
 export function createClient(options: ClientOptions = {}): OtpClient {
   const target = options.baseUrl ? new URL(options.baseUrl) : undefined;
-  if (target && (!['http:', 'https:'].includes(target.protocol) || target.href !== `${target.origin}/` ||
-      !['127.0.0.1', '[::1]', 'localhost'].includes(target.hostname))) {
+  if (target && (!["http:", "https:"].includes(target.protocol) || target.href !== `${target.origin}/` ||
+      !["127.0.0.1", "[::1]", "localhost"].includes(target.hostname))) {
     throw new Error("Expected an HTTP(S) loopback Agent origin");
   }
   const baseUrl = target?.origin ?? "";
-  const sameOrigin = !target || typeof location === "undefined" || location.origin === baseUrl;
-  const consoleHeader = options.console ?? sameOrigin;
-  if (consoleHeader && !sameOrigin) throw new Error("Console requires same-origin access");
   const fetchImpl = resolveFetch(options);
   const WebSocketImpl = resolveWebSocket(options);
-  const http = createHttp({ baseUrl, console: consoleHeader, fetchImpl });
+  const http = createHttp({ baseUrl, fetchImpl });
   const idempotency = new IdempotencyStore();
 
   const submitScan = async (
@@ -94,10 +81,6 @@ export function createClient(options: ClientOptions = {}): OtpClient {
   };
 
   return {
-    pair: http.pair,
-    origins: http.origins,
-    authorize: http.authorize,
-    revoke: http.revoke,
     health: () => http.health(),
     devices: () => http.devices(),
     discover: () => http.discover(),
@@ -106,7 +89,6 @@ export function createClient(options: ClientOptions = {}): OtpClient {
     job: (kind, jobId) => http.job(kind, jobId),
     pages: (jobId) => http.pages(jobId),
     page: (jobId, pageId) => http.pageBlob(jobId, pageId),
-    mockMarksPdf: (pages) => http.mockMarksPdf(pages),
     scan: submitScan,
     print: submitPrint,
     cancel: (kind, jobId) => http.cancel(kind, jobId),

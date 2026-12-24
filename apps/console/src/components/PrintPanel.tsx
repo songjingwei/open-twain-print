@@ -1,5 +1,5 @@
 import { createEffect, createSignal, For, onCleanup, Show, type Component } from "solid-js";
-import type { MockPrintScenario, PrintOffsetMm, PrintOptions } from "@open-twain-print/sdk";
+import type { PrintOffsetMm } from "@open-twain-print/sdk";
 import type { ConsoleStore } from "../hooks/useConsole";
 import { resolvedPrintPaperTray } from "../lib/deviceOptions";
 import { protocolLabel } from "../lib/labels";
@@ -7,6 +7,8 @@ import {
   declaredMockScenarios,
   mockPrintScenarioHint,
   mockPrintScenarioLabel,
+  type ConsolePrintOptions,
+  type MockPrintScenario,
 } from "../lib/mockScenarios";
 import { pdfPrecheck, validatePdfFile } from "../lib/pdfFile";
 import { formatUserError } from "../lib/errors";
@@ -61,8 +63,8 @@ export function printOptionsFromForm(
     mockPrintScenarios?: string[];
     caps: import("../hooks/useConsole").Capabilities | null;
   },
-): PrintOptions {
-  const base: PrintOptions = {
+): ConsolePrintOptions {
+  const base: ConsolePrintOptions = {
     paperTray: resolvedPrintPaperTray(ctx?.caps ?? null),
     mediaSize: { ...A4 },
     scaling: "none",

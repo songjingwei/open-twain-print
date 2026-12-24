@@ -26,10 +26,6 @@ export function isJobEvent(message: WireServerMessage): message is JobEvent {
   );
 }
 
-export function ticketAuthPayload(ticket: string): string {
-  return JSON.stringify({ ticket });
-}
-
 export function pongPayload(): string {
   return JSON.stringify({ type: "pong" });
 }

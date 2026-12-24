@@ -2,13 +2,10 @@ import { createEffect, createMemo, createSignal, onCleanup, onMount } from "soli
 import {
   createClient,
   OtpError,
-  type Capabilities as ApiCapabilities,
   type Device,
   type Job,
   type JobEvent,
   type Page,
-  type ScanOptions,
-  type PrintOptions,
 } from "@open-twain-print/sdk";
 import { PreviewStore } from "../lib/preview";
 import {
@@ -19,6 +16,12 @@ import {
 } from "../lib/jobs";
 import { formatUserError } from "../lib/errors";
 import { requiresExplicitScannerSelection, supportsRealScanOptions } from "../lib/deviceOptions";
+import {
+  fetchMockMarksPdf,
+  type ConsolePrintOptions,
+  type ConsoleScanOptions,
+  type RawCapabilities,
+} from "../lib/mockScenarios";
 
 const POLL_MS = 2500;
 const SELECTED_SCAN = "otp.selectedScan";
@@ -31,14 +34,14 @@ export interface Capabilities {
   pageSizes: string[];
   formats: string[];
   paperTrays: string[];
-  scanSources?: ApiCapabilities["scanSources"];
+  scanSources?: RawCapabilities["scanSources"];
   maxPages: number;
   mockScanScenarios?: string[];
-  printOptions?: ApiCapabilities["printOptions"];
+  printOptions?: RawCapabilities["printOptions"];
   mockPrintScenarios?: string[];
 }
 
-function normalizeCapabilities(caps: ApiCapabilities): Capabilities {
+function normalizeCapabilities(caps: RawCapabilities): Capabilities {
   const { maxPages } = caps;
   return {
     dpi: Array.isArray(caps.dpi) ? caps.dpi : [],
@@ -377,7 +380,6 @@ export function useConsole() {
 
   function onWsConnection(state: WsState) {
     const prev = wsState();
-    if (state === "unauthorized") pollingBlocked = true;
     setWsState(state);
     if (state === "connected" && prev !== "connected") {
       pollingBlocked = false;
@@ -405,7 +407,7 @@ export function useConsole() {
     previews.clear();
   });
 
-  async function submitScan(options: ScanOptions) {
+  async function submitScan(options: ConsoleScanOptions) {
     const dev = device();
     const caps = capabilities();
     if (disposed || !dev || dev.discoveryOnly || mode() !== "scan" ||
@@ -434,7 +436,7 @@ export function useConsole() {
     }
   }
 
-  async function submitPrint(pdf: Blob, options: PrintOptions) {
+  async function submitPrint(pdf: Blob, options: ConsolePrintOptions) {
     const deviceId = jobDeviceId();
     if (!deviceId || mode() !== "print" || !capabilities() || printing()) return;
     setPrinting(true);
@@ -527,10 +529,7 @@ export function useConsole() {
     selectDevice,
     device,
     capabilities,
-    origins: client.origins,
-    authorize: client.authorize,
-    revoke: client.revoke,
-    mockMarksPdf: client.mockMarksPdf,
+    mockMarksPdf: fetchMockMarksPdf,
     scanJobs,
     printJobs,
     selectedScanJobId,

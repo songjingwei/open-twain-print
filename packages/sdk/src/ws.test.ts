@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createClient } from "./client.js";
 import { createHttp } from "./http.js";
 import { createWatcher } from "./ws.js";
 
@@ -48,21 +47,10 @@ describe("ws watcher", () => {
     vi.useRealTimers();
   });
 
-  it("authenticates with ticket and forwards job events", async () => {
-    const fetchImpl = vi.fn(async (input: RequestInfo) => {
-      const url = String(input);
-      if (url.includes("/auth/ws-ticket")) {
-        return new Response(JSON.stringify({ ticket: "ws-ticket" }), {
-          status: 200,
-        });
-      }
-      throw new Error(url);
-    });
-
+  it("connects directly and forwards job events after ready", async () => {
     const http = createHttp({
       baseUrl: "http://127.0.0.1:19876",
-      console: true,
-      fetchImpl: fetchImpl as typeof fetch,
+      fetchImpl: vi.fn() as unknown as typeof fetch,
     });
 
     const events: unknown[] = [];
@@ -81,7 +69,8 @@ describe("ws watcher", () => {
     });
 
     const socket = MockWebSocket.instances[0]!;
-    expect(JSON.parse(socket.sent[0]!)).toEqual({ ticket: "ws-ticket" });
+    expect(socket.url).toBe("ws://127.0.0.1:19876/api/v1/events");
+    expect(socket.sent).toEqual([]);
 
     socket.emit("message", {
       data: JSON.stringify({ type: "ready" }),
@@ -101,50 +90,11 @@ describe("ws watcher", () => {
     expect(socket.readyState).toBe(MockWebSocket.CLOSED);
   });
 
-  it.each(["4401", "401", "403", "offline", "api401"])("stops business recovery on %s", async reason => {
+  it("schedules reconnect after socket close", async () => {
     vi.useFakeTimers();
-    const fetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
-      if (String(url).endsWith("/pair")) return Response.json({
-        origin: "https://school.example", accessToken: "private", expiresAt: "2035-01-01T00:00:00Z", scan: true, print: false,
-      });
-      expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer private");
-      if (reason === "offline") throw new TypeError("Failed to fetch");
-      if (String(url).endsWith("/devices")) return new Response(null, { status: 401 });
-      if (reason === "401" || reason === "403") return new Response(null, { status: Number(reason) });
-      return Response.json({ ticket: "short-ticket" });
-    });
-    const client = createClient({ baseUrl: "https://127.0.0.1:19876", console: false, fetch,
-      WebSocket: MockWebSocket as unknown as typeof WebSocket });
-    await client.pair("code");
-    const states: string[] = [];
-    const stop = client.watch(() => {}, state => states.push(state));
-    await vi.advanceTimersByTimeAsync(0);
-    if (reason === "4401" || reason === "api401") {
-      const socket = MockWebSocket.instances[0];
-      expect(socket.url).toBe("wss://127.0.0.1:19876/api/v1/events");
-      expect(socket.sent).toEqual(['{"ticket":"short-ticket"}']);
-      socket.emit("message", { data: '{"type":"ready"}' });
-      if (reason === "4401") socket.emit("close", { code: 4401 });
-      else await expect(client.devices()).rejects.toMatchObject({ status: 401 });
-    }
-    await vi.advanceTimersByTimeAsync(120_000);
-    expect(states.at(-1)).toBe(reason === "offline" ? "disconnected" : "unauthorized");
-    expect(fetch.mock.calls.filter(([url]) => String(url).endsWith("/ws-ticket"))).toHaveLength(reason === "offline" ? 3 : 1);
-    expect(vi.getTimerCount()).toBe(0);
-    stop();
-  });
-
-  it("stops reconnecting after unauthorized ws-ticket", async () => {
-    const fetchImpl = vi.fn(async () => {
-      return new Response(
-        JSON.stringify({ error: { code: "auth.forbidden", message: "nope" } }),
-        { status: 403 },
-      );
-    });
     const http = createHttp({
       baseUrl: "http://127.0.0.1:19876",
-      console: true,
-      fetchImpl: fetchImpl as typeof fetch,
+      fetchImpl: vi.fn() as unknown as typeof fetch,
     });
 
     const states: string[] = [];
@@ -157,11 +107,13 @@ describe("ws watcher", () => {
       },
     );
 
-    await vi.waitFor(() => {
-      expect(states).toContain("unauthorized");
-    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(MockWebSocket.instances).toHaveLength(1);
+    MockWebSocket.instances[0]!.emit("close", {});
+    expect(states.at(-1)).toBe("degraded");
 
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(MockWebSocket.instances).toHaveLength(2);
     stop();
   });
 });

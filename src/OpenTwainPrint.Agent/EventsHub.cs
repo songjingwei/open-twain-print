@@ -6,10 +6,9 @@ using OpenTwainPrint.Core;
 
 namespace OpenTwainPrint.Agent;
 
-public sealed class EventsHub(ILogger<EventsHub> logger, JobService jobs)
+public sealed class EventsHub(ILogger<EventsHub> logger)
 {
     private const int MaxTextFrameBytes = 16 * 1024;
-    private static readonly TimeSpan AuthWaitTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan IdleReceiveTimeout = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(3);
 
@@ -19,53 +18,25 @@ public sealed class EventsHub(ILogger<EventsHub> logger, JobService jobs)
     public void Publish(JobEvent jobEvent)
     {
         if (_clients.IsEmpty) return;
-        var subject = jobs.SubjectOf(jobEvent.JobId);
         var payload = JsonSerializer.Serialize(jobEvent, _json);
         foreach (var session in _clients.Values)
-        {
-            if (session.Identity is not { Valid: true } access || access.Subject != subject ||
-                !(jobEvent.Type.StartsWith("scan.", StringComparison.Ordinal) ? access.Scan : access.Print))
-                continue;
             session.EnqueueSend(payload);
-        }
     }
 
-    public async Task HandleWebSocketAsync(HttpContext context, WebSocket socket, WsTicketService tickets)
+    public async Task HandleWebSocketAsync(HttpContext context, WebSocket socket)
     {
         var sessionId = Guid.NewGuid();
         var session = new ClientSession(sessionId, socket, logger);
         try
         {
-            var ticketMessage = await session.ReceiveTextAsync(MaxTextFrameBytes, context.RequestAborted)
-                .WaitAsync(AuthWaitTimeout, context.RequestAborted);
-            if (ticketMessage is null)
-            {
-                await session.CloseAsync("auth timeout").ConfigureAwait(false);
-                return;
-            }
-
-            if (!TryParseTicketMessage(ticketMessage, out var ticket))
-            {
-                await session.CloseAsync("invalid first frame").ConfigureAwait(false);
-                return;
-            }
-
-            if (tickets.Consume(ticket!, context.Request.Headers.Origin.ToString()) is not { } access)
-            {
-                await session.CloseAsync("invalid ticket").ConfigureAwait(false);
-                return;
-            }
-
-            session.Identity = access;
             await session.SendTextAsync(JsonSerializer.Serialize(new { type = "ready" }, _json))
                 .ConfigureAwait(false);
 
             _clients[sessionId] = session;
             while (socket.State == WebSocketState.Open && !context.RequestAborted.IsCancellationRequested)
             {
-                // Cancelling ReceiveAsync directly aborts the transport before we can send 4401.
                 var message = await session.ReceiveTextAsync(MaxTextFrameBytes, context.RequestAborted)
-                    .WaitAsync(IdleReceiveTimeout, access.Ended);
+                    .WaitAsync(IdleReceiveTimeout, context.RequestAborted);
                 if (message is null)
                     break;
 
@@ -78,11 +49,7 @@ public sealed class EventsHub(ILogger<EventsHub> logger, JobService jobs)
         }
         catch (TimeoutException)
         {
-            await session.CloseAsync("timeout", session.Identity == null);
-        }
-        catch (OperationCanceledException) when (session.Identity is { Valid: false })
-        {
-            await session.CloseAsync("authorization ended");
+            await session.CloseAsync("timeout");
         }
         catch (OperationCanceledException)
         {
@@ -110,26 +77,6 @@ public sealed class EventsHub(ILogger<EventsHub> logger, JobService jobs)
         }
     }
 
-    private static bool TryParseTicketMessage(string json, out string? ticket)
-    {
-        ticket = null;
-        try
-        {
-            using var doc = JsonDocument.Parse(json);
-            if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("ticket", out var t) && t.ValueKind == JsonValueKind.String)
-            {
-                ticket = t.GetString();
-                return !string.IsNullOrWhiteSpace(ticket);
-            }
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
-
-        return false;
-    }
-
     private static bool TryParsePing(string json)
     {
         try
@@ -149,8 +96,6 @@ public sealed class EventsHub(ILogger<EventsHub> logger, JobService jobs)
     {
         private readonly SemaphoreSlim _sendLock = new(1, 1);
         private readonly byte[] _receiveBuffer = new byte[4096];
-
-        public Access? Identity { get; set; }
 
         public async Task<string?> ReceiveTextAsync(int maxBytes, CancellationToken token)
         {
@@ -184,7 +129,7 @@ public sealed class EventsHub(ILogger<EventsHub> logger, JobService jobs)
             await _sendLock.WaitAsync(sendCts.Token).ConfigureAwait(false);
             try
             {
-                if (Identity is { Valid: true } && socket.State == WebSocketState.Open)
+                if (socket.State == WebSocketState.Open)
                 {
                     await socket.SendAsync(
                         bytes,
@@ -217,15 +162,14 @@ public sealed class EventsHub(ILogger<EventsHub> logger, JobService jobs)
             }
         }
 
-        public async Task CloseAsync(string reason, bool unauthorized = true)
+        public async Task CloseAsync(string reason)
         {
             using var timeout = new CancellationTokenSource(SendTimeout);
             await _sendLock.WaitAsync(timeout.Token);
             try
             {
                 if (socket.State == WebSocketState.Open)
-                    await socket.CloseOutputAsync(unauthorized ? (WebSocketCloseStatus)4401 : WebSocketCloseStatus.PolicyViolation,
-                        reason, timeout.Token);
+                    await socket.CloseOutputAsync(WebSocketCloseStatus.PolicyViolation, reason, timeout.Token);
             }
             finally
             {

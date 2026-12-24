@@ -78,8 +78,6 @@ public sealed class RealScannerTests
         Assert.Empty(scanner.Capabilities.PaperSources);
         Assert.Empty(scanner.Capabilities.Dpi);
         Assert.Empty(scanner.Capabilities.ColorModes);
-        Assert.True(GrantAccess(scan: true).CanSee(scanner));
-        Assert.False(GrantAccess(scan: false).CanSee(scanner));
         Assert.Equal("device.capabilityMismatch", Assert.Throws<JobException>(() => scanner.Scanner.Validate(Request(scanner.DeviceId))).Code);
     }
 
@@ -370,8 +368,6 @@ public sealed class RealScannerTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
         while (!ready()) await Task.Delay(15, timeout.Token);
     }
-
-    private static Access GrantAccess(bool scan) => new(new Grant("test", scan, !scan), DateTime.MaxValue, CancellationToken.None);
 
     private static JsonElement Request(string id, string source = "flatbed", int dpi = 150, string mode = "color", string size = "A4", object? dimensions = null) =>
         JsonSerializer.SerializeToElement(new { deviceId = id, options = new
