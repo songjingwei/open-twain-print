@@ -17,6 +17,9 @@ coverage/
 # Generated console static assets
 src/OpenTwainPrint.Agent/wwwroot/
 
+# Publish artifacts
+artifacts/
+
 # IDE / env
 .vscode/
 .idea/

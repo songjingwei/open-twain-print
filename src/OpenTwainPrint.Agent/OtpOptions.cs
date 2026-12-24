@@ -15,4 +15,17 @@ public sealed class OtpOptions
             return Path.Combine(baseDir, "OpenTwainPrint");
         }
     }
+
+    public int RetentionDays
+    {
+        get
+        {
+            var raw = Environment.GetEnvironmentVariable("OTP_RETENTION_DAYS");
+            if (string.IsNullOrWhiteSpace(raw))
+                return 7;
+            if (!int.TryParse(raw, out var days) || days < 0)
+                return 7;
+            return days;
+        }
+    }
 }

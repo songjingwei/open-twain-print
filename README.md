@@ -13,7 +13,7 @@ mise exec -- dotnet run --project src/OpenTwainPrint.Agent
 ```
 
 启动后访问 **http://127.0.0.1:19876/** 即可使用内置控制台。
-数据默认保存在系统应用数据目录下的 `OpenTwainPrint`（可通过 `OTP_DATA_DIR` 覆盖）。
+数据默认保存在系统应用数据目录下的 `OpenTwainPrint`（可通过 `OTP_DATA_DIR` 覆盖）。已完成/已取消/失败的历史任务文件默认保留 7 天并自动清理（可通过 `OTP_RETENTION_DAYS` 调整，`0` 表示禁用）。
 
 ## SDK 使用
 
@@ -77,7 +77,7 @@ stop();
 ## Windows 真实扫描与打印
 
 - **扫描**：Windows x64 下通过 NAPS2.Sdk 自动发现 TWAIN、WIA 和 eSCL（AirScan）扫描仪，结果以 JPEG 逐页保存（`jpegQuality` 1–100，默认 85）。发布 Windows x64 时请保留 `NAPS2.Worker.exe`。
-- **打印**：Windows x64 下自动发现已安装的 USB / 网络打印队列并默认启用 PDF 静默打印（PDFium 300 DPI 渲染，支持 A4/A3/A5/Letter、双面、色彩与 ±10 mm 硬边距偏移补偿）。虚拟队列（如 `FILE:`、OneNote 等）保持 `discoveryOnly: true`。
+- **打印**：Windows x64 下自动发现已安装的 USB / 网络打印队列与驱动纸盒（`paperTray`），默认启用 PDF 静默打印（PDFium 300 DPI 渲染，支持 A4/A3/A5/Letter、双面、色彩与 ±10 mm 硬边距偏移补偿）。虚拟队列（如 `FILE:`、OneNote 等）保持 `discoveryOnly: true`。
 - **套印校准**：仓库内提供 A4 套印校准样张 `docs/calibration-a4.pdf`（由 `tools/Calibration.cs` 生成）。
 
 ## 本地 Mock 联调
@@ -100,9 +100,8 @@ mise exec -- pnpm test
 mise exec -- pnpm test:e2e   # 需要 Edge 或设置 OTP_BROWSER=chrome
 ```
 
-Windows x64 自包含发布：
+Windows x64 一键打包发布（输出 `artifacts/OpenTwainPrint-win-x64.zip`）：
 
 ```bash
-mise exec -- pnpm build
-mise exec -- dotnet publish src/OpenTwainPrint.Agent -c Release -r win-x64 --self-contained
+mise exec -- pnpm package:win-x64
 ```

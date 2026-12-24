@@ -484,6 +484,77 @@ internal sealed class JobRepository
         return events;
     }
 
+    public List<string> CleanupExpiredJobs(TimeSpan retention, DateTimeOffset? now = null)
+    {
+        if (retention <= TimeSpan.Zero)
+        {
+            return [];
+        }
+
+        var cutoff = (now ?? DateTimeOffset.UtcNow) - retention;
+        using var connection = Open();
+        using var select = connection.CreateCommand();
+        select.CommandText = """
+            SELECT job_id, created_at FROM jobs
+            WHERE status IN ($completed, $cancelled, $failed);
+            """;
+        select.Parameters.AddWithValue("$completed", JobStatuses.Completed);
+        select.Parameters.AddWithValue("$cancelled", JobStatuses.Cancelled);
+        select.Parameters.AddWithValue("$failed", JobStatuses.Failed);
+        using var reader = select.ExecuteReader();
+        var jobIds = new List<string>();
+        while (reader.Read())
+        {
+            if (DateTimeOffset.Parse(reader.GetString(1)) < cutoff)
+            {
+                jobIds.Add(reader.GetString(0));
+            }
+        }
+
+        reader.Close();
+        var deleted = new List<string>();
+        foreach (var jobId in jobIds)
+        {
+            using var transaction = connection.BeginTransaction();
+            using (var pages = connection.CreateCommand())
+            {
+                pages.Transaction = transaction;
+                pages.CommandText = "DELETE FROM pages WHERE job_id = $jobId;";
+                pages.Parameters.AddWithValue("$jobId", jobId);
+                pages.ExecuteNonQuery();
+            }
+
+            using (var keys = connection.CreateCommand())
+            {
+                keys.Transaction = transaction;
+                keys.CommandText = "DELETE FROM idempotency WHERE job_id = $jobId;";
+                keys.Parameters.AddWithValue("$jobId", jobId);
+                keys.ExecuteNonQuery();
+            }
+
+            using (var jobs = connection.CreateCommand())
+            {
+                jobs.Transaction = transaction;
+                jobs.CommandText = """
+                    DELETE FROM jobs
+                    WHERE job_id = $jobId AND status IN ($completed, $cancelled, $failed);
+                    """;
+                jobs.Parameters.AddWithValue("$jobId", jobId);
+                jobs.Parameters.AddWithValue("$completed", JobStatuses.Completed);
+                jobs.Parameters.AddWithValue("$cancelled", JobStatuses.Cancelled);
+                jobs.Parameters.AddWithValue("$failed", JobStatuses.Failed);
+                if (jobs.ExecuteNonQuery() > 0)
+                {
+                    deleted.Add(jobId);
+                }
+            }
+
+            transaction.Commit();
+        }
+
+        return deleted;
+    }
+
     public bool TryCancel(string kind, string jobId, out Job? job)
     {
         job = null;

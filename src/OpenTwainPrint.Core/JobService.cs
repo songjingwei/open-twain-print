@@ -131,6 +131,34 @@ public sealed class JobService
         }
     }
 
+    public int CleanupExpiredJobs(TimeSpan retention, DateTimeOffset? now = null)
+    {
+        lock (_gate)
+        {
+            var deleted = _repository.CleanupExpiredJobs(retention, now);
+            foreach (var jobId in deleted)
+            {
+                try
+                {
+                    var jobDir = SafePaths.JobDirectory(_dataDirectory, jobId);
+                    if (Directory.Exists(jobDir))
+                    {
+                        Directory.Delete(jobDir, recursive: true);
+                    }
+                }
+                catch (IOException)
+                {
+                    // Keep remaining jobs eligible for cleanup.
+                }
+                catch (UnauthorizedAccessException)
+                {
+                }
+            }
+
+            return deleted.Count;
+        }
+    }
+
     public string SubjectOf(string jobId) => _repository.SubjectOf(jobId);
 
     private void EnsureOwner(string jobId, string subject)

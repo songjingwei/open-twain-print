@@ -6,7 +6,8 @@
     "build": "pnpm -r --filter @open-twain-print/sdk --filter @open-twain-print/console run build",
     "typecheck": "pnpm -r --filter @open-twain-print/sdk --filter @open-twain-print/console run typecheck",
     "test:e2e": "pnpm --filter @open-twain-print/sdk build && node --test tests/e2e/reliability.test.mjs",
-    "test": "pnpm -r --filter @open-twain-print/sdk --filter @open-twain-print/console test"
+    "test": "pnpm -r --filter @open-twain-print/sdk --filter @open-twain-print/console test",
+    "package:win-x64": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/package-win-x64.ps1"
   },
   "devDependencies": {
     "playwright-core": "^1.66.1"
