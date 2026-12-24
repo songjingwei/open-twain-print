@@ -6,11 +6,10 @@ namespace OpenTwainPrint.Core;
 internal sealed record MockScanOptions(
     int Dpi, string ColorMode, int MockPages, int MockFaultPage, int JpegQuality, string MockScenario, MediaSize PageSize);
 
-internal sealed record MockPrintOptions(
-    string PaperTray, MediaSize MediaSize, string Scaling, (double X, double Y) OffsetMm,
-    int Copies, bool Duplex, bool Color, string MockScenario);
+internal sealed record PrintRequest(string PaperTray, MediaSize MediaSize, string Scaling,
+    (double X, double Y) OffsetMm, int Copies, bool Duplex, bool Color, string MockScenario);
 
-internal static class MockRequestValidation
+internal static class RequestValidation
 {
     public static readonly string[] AllowedScanScenarios = ["normal", "jam", "offline", "busy"];
     public static readonly string[] AllowedPrintScenarios = ["normal", "offline", "outOfPaper", "unknown", "busy"];
@@ -56,19 +55,21 @@ internal static class MockRequestValidation
         return new MockScanOptions(dpi, colorMode, mockPages, mockFaultPage, jpegQuality, scenario, pageSize);
     }
 
-    public static MockPrintOptions GetPrintOptions(JsonElement request, DeviceCapabilities caps)
+    public static PrintRequest GetPrintOptions(JsonElement request, DeviceCapabilities caps)
     {
         var options = ReadOptions(request, "paperTray", "mediaSize", "scaling", "offsetMm", "copies",
             "duplex", "color", "mockScenario");
         var media = RequireObject(options, "mediaSize", "widthMm", "heightMm");
         var offset = RequireObject(options, "offsetMm", "x", "y");
-        var settings = new MockPrintOptions(
+        if (caps.MockPrintScenarios is null && options.TryGetProperty("mockScenario", out _))
+            throw Invalid("mockScenario is only supported on simulated devices.");
+        var settings = new PrintRequest(
             RequireString(options, "paperTray"),
             ReadDimensions(media),
             RequireString(options, "scaling"),
             (RequireDouble(offset, "x"), RequireDouble(offset, "y")),
             RequireInt(options, "copies"), RequireBool(options, "duplex"), RequireBool(options, "color"),
-            ParseScenario(options, caps.MockPrintScenarios!));
+            ParseScenario(options, caps.MockPrintScenarios ?? []));
 
         var print = caps.PrintOptions!;
         RequireSupported(caps.PaperTrays.Contains(settings.PaperTray), "paperTray");

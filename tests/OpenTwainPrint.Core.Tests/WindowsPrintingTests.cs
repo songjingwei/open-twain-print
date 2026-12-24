@@ -1,0 +1,152 @@
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace OpenTwainPrint.Core.Tests;
+
+public class WindowsPrintingTests(ITestOutputHelper output)
+{
+    private static readonly MediaSize A4 = new(210, 297);
+    private static readonly PrintRequest Options = new("default", A4, "none", (0, 0), 1, false, true, "normal");
+
+    private sealed class PendingPrinter : IPrinterAdapter
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Finish { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public void Validate(JsonElement request) { }
+        public Task PrintAsync(JsonElement request, string pdfPath, Func<string, Task> pauseAsync, CancellationToken cancellationToken)
+        {
+            Started.SetResult();
+            return Finish.Task.WaitAsync(cancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task CannotCancelDuringSpoolingAndUncertainOutputIsNeverReplayed()
+    {
+        var printer = new PendingPrinter();
+        var queue = WindowsPrintQueueProvider.MapQueue("Test", "USB001", "Test", 0, 0) with
+            { DiscoveryOnly = false, Printer = printer };
+        var provider = new WindowsPrintQueueProvider(() => [queue], TimeSpan.FromSeconds(2));
+        var dir = Directory.CreateTempSubdirectory();
+        var jobs = new JobService(dir.FullName, provider);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var worker = jobs.RunAsync(stop.Token);
+        try
+        {
+            var request = JsonSerializer.SerializeToElement(new { deviceId = queue.DeviceId });
+            var pdf = MockWorksheet.CreateMarksPdf(1);
+            var active = jobs.Submit("print", "first", request, pdf);
+            await printer.Started.Task.WaitAsync(stop.Token);
+            var queued = jobs.Submit("print", "second", request, pdf);
+            Assert.Equal("cancelled", jobs.Cancel("print", queued.JobId).Status);
+            var error = Assert.Throws<JobException>(() => jobs.Cancel("print", active.JobId));
+            Assert.Equal("job.notCancellable", error.Code);
+            printer.Finish.SetException(new JobException(409, JobErrorCodes.PrintOutcomeUnknown, "Uncertain"));
+            while (jobs.Submit("print", "first", request, pdf).Status == "running")
+                await Task.Delay(20, stop.Token);
+            var retry = jobs.Submit("print", "first", request, pdf);
+            Assert.Equal(active.JobId, retry.JobId);
+            Assert.Equal("unknown", retry.Status);
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            try { await worker; } catch (OperationCanceledException) { }
+            TestDataDirectory.Delete(dir.FullName);
+        }
+    }
+
+    [Fact]
+    public void RealPrintOptionsRejectSimulationAndUnsupportedSettings()
+    {
+        var caps = new DeviceCapabilities([], [], [], [], [], ["default"], 0,
+            PrintOptions: new([A4], ["none"], new(1, 1), [false], [true], new(-10, 10)),
+            PrintPaperSizes: new([new("A4", 210, 297)], [], "driver"));
+        var fields = new Dictionary<string, object>
+        {
+            ["paperTray"] = "default", ["mediaSize"] = new { widthMm = 210, heightMm = 297 }, ["scaling"] = "none",
+            ["offsetMm"] = new { x = 0, y = 0 }, ["copies"] = 1, ["duplex"] = false, ["color"] = true
+        };
+        PrintRequest Parse() => RequestValidation.GetPrintOptions(JsonSerializer.SerializeToElement(new { options = fields }), caps);
+        Assert.Equal(Options, Parse());
+        fields["mockScenario"] = "normal";
+        Assert.Throws<JobException>(Parse);
+        fields.Remove("mockScenario");
+        fields["copies"] = 2;
+        Assert.Throws<JobException>(Parse);
+        fields["copies"] = 1;
+        fields["duplex"] = true;
+        Assert.Throws<JobException>(Parse);
+    }
+
+    [Fact]
+    public void RendersMarksAndRejectsInvalidOrWrongSizeBeforeSpooling()
+    {
+        if (!OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64) return;
+        CheckRendering();
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static void CheckRendering()
+    {
+        var bytes = MockWorksheet.CreateMarksPdf(2);
+        Assert.Throws<JobException>(() => new PdfPrintPages([1, 2], A4));
+        Assert.Throws<JobException>(() => new PdfPrintPages(bytes, new(297, 420)));
+        using var pdf = new PdfPrintPages(bytes, A4);
+        Assert.Equal(2, pdf.Count);
+        Assert.Equal(2480, pdf.Width);
+        for (int i = 0; i < pdf.Count; i++)
+        {
+            pdf.Render(i, ptr =>
+            {
+                int[] pixels = new int[pdf.Width * pdf.Height];
+                Marshal.Copy(ptr, pixels, 0, pixels.Length);
+                Assert.Contains(pixels, p => ((p >> 16) & 255) > (p & 255) + 80);
+            });
+        }
+    }
+
+    [Fact]
+    public void VirtualPdfQueueRoundTripsTwoPagesWhenRequested()
+    {
+        if (!OperatingSystem.IsWindows() || Environment.GetEnvironmentVariable("OTP_TEST_VIRTUAL_PDF") != "1") return;
+        const string name = "Microsoft Print to PDF";
+        var queue = new WindowsPrintQueueProvider().Find(WindowsPrintQueueProvider.MapQueue(name, null, null, 0, 0).DeviceId);
+        Assert.Equal("Microsoft Print To PDF", queue?.DriverName, ignoreCase: true);
+        Assert.Equal("PORTPROMPT:", queue!.QueuePort);
+        var file = Path.Combine(Path.GetTempPath(), $"otp-{Guid.NewGuid():N}.pdf");
+        try
+        {
+            using var pdf = new PdfPrintPages(MockWorksheet.CreateMarksPdf(2), A4);
+            using var dc = new WindowsPrintContext(WindowsPdfPrinter.Settings(name, Options));
+            dc.Submit(pdf, Options, CancellationToken.None, file);
+            using var result = new PdfPrintPages(File.ReadAllBytes(file), A4);
+            Assert.Equal(2, result.Count);
+            result.Render(1, ptr =>
+            {
+                var pixels = new int[2480 * 3508];
+                Marshal.Copy(ptr, pixels, 0, pixels.Length);
+                Assert.Contains(pixels, p => ((p >> 16) & 255) > (p & 255) + 80);
+            });
+        }
+        finally { File.Delete(file); }
+    }
+
+    [Fact]
+    public void ConfiguredQueueCanPrepareA4WithoutStartingAJob()
+    {
+        var name = Environment.GetEnvironmentVariable("OTP_TEST_A4_QUEUE");
+        if (!OperatingSystem.IsWindows() || string.IsNullOrEmpty(name)) return;
+        var provider = new WindowsPrintQueueProvider();
+        DeviceAdapter? device = null;
+        Assert.True(SpinWait.SpinUntil(() => (device = provider.Discover().FirstOrDefault(d => d.Name == name)) != null, 10000));
+        Assert.IsType<WindowsPdfPrinter>(device!.Printer);
+        using var dc = new WindowsPrintContext(WindowsPdfPrinter.Settings(name, Options));
+        var original = dc.Layout(Options);
+        var adjusted = dc.Layout(Options with { OffsetMm = (1, -1) });
+        output.WriteLine($"{device.Name} {device.Status} {device.Protocol} A4 {original}, +1/-1 mm {adjusted}");
+        Assert.True(adjusted.X > original.X && adjusted.Y < original.Y);
+    }
+}

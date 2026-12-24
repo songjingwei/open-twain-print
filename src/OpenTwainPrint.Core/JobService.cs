@@ -14,6 +14,7 @@ public sealed class JobService
     private sealed class ActiveExecution(CancellationTokenSource cancellation)
     {
         public CancellationTokenSource Cancellation { get; } = cancellation;
+        public bool HandingOffToPrinter { get; set; }
         public TaskCompletionSource? PauseResume { get; set; }
     }
 
@@ -207,6 +208,8 @@ public sealed class JobService
         {
             EnsureKind(kind);
             EnsureOwner(jobId, subject);
+            if (kind == JobKinds.Print && _activeJobs.TryGetValue(jobId, out var active) && active.HandingOffToPrinter)
+                throw new JobException(409, "job.notCancellable", "Check the Windows print queue before cancelling or retrying.");
             if (!_repository.TryCancel(kind, jobId, out var job) || job is null)
             {
                 var existing = job ?? _repository.GetJob(kind, jobId)
@@ -504,6 +507,15 @@ public sealed class JobService
         using var document = JsonDocument.Parse(pending.RequestJson);
         var request = document.RootElement;
 
+        if (device.IsPrintQueue)
+        {
+            // Serialize with Cancel so a job cannot be marked cancelled while Windows may print it.
+            lock (_gate)
+            {
+                token.ThrowIfCancellationRequested();
+                _activeJobs[pending.JobId].HandingOffToPrinter = true;
+            }
+        }
         await printer.PrintAsync(
             request,
             pdfPath,

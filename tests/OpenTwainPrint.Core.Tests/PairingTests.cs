@@ -167,7 +167,9 @@ public sealed class PairingTests : IAsyncLifetime
         await Send("devices/mock-printer/status", 404, A, token);
         var consoleDevices = await Body(Send("devices", 200, console: true));
         var queues = consoleDevices.EnumerateArray().Where(d => d.GetProperty("discoveryOnly").GetBoolean()).ToArray();
-        foreach (var queue in queues)
+        var enabled = consoleDevices.EnumerateArray().Where(d => !d.GetProperty("mock").GetBoolean() &&
+            d.GetProperty("canPrint").GetBoolean()).ToArray();
+        foreach (var queue in queues.Concat(enabled))
         {
             var id = queue.GetProperty("deviceId").GetString();
             await Send($"devices/{id}/status", 404, A, token);
@@ -211,7 +213,17 @@ public sealed class PairingTests : IAsyncLifetime
         Assert.Equal(new[] { false, true }, settings.GetProperty("duplex").Deserialize<bool[]>());
         Assert.Equal(new[] { true, false }, settings.GetProperty("color").Deserialize<bool[]>());
         var printDevices = await Body(Send("devices", 200, A, print));
-        Assert.Equal(queues.Length + 2, printDevices.GetArrayLength());
+        Assert.Equal(queues.Length + enabled.Length + 2, printDevices.GetArrayLength());
+        foreach (var queue in enabled)
+        {
+            var id = queue.GetProperty("deviceId").GetString();
+            var listed = Assert.Single(printDevices.EnumerateArray(), d => d.GetProperty("deviceId").GetString() == id);
+            Assert.True(listed.GetProperty("canPrint").GetBoolean());
+            Assert.False(listed.GetProperty("discoveryOnly").GetBoolean());
+            var capabilities = await Body(Send($"devices/{id}/capabilities", 200, A, print));
+            Assert.True(capabilities.TryGetProperty("printOptions", out _));
+            Assert.Equal(JsonValueKind.Null, capabilities.GetProperty("mockPrintScenarios").ValueKind);
+        }
         Assert.All(printDevices.EnumerateArray(), d => Assert.False(d.GetProperty("canScan").GetBoolean()));
         foreach (var scanner in devices.EnumerateArray().Where(d => !d.GetProperty("mock").GetBoolean()))
         {

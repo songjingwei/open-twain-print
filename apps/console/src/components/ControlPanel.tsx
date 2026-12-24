@@ -109,7 +109,9 @@ export const ControlPanel: Component<{
   const isMockDevice = () => props.c.device()?.mock === true;
   const canSubmitScan = () => !props.c.refreshingDevices() &&
     !scanSubmitBlockedReason(props.c.capabilities(), isMockDevice(), scanForm().paperSource);
-  const canSubmitPrint = () =>
+  const supportsA4 = () => props.c.device()?.mock !== false || props.c.capabilities()?.printOptions?.mediaSizes
+    .some(size => size.widthMm === 210 && size.heightMm === 297);
+  const canSubmitPrint = () => !props.c.refreshingDevices() && supportsA4() &&
     !!props.pdf && !!props.c.capabilities() && !fileError() && !pdfValidating();
 
   const primaryDisabled = () => {
@@ -125,7 +127,8 @@ export const ControlPanel: Component<{
       return dev && requiresExplicitScannerSelection(dev) ? "开始真实扫描" : "开始扫描";
     }
     if (printBusy()) return "提交中…";
-    return isMockDevice() ? "提交模拟打印" : "提交打印";
+    if (jobUnavailable()) return "提交打印";
+    return isMockDevice() ? "提交模拟打印" : !supportsA4() ? "需要支持 A4 的设备" : "提交真实打印";
   };
 
   const mockCtx = () => {
@@ -154,10 +157,9 @@ export const ControlPanel: Component<{
     }
     const file = props.pdf;
     if (!file) return;
-    void props.c.submitPrint(
-      file,
-      printOptionsFromForm(props.printForm, ctx),
-    );
+    const options = printOptionsFromForm(props.printForm, ctx);
+    if (!ctx.mockDevice && !window.confirm(`确认在 ${props.c.device()?.name} 上打印 ${file.name}？\nA4 原尺寸，单面${options.color ? "彩色" : "黑白"}，1 份。提交后请在 Windows 队列中核对出纸情况。`)) return;
+    void props.c.submitPrint(file, options);
   };
 
   return (

@@ -42,7 +42,7 @@ export async function connect(input: HTMLInputElement, show: (message: string) =
 
 ### 按设备能力设置每个任务
 
-配对后用 `client.discover()` 刷新设备，`client.devices()` 只读当前列表。示例只允许明确支持当前功能的设备提交任务。获得打印权限后，还可在打印设备列表选择标有「只读队列」的设备查看纸型，`discoveryOnly` 队列不开放任务表单。真机必须由用户明确选中，提交前再确认。Windows 扫描仪的 `protocol` 可为 `twain`、`wia` 或 `escl`，同一台机器可按协议分别列出。使用返回的 `deviceId`，不要用 IP、驱动名或硬件编号代替。Windows 打印队列目前仅供发现，不能提交任务。
+配对后用 `client.discover()` 刷新设备，`client.devices()` 只读当前列表。示例只允许明确支持当前功能的设备提交任务。获得打印权限后，还可在打印设备列表选择标有「只读队列」的设备查看纸型，`discoveryOnly` 队列不开放任务表单。真机必须由用户明确选中，提交前再确认。Windows 扫描仪的 `protocol` 可为 `twain`、`wia` 或 `escl`，同一台机器可按协议分别列出。使用返回的 `deviceId`，不要用 IP、驱动名或硬件编号代替。Windows 队列默认只读。Agent 可以用 `OTP_PRINT_QUEUE` 启用一个队列。仅 `canPrint: true` 且非只读的设备可以接收打印任务。真实队列使用 `paperTray: "default"`、`scaling: "none"` 和 `copies: 1`，显式传入纸盒以覆盖 SDK 的模拟设备默认值。PDF 必须为 1–50 页同尺寸竖版，所有页均须匹配 `mediaSize`。进入 Windows 执行阶段后请在系统队列管理作业。`completed` 表示 Windows 已接收，仍需核对实际出纸。
 
 下面的 `ui` 代表业务项目的选择框和数字输入控件，`choose` 返回用户选中的原始值，`number` 按含端点的范围校验，质量和份数取整数。完整的浏览器实现见 [business.js](example/business.js)。切换设备时清空旧设置并丢弃迟到的能力响应。切换纸源时重新加载该源的 DPI、色彩和纸型，切换纸型或范围时清空自定义宽高。
 

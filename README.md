@@ -1,6 +1,6 @@
 # OpenTwainPrint
 
-本项目通过环回地址提供 HTTP API、WebSocket 事件与三台 Mock 设备，用于本机联调扫描和打印任务。Windows 下通过 NAPS2.Sdk 接入扫描仪，已安装的 Windows 打印队列仅供查看。控制台静态资源由 Agent 同源托管（`pnpm build` 输出到 `src/OpenTwainPrint.Agent/wwwroot`，该目录不入库）。
+本项目通过环回地址提供 HTTP API、WebSocket 事件与三台 Mock 设备，用于本机联调扫描和打印任务。Windows x64 下通过 NAPS2.Sdk 接入扫描仪，并可按队列名称启用 Windows PDF 静默打印。控制台静态资源由 Agent 同源托管（`pnpm build` 输出到 `src/OpenTwainPrint.Agent/wwwroot`，该目录不入库）。
 
 > **数据与隐私**：Agent 将 PDF 与扫描页保存在本机数据目录（见 `OTP_DATA_DIR`）。获得扫描权限的站点可下载其来源的扫描页。请勿使用真实学生个人信息、试卷原件或其它敏感生产数据做联调。
 
@@ -30,7 +30,7 @@
 2. 打开控制台的「扫描」页，点击「刷新设备」，手动选择扫描仪。协议名称用于区分连接方式。同一台复合机可能通过多个驱动或协议出现，请勿通过不同条目同时操作同一台机器。
 3. 使用不含个人信息的 A4 样张，按设备报告的能力选择进纸方式、分辨率和色彩模式。先核对设备名称，再点击「开始真实扫描」。扫描结果以 JPEG 逐页保存。模拟页数和故障参数仅用于 Mock 设备。
 
-使用 eSCL 时，灰度和彩色扫描默认向设备请求 JPEG。纯黑白（`blackWhite`）仍按 1 位黑白模式请求扫描，NAPS2.Sdk 1.6.1 在所选配置支持 PNG 时请求 PNG，否则请求 PDF。处理 PDF 需要 PDFium，当前项目未随附该依赖，缺少它时扫描会失败。所有成功的扫描页最终都保存为 JPEG，`jpegQuality` 控制最终编码质量（1–100，默认 85）。
+使用 eSCL 时，灰度和彩色扫描默认向设备请求 JPEG。纯黑白（`blackWhite`）仍按 1 位黑白模式请求扫描，NAPS2.Sdk 1.6.1 在所选配置支持 PNG 时请求 PNG，否则请求 PDF。打印已引入 Windows PDFium 运行库。eSCL 的 PDF 解码仍需在目标设备验证 NAPS2 的加载配置。所有成功的扫描页最终都保存为 JPEG，`jpegQuality` 控制最终编码质量（1–100，默认 85）。
 
 `GET /api/v1/health` 在 Windows x64 上返回 `mode: "hybrid"`，表示支持真实扫描和模拟设备，其他平台仍返回 `mock`。设备是否可用请以发现结果和能力为准。
 
@@ -38,9 +38,25 @@
 
 发布 Windows x64 版本时请保留 `NAPS2.Worker.exe`，供 TWAIN 调用 32 位驱动。发行前需核对 [NAPS2.Sdk 及相关依赖的许可证](docs/technical-design.md#3-适配器与平台策略)。
 
+## Windows PDF 静默打印
+
+默认所有 Windows 队列只读。先在 PowerShell 用 `Get-Printer` 核对名称。示例命令只为本次 Agent 进程指定一个已安装的网络或 USB 队列，按实际名称替换。启动不会提交打印任务。
+
+```powershell
+mise exec -- pnpm build
+$env:OTP_PRINT_QUEUE = 'iR-ADV C3530 III'
+mise exec -- dotnet run --project src/OpenTwainPrint.Agent
+```
+
+启用前检查控制台的业务站点授权。所有已获打印权限的站点都可通过 API 向该队列提交作业，控制台确认框只保护控制台操作。停止 Agent 后运行 `Remove-Item Env:OTP_PRINT_QUEUE` 并重新启动即可恢复只读。
+
+1. 在控制台选择「打印」，刷新设备，手动选择目标打印机。先用一页无敏感信息的竖版 A4 PDF 和空白纸测试。确认设备、文件、进纸方向和驱动默认纸盒后点击「提交真实打印」。
+2. 控制台按单面、1 份、驱动支持时彩色、原尺寸打印。SDK 还可按能力选择 A3、A5、Letter、黑白或长边双面。仅支持 1–50 页同尺寸竖版 PDF，每页与所选尺寸偏差最多 0.5 mm。PDFium 按 300 DPI 渲染。偏移范围 ±10 mm，正值向右、向下。已补偿驱动报告的左、上硬边距，超出可打印区域的内容会被裁切。
+3. `completed` 表示 Windows 接收作业，实体出纸、缺纸恢复和取消状态请在 Windows 队列及设备上核对。进入真机执行阶段后 Agent 拒绝取消。开始提交后遇到错误会报告 `unknown`，禁止自动重打。
+
 ## Windows 打印队列发现
 
-打开控制台的「打印」页并点击「刷新设备」。从「发现的队列（仅查看）」选择 Windows 已安装的打印队列，可查看名称、队列状态和可用的驱动信息。Agent 根据端口等信息推断连接类型和协议，无法确定时显示未知或省略。队列状态由 Windows 报告，不能证明实体设备可达。枚举超时时会沿用上次成功的结果，首次枚举尚未完成时可能只显示 Mock 设备。`discoveryOnly: true` 表示仅供查看，控制台会禁用作业提交。Mock 设备仍可独立选择并执行模拟任务。本期未实现真机打印或网络打印机主动搜索。
+打开控制台的「打印」页并点击「刷新设备」。从「发现的队列（仅查看）」选择 Windows 已安装的打印队列，可查看名称、队列状态和可用的驱动信息。Agent 根据端口等信息推断连接类型和协议，无法确定时显示未知或省略。队列状态由 Windows 报告，不能证明实体设备可达。枚举超时时会沿用上次成功的结果，首次枚举尚未完成时可能只显示 Mock 设备。`discoveryOnly: true` 表示仅供查看，控制台会禁用作业提交。Mock 设备仍可独立选择并执行模拟任务。本期未实现网络打印机主动搜索。
 
 查询已安装队列的能力时，Agent 按需读取 Windows 驱动返回的命名纸型和毫米尺寸。对有明确 IPP/IPPS 端口或能通过 WSD 端口 UUID 定位到设备局域网地址的队列，还会发送只读 IPP `Get-Printer-Attributes` 请求。业务示例按来源分别列出 `printPaperSizes` 中的预置和自定义范围。两者的名称、精度和可用范围可能不同。某一来源超时或失败时仍可查看另一来源。仅有驱动的最大和最小纸张信息无法确认支持自定义尺寸。
 
@@ -91,7 +107,7 @@ await client.print(marks, { deviceId: printer.deviceId });
 
 ## 尚未实现
 
-- Windows 真机打印执行、IPP 打印作业提交、扫描与打印的真机验收
+- IPP 直接提交、打印机出纸状态跟踪、扫描与打印的真机验收
 - 生产级安全、证书部署与安装分发
 
 详见 `docs/technical-design.md`。
@@ -140,6 +156,10 @@ mise exec -- dotnet run --project src/OpenTwainPrint.Agent
 mise exec -- dotnet test OpenTwainPrint.slnx
 mise exec -- pnpm test
 ```
+
+### Windows 打印验证
+
+`dotnet test` 在 Windows x64 上会渲染样张。额外设置 `OTP_TEST_VIRTUAL_PDF=1` 时会通过本机 Microsoft Print to PDF 虚拟队列回读两页测试文件。将 `OTP_TEST_A4_QUEUE` 与 `OTP_PRINT_QUEUE` 设为同一个支持 A4 彩色的队列名可检测驱动边距和偏移，不向该队列发作业。
 
 ### 端到端可靠性测试
 

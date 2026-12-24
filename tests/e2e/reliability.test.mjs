@@ -101,6 +101,48 @@ test('Mock Agent reliability', async t => {
       await page.close();
     });
 
+    await t.test('require confirmation for a physical queue and send only real options', async () => {
+      const page = await browser.newPage();
+      const queue = { deviceId: 'test-real', name: 'Test printer', mock: false, canPrint: true, canScan: false, status: 'online' };
+      await page.route('**/devices/discover', async route => {
+        const response = await route.fetch();
+        await route.fulfill({ response, json: [queue, ...await response.json()] });
+      });
+      await page.route('**/devices/test-real/capabilities', route => route.fulfill({ json: {
+        paperTrays: ['default'], printOptions: { mediaSizes: [{ widthMm: 210, heightMm: 297 }], color: [false] },
+      } }));
+      const posts = [];
+      await page.route('**/print/jobs', route => {
+        if (route.request().method() !== 'POST') return route.continue();
+        posts.push(route.request().postDataBuffer().toString());
+        return route.fulfill({ status: 409, json: { error: { code: 'device.busy', message: 'Busy' } } });
+      });
+      await page.goto(url);
+      await page.locator('#ctl-tab-print').click();
+      const picker = page.getByLabel('选择打印设备');
+      await picker.waitFor();
+      assert.notEqual(await picker.inputValue(), queue.deviceId);
+      await picker.selectOption(queue.deviceId);
+      await page.locator('input[type=file]').setInputFiles({
+        name: 'sample.pdf', mimeType: pdf.type, buffer: Buffer.from(await pdf.arrayBuffer()),
+      });
+      const submit = page.getByRole('button', { name: '提交真实打印', disabled: false });
+      let message;
+      page.once('dialog', dialog => { message = dialog.message(); return dialog.dismiss(); });
+      await submit.click();
+      assert.match(message, /Test printer.*sample.pdf/);
+      assert.equal(posts.length, 0);
+      page.once('dialog', dialog => dialog.accept());
+      const response = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/print/jobs'));
+      await submit.click();
+      await response;
+      assert.equal(posts.length, 1);
+      assert.match(posts[0], /"paperTray":"default"/);
+      assert.match(posts[0], /"color":false/);
+      assert.doesNotMatch(posts[0], /mockScenario/);
+      await page.close();
+    });
+
     await t.test('refresh a read-only queue without losing the selected scanner', async () => {
       const page = await browser.newPage();
       const queue = {

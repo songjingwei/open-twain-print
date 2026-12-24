@@ -54,7 +54,7 @@ public sealed class PaperSizeTests
                 scaling = "fit", offsetMm = new { x = 0, y = 0 }, copies = 1, duplex = false, color = true,
             } });
             printer.Printer!.Validate(request);
-            Assert.Equal(size, MockRequestValidation.GetPrintOptions(request, printer.Capabilities).MediaSize);
+            Assert.Equal(size, RequestValidation.GetPrintOptions(request, printer.Capabilities).MediaSize);
         }
     }
 

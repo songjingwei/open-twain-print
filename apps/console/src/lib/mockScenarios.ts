@@ -79,6 +79,9 @@ export function jobErrorLabel(code: string | null | undefined): string | null {
     "device.offline": "设备离线",
     "device.outOfPaper": "缺纸",
     "device.busy": "设备忙",
+    "print.invalidPdf": "请选择可读取的 1–50 页 PDF",
+    "print.pageSizeMismatch": "PDF 页面尺寸或方向与所选纸张不符",
+    "print.queueUnavailable": "请检查 Windows 打印队列和驱动状态",
     "print.outcomeUnknown": "打印结果未知",
   };
   return (Object.hasOwn(map, code) ? map[code] : undefined) ?? apiErrorLabel(code) ?? code;

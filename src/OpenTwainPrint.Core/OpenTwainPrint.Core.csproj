@@ -9,6 +9,8 @@
     <InternalsVisibleTo Include="OpenTwainPrint.Core.Tests" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="bblanchon.PDFium.Win32" Version="162.0.8230" />
+    <PackageReference Include="System.Drawing.Common" Version="10.0.13" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.13" />
     <PackageReference Include="NAPS2.Sdk" Version="1.6.1" />
     <PackageReference Include="NAPS2.Images.Gdi" Version="1.6.1" />

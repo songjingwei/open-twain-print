@@ -25,8 +25,8 @@ public sealed class MockDeviceProvider : IDeviceProvider
             Formats: ["jpeg"],
             PaperTrays: ["byPassTray", "tray-1"],
             MaxPages: MockWorksheet.MaxPages,
-            MockScanScenarios: MockRequestValidation.AllowedScanScenarios,
-            MockPrintScenarios: MockRequestValidation.AllowedPrintScenarios,
+            MockScanScenarios: RequestValidation.AllowedScanScenarios,
+            MockPrintScenarios: RequestValidation.AllowedPrintScenarios,
             ScanSources: [feeder],
             JpegQualityRange: new(1, 100),
             PrintOptions: new(media, ["none", "fit"], new(1, 99),
@@ -62,13 +62,13 @@ internal sealed class MockScannerAdapter(DeviceCapabilities capabilities) : ISca
 {
     private const int PageDelayMs = 220;
 
-    public void Validate(JsonElement request) => _ = MockRequestValidation.GetScanOptions(request, capabilities);
+    public void Validate(JsonElement request) => _ = RequestValidation.GetScanOptions(request, capabilities);
 
     public async IAsyncEnumerable<byte[]> ScanAsync(
         JsonElement request,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        var options = MockRequestValidation.GetScanOptions(request, capabilities);
+        var options = RequestValidation.GetScanOptions(request, capabilities);
         for (var sequence = 1; sequence <= options.MockPages; sequence++)
         {
             if (sequence == options.MockFaultPage && options.MockScenario is "jam")
@@ -95,7 +95,7 @@ internal sealed class MockScannerAdapter(DeviceCapabilities capabilities) : ISca
 
 internal sealed class MockPrinterAdapter(DeviceCapabilities capabilities) : IPrinterAdapter
 {
-    public void Validate(JsonElement request) => _ = MockRequestValidation.GetPrintOptions(request, capabilities);
+    public void Validate(JsonElement request) => _ = RequestValidation.GetPrintOptions(request, capabilities);
 
     public async Task PrintAsync(
         JsonElement request,
@@ -104,7 +104,7 @@ internal sealed class MockPrinterAdapter(DeviceCapabilities capabilities) : IPri
         CancellationToken cancellationToken)
     {
         _ = pdfPath;
-        var options = MockRequestValidation.GetPrintOptions(request, capabilities);
+        var options = RequestValidation.GetPrintOptions(request, capabilities);
         if (options.MockScenario is "offline")
         {
             throw new JobException(409, JobErrorCodes.DeviceOffline, "Mock printer is offline.");

@@ -108,8 +108,8 @@ public sealed class JobServiceTests : IAsyncLifetime
         var repository = new JobRepository(Path.Combine(_dataDir, "otp.db"));
         var stored = Parse(repository.GetRequestJson(job.JobId)!);
         var device = new MockDeviceProvider().Find("mock-01")!;
-        Assert.Equal(new MockPrintOptions("tray-1", new(148, 210), "fit", (-1.5, 10), 2, true, false, "normal"),
-            MockRequestValidation.GetPrintOptions(stored, device.Capabilities));
+        Assert.Equal(new PrintRequest("tray-1", new(148, 210), "fit", (-1.5, 10), 2, true, false, "normal"),
+            RequestValidation.GetPrintOptions(stored, device.Capabilities));
         device.Printer!.Validate(Metadata(99));
     }
 

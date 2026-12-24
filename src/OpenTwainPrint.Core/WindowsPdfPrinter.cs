@@ -1,0 +1,64 @@
+using System.Drawing.Printing;
+using System.Runtime.Versioning;
+using System.Text.Json;
+
+namespace OpenTwainPrint.Core;
+
+[SupportedOSPlatform("windows")]
+internal sealed class WindowsPdfPrinter(string name, string status, DeviceCapabilities caps) : IPrinterAdapter
+{
+    private static readonly (PaperKind Kind, PaperSizeInfo Size)[] Supported =
+    [
+        (PaperKind.A4, new("A4", 210, 297)), (PaperKind.A3, new("A3", 297, 420)),
+        (PaperKind.A5, new("A5", 148, 210)), (PaperKind.Letter, new("Letter", 215.9, 279.4))
+    ];
+
+    internal static DeviceAdapter Enable(DeviceAdapter queue)
+    {
+        try
+        {
+            var printer = new PrinterSettings { PrinterName = queue.Name };
+            if (!printer.IsValid) return queue;
+            var papers = printer.PaperSizes.Cast<PaperSize>().Select(p => p.Kind).ToHashSet();
+            var sizes = Supported.Where(p => papers.Contains(p.Kind)).Select(p => p.Size).ToArray();
+            if (sizes.Length == 0) return queue;
+            var caps = queue.Capabilities with
+            {
+                PaperTrays = ["default"],
+                PrintPaperSizes = new(sizes, [], "driver"),
+                PrintOptions = new(sizes.Select(p => new MediaSize(p.WidthMm, p.HeightMm)).ToArray(),
+                    ["none"], new(1, 1), printer.CanDuplex ? [false, true] : [false],
+                    printer.SupportsColor ? [true, false] : [false], new(-10, 10))
+            };
+            return queue with { DiscoveryOnly = false, Capabilities = caps, Printer = new WindowsPdfPrinter(queue.Name, queue.Status, caps) };
+        }
+        catch (Exception) { return queue; } // A driver failure must not hide the other queues.
+    }
+
+    public void Validate(JsonElement request) => _ = RequestValidation.GetPrintOptions(request, caps);
+
+    internal static PrinterSettings Settings(string name, PrintRequest options)
+    {
+        var printer = new PrinterSettings { PrinterName = name, Copies = 1, PrintToFile = false };
+        if (!printer.IsValid || (options.Duplex && !printer.CanDuplex) || (options.Color && !printer.SupportsColor))
+            throw new JobException(409, "device.capabilityMismatch", "Printer settings changed.");
+        var kind = Supported.Single(p => p.Size.WidthMm == options.MediaSize.WidthMm && p.Size.HeightMm == options.MediaSize.HeightMm).Kind;
+        printer.Duplex = options.Duplex ? Duplex.Vertical : Duplex.Simplex;
+        var page = printer.DefaultPageSettings;
+        page.PaperSize = printer.PaperSizes.Cast<PaperSize>().First(p => p.Kind == kind);
+        page.Landscape = false;
+        page.Color = options.Color;
+        return printer;
+    }
+
+    public Task PrintAsync(JsonElement request, string pdfPath, Func<string, Task> pauseAsync, CancellationToken cancellationToken)
+    {
+        var options = RequestValidation.GetPrintOptions(request, caps);
+        if (status is "offline" or "error" or "paused")
+            throw new JobException(409, status == "offline" ? JobErrorCodes.DeviceOffline : "print.queueUnavailable", "Check the Windows print queue.");
+        using var pdf = new PdfPrintPages(File.ReadAllBytes(pdfPath), options.MediaSize);
+        using var output = new WindowsPrintContext(Settings(name, options));
+        output.Submit(pdf, options, cancellationToken);
+        return Task.CompletedTask;
+    }
+}

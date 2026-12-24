@@ -189,7 +189,7 @@ const AppShell: Component<{ c: ConsoleStore }> = (props) => {
                       onChange={(e) => props.c.selectDevice(e.currentTarget.value)}
                     >
                       <Show when={!props.c.device()}>
-                        <option value="" disabled selected>请选择扫描设备</option>
+                        <option value="" disabled selected>请选择{mode() === "scan" ? "扫描" : "打印"}设备</option>
                       </Show>
                       <For each={deviceGroups}>
                         {(group) => {
@@ -230,7 +230,7 @@ const AppShell: Component<{ c: ConsoleStore }> = (props) => {
                     <Show when={dev().discoveryOnly || dev().mock || (mode() === "scan" && requiresExplicitScannerSelection(dev()))}>
                       <p class="otp-deviceHint">
                         {dev().discoveryOnly ? "仅供查看 · 无法提交作业"
-                          : dev().mock ? "模拟设备，不会实际扫描或打印" : "扫描会操作所选的真实设备"}
+                          : dev().mock ? "模拟设备，不会实际扫描或打印" : mode() === "print" ? "真实打印会出纸，请核对设备和纸张" : "扫描会操作所选的真实设备"}
                       </p>
                     </Show>
                     <dl class="otp-deviceMeta">

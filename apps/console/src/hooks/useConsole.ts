@@ -34,6 +34,7 @@ export interface Capabilities {
   scanSources?: ApiCapabilities["scanSources"];
   maxPages: number;
   mockScanScenarios?: string[];
+  printOptions?: ApiCapabilities["printOptions"];
   mockPrintScenarios?: string[];
 }
 
@@ -49,6 +50,7 @@ function normalizeCapabilities(caps: ApiCapabilities): Capabilities {
     scanSources: caps.scanSources === undefined ? undefined : Array.isArray(caps.scanSources) ? caps.scanSources : [],
     maxPages: maxPages && Number.isSafeInteger(maxPages) && maxPages > 0 ? maxPages : 50,
     mockScanScenarios: caps.mockScanScenarios,
+    printOptions: caps.printOptions,
     mockPrintScenarios: caps.mockPrintScenarios,
   };
 }
@@ -83,7 +85,8 @@ export function useConsole() {
     const list = availableDevices();
     const selected = list.find((dev) => dev.deviceId === selectedIds()[mode()]);
     if (mode() === "print") {
-      return selected ?? list.find((dev) => !dev.discoveryOnly) ?? list[0] ?? null;
+      return selected ?? list.find((dev) => !dev.discoveryOnly && dev.mock !== false)
+        ?? list.find((dev) => dev.discoveryOnly) ?? null;
     }
     if (selected && (!requiresExplicitScannerSelection(selected) ||
       selected.deviceId === confirmedScannerId())) return selected;

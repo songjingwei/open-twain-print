@@ -75,8 +75,13 @@ public sealed class WindowsPrintQueueProvider : IDeviceProvider
             var name = Marshal.PtrToStringUni(queue.PrinterName);
             if (!string.IsNullOrWhiteSpace(name))
             {
-                devices.Add(MapQueue(name, Marshal.PtrToStringUni(queue.PortName),
-                    Marshal.PtrToStringUni(queue.DriverName), queue.Attributes, queue.Status));
+                var device = MapQueue(name, Marshal.PtrToStringUni(queue.PortName),
+                    Marshal.PtrToStringUni(queue.DriverName), queue.Attributes, queue.Status);
+                if (OperatingSystem.IsWindows() && RuntimeInformation.ProcessArchitecture == Architecture.X64 &&
+                    device.ConnectionType is "network" or "usb" &&
+                    name.Equals(Environment.GetEnvironmentVariable("OTP_PRINT_QUEUE"), StringComparison.OrdinalIgnoreCase))
+                    device = WindowsPdfPrinter.Enable(device);
+                devices.Add(device);
             }
         }
 

@@ -69,7 +69,7 @@ export function printOptionsFromForm(
     offsetMm: printOffsetFromForm(form),
     copies: 1,
     duplex: false,
-    color: true,
+    color: ctx?.caps?.printOptions?.color.includes(true) ?? true,
   };
   if (!ctx?.mockDevice) return base;
   const scenarios = declaredMockScenarios(ctx.mockPrintScenarios);
@@ -97,7 +97,7 @@ export const PrintPanel: Component<{
 
   const trayId = () =>
     resolvedPrintPaperTray(props.c.capabilities() ?? null);
-  const trayLabel = () => protocolLabel(trayId());
+  const trayLabel = () => trayId() === "default" ? "驱动默认" : protocolLabel(trayId());
 
   const scenarioChoices = () =>
     props.c.device()?.mock === true
@@ -198,7 +198,10 @@ export const PrintPanel: Component<{
   return (
     <div class="ctl-print">
       <p class="ctl-hint">
-        A4 原尺寸、单面彩色；纸盒 {trayLabel()}。偏移 ±10 mm。
+        A4 原尺寸、单面{props.c.capabilities()?.printOptions?.color.includes(true) === false ? "黑白" : "彩色"}，纸盒 {trayLabel()}。偏移 ±10 mm。
+        <Show when={props.c.device()?.mock === false && !props.c.device()?.discoveryOnly}>
+          仅支持 1–50 页竖版 A4。任务完成表示 Windows 已接收，请核对实际出纸。
+        </Show>
       </p>
 
       <div
