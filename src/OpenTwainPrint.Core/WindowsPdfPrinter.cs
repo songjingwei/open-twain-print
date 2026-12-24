@@ -7,11 +7,26 @@ namespace OpenTwainPrint.Core;
 [SupportedOSPlatform("windows")]
 internal sealed class WindowsPdfPrinter(string name, string status, DeviceCapabilities caps) : IPrinterAdapter
 {
+    private const string DefaultTray = "default";
+
     private static readonly (PaperKind Kind, PaperSizeInfo Size)[] Supported =
     [
         (PaperKind.A4, new("A4", 210, 297)), (PaperKind.A3, new("A3", 297, 420)),
         (PaperKind.A5, new("A5", 148, 210)), (PaperKind.Letter, new("Letter", 215.9, 279.4))
     ];
+
+    internal static string[] NormalizePaperTrays(IEnumerable<string?> sourceNames)
+    {
+        var trays = new List<string> { DefaultTray };
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { DefaultTray };
+        foreach (var raw in sourceNames)
+        {
+            var trimmed = raw?.Trim();
+            if (!string.IsNullOrEmpty(trimmed) && seen.Add(trimmed))
+                trays.Add(trimmed);
+        }
+        return trays.ToArray();
+    }
 
     internal static DeviceAdapter Enable(DeviceAdapter queue)
     {
@@ -22,9 +37,10 @@ internal sealed class WindowsPdfPrinter(string name, string status, DeviceCapabi
             var papers = printer.PaperSizes.Cast<PaperSize>().Select(p => p.Kind).ToHashSet();
             var sizes = Supported.Where(p => papers.Contains(p.Kind)).Select(p => p.Size).ToArray();
             if (sizes.Length == 0) return queue;
+            var trays = NormalizePaperTrays(printer.PaperSources.Cast<PaperSource>().Select(s => s.SourceName));
             var caps = queue.Capabilities with
             {
-                PaperTrays = ["default"],
+                PaperTrays = trays,
                 PrintPaperSizes = new(sizes, [], "driver"),
                 PrintOptions = new(sizes.Select(p => new MediaSize(p.WidthMm, p.HeightMm)).ToArray(),
                     ["none"], new(1, 1), printer.CanDuplex ? [false, true] : [false],
@@ -46,6 +62,13 @@ internal sealed class WindowsPdfPrinter(string name, string status, DeviceCapabi
         printer.Duplex = options.Duplex ? Duplex.Vertical : Duplex.Simplex;
         var page = printer.DefaultPageSettings;
         page.PaperSize = printer.PaperSizes.Cast<PaperSize>().First(p => p.Kind == kind);
+        if (!string.Equals(options.PaperTray, DefaultTray, StringComparison.OrdinalIgnoreCase))
+        {
+            var source = printer.PaperSources.Cast<PaperSource>()
+                .FirstOrDefault(s => string.Equals(s.SourceName?.Trim(), options.PaperTray, StringComparison.OrdinalIgnoreCase))
+                ?? throw new JobException(409, "device.capabilityMismatch", "Printer paper tray is not available.");
+            page.PaperSource = source;
+        }
         page.Landscape = false;
         page.Color = options.Color;
         return printer;

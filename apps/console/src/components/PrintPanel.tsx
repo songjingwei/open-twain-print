@@ -17,6 +17,7 @@ import { A4 } from "../lib/overlayGeometry";
 export type PrintFormState = {
   offsetX: number;
   offsetY: number;
+  paperTray?: string;
   mockScenario: MockPrintScenario | "";
 };
 
@@ -56,6 +57,15 @@ export function printOffsetFromForm(form: PrintFormState): PrintOffsetMm {
   return { x: clampOffset(form.offsetX), y: clampOffset(form.offsetY) };
 }
 
+function selectedPaperTray(
+  form: PrintFormState,
+  caps: import("../hooks/useConsole").Capabilities | null,
+): string {
+  const trays = caps?.paperTrays ?? [];
+  if (form.paperTray && trays.includes(form.paperTray)) return form.paperTray;
+  return resolvedPrintPaperTray(caps);
+}
+
 export function printOptionsFromForm(
   form: PrintFormState,
   ctx?: {
@@ -65,7 +75,7 @@ export function printOptionsFromForm(
   },
 ): ConsolePrintOptions {
   const base: ConsolePrintOptions = {
-    paperTray: resolvedPrintPaperTray(ctx?.caps ?? null),
+    paperTray: selectedPaperTray(form, ctx?.caps ?? null),
     mediaSize: { ...A4 },
     scaling: "none",
     offsetMm: printOffsetFromForm(form),
@@ -97,9 +107,10 @@ export const PrintPanel: Component<{
   const [dragOver, setDragOver] = createSignal(false);
   let pickSeq = 0;
 
-  const trayId = () =>
-    resolvedPrintPaperTray(props.c.capabilities() ?? null);
-  const trayLabel = () => trayId() === "default" ? "驱动默认" : protocolLabel(trayId());
+  const trayChoices = () => props.c.capabilities()?.paperTrays ?? [];
+  const trayId = () => selectedPaperTray(props.form, props.c.capabilities() ?? null);
+  const formatTray = (id: string) => id === "default" ? "驱动默认" : protocolLabel(id);
+  const trayLabel = () => formatTray(trayId());
 
   const scenarioChoices = () =>
     props.c.device()?.mock === true
@@ -107,6 +118,10 @@ export const PrintPanel: Component<{
       : null;
 
   createEffect(() => {
+    const trays = trayChoices();
+    if (props.form.paperTray && !trays.includes(props.form.paperTray)) {
+      props.onChange({ paperTray: undefined });
+    }
     if (!props.c.device()?.mock) {
       if (props.form.mockScenario) {
         props.onChange({ mockScenario: "" });
@@ -319,6 +334,26 @@ export const PrintPanel: Component<{
             </p>
           )}
         </Show>
+      </Show>
+
+      <Show when={trayChoices().length > 1}>
+        <div class="ctl-field">
+          <label class="ctl-label" for="ctl-print-tray">
+            纸盒
+          </label>
+          <select
+            id="ctl-print-tray"
+            class="ctl-num"
+            style={{ "max-width": "100%", "text-align": "left" }}
+            disabled={props.disabled}
+            value={trayId()}
+            onChange={(e) => props.onChange({ paperTray: e.currentTarget.value })}
+          >
+            <For each={trayChoices()}>
+              {(id) => <option value={id}>{formatTray(id)}</option>}
+            </For>
+          </select>
+        </div>
       </Show>
 
       <div class="ctl-field">

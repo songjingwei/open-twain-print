@@ -2,7 +2,7 @@ import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import { expect, it, vi } from "vitest";
 import type { ConsoleStore } from "../hooks/useConsole";
-import { PrintPanel } from "./PrintPanel";
+import { PrintPanel, printOptionsFromForm } from "./PrintPanel";
 
 vi.mock("../lib/pdfFile", () => ({ validatePdfFile: async () => null }));
 
@@ -36,4 +36,45 @@ it("matches a completed scan and drops only generated samples when switching sca
   } finally {
     dispose();
   }
+});
+
+it("allows selecting a declared printer paper tray and falls back to default", () => {
+  const caps = {
+    dpi: [], colorModes: [], paperSources: [], pageSizes: [], formats: [],
+    paperTrays: ["default", "Tray 1", "Bypass Tray"], maxPages: 50,
+  };
+  const onChange = vi.fn();
+  const c = {
+    device: () => ({ mock: false }),
+    capabilities: () => caps,
+    scanJobs: () => [],
+    selectedScanJobId: () => null,
+    mockMarksPdf: vi.fn(),
+  } as unknown as ConsoleStore;
+  const dispose = render(() => (
+    <PrintPanel c={c} pdf={null} onPdf={vi.fn()} disabled={false}
+      form={{ offsetX: 0, offsetY: 0, paperTray: "Tray 1", mockScenario: "" }} onChange={onChange}
+      fileError={null} onFileError={vi.fn()} validating={false} onValidating={vi.fn()} />
+  ), document.body);
+  try {
+    const select = document.querySelector<HTMLSelectElement>("#ctl-print-tray");
+    expect(select).not.toBeNull();
+    expect(Array.from(select!.options).map((o) => o.value)).toEqual(["default", "Tray 1", "Bypass Tray"]);
+    expect(select!.value).toBe("Tray 1");
+    select!.value = "Bypass Tray";
+    select!.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(onChange).toHaveBeenCalledWith({ paperTray: "Bypass Tray" });
+  } finally {
+    dispose();
+  }
+
+  expect(printOptionsFromForm(
+    { offsetX: 0, offsetY: 0, paperTray: "Bypass Tray", mockScenario: "" },
+    { mockDevice: false, caps },
+  ).paperTray).toBe("Bypass Tray");
+
+  expect(printOptionsFromForm(
+    { offsetX: 0, offsetY: 0, paperTray: "Unknown Tray", mockScenario: "" },
+    { mockDevice: false, caps },
+  ).paperTray).toBe("default");
 });

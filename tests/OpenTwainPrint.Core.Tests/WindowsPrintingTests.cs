@@ -59,6 +59,54 @@ public class WindowsPrintingTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void NormalizePaperTrays_KeepsDefaultFirstAndDeduplicatesDriverNames()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        CheckPaperTrayNormalization();
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static void CheckPaperTrayNormalization()
+    {
+        Assert.Equal(["default"], WindowsPdfPrinter.NormalizePaperTrays([]));
+        Assert.Equal(
+            ["default", "Tray 1", "Bypass Tray", "纸盒 2"],
+            WindowsPdfPrinter.NormalizePaperTrays([null, "", "  ", "Default", " Tray 1 ", "tray 1", "Bypass Tray", "纸盒 2"]));
+    }
+
+    [Fact]
+    public void WindowsSettings_AppliesSelectedPaperTrayAndRejectsMissingTray()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        CheckPaperTraySelection();
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static void CheckPaperTraySelection()
+    {
+        const string name = "Microsoft Print to PDF";
+        var probe = new System.Drawing.Printing.PrinterSettings { PrinterName = name };
+        if (!probe.IsValid) return;
+
+        var defaultSettings = WindowsPdfPrinter.Settings(name, Options);
+        Assert.True(defaultSettings.IsValid);
+
+        var missing = Assert.Throws<JobException>(() =>
+            WindowsPdfPrinter.Settings(name, Options with { PaperTray = "NonExistentTray-999" }));
+        Assert.Equal(409, missing.StatusCode);
+        Assert.Equal("device.capabilityMismatch", missing.Code);
+
+        var driverTray = WindowsPdfPrinter.NormalizePaperTrays(
+            probe.PaperSources.Cast<System.Drawing.Printing.PaperSource>().Select(s => s.SourceName))
+            .Skip(1).FirstOrDefault();
+        if (driverTray is not null)
+        {
+            var selected = WindowsPdfPrinter.Settings(name, Options with { PaperTray = driverTray });
+            Assert.Equal(driverTray, selected.DefaultPageSettings.PaperSource.SourceName.Trim(), ignoreCase: true);
+        }
+    }
+
+    [Fact]
     public void RealPrintOptionsRejectSimulationAndUnsupportedSettings()
     {
         var caps = new DeviceCapabilities([], [], [], [], [], ["default"], 0,
