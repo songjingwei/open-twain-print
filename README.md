@@ -136,6 +136,13 @@ mise exec -- pnpm package:mac-x64      # 仅打包 Intel
 
 如需同时提交 Apple 公证，设置 `APPLE_NOTARY_PROFILE`（经 `xcrun notarytool store-credentials` 创建）或 `APPLE_ID` / `APPLE_TEAM_ID` / `APPLE_APP_PASSWORD` 环境变量即可。
 
+**GitHub Actions CI 自动签名与公证**：在仓库 Settings → Secrets and variables → Actions 中配置以下 Secrets 后，`build-test-package-macos` 会自动导入临时钥匙串、完成签名（及可选公证）并在构建结束时清理：
+
+- `APPLE_CERT_P12_BASE64`（必填）：导出的 `Developer ID Application` `.p12` 证书的 Base64 内容（Mac 上执行 `base64 -i cert.p12 | pbcopy`）
+- `APPLE_CERT_PASSWORD`（必填）：导出 `.p12` 时设置的密码
+- `APPLE_SIGN_IDENTITY`（可选）：指定签名身份名，不填则自动检测证书中的 `Developer ID Application`
+- `APPLE_ID`、`APPLE_TEAM_ID`、`APPLE_APP_PASSWORD`（可选）：同时配置三项时自动调用 `xcrun notarytool` 公证
+
 解压 `OpenTwainPrint-osx-arm64.zip`（或 `osx-x64`）后，在目录内注册 `LaunchAgent` 用户登录自启（安装至 `~/Applications/OpenTwainPrint`，日志位于 `~/Library/Logs/OpenTwainPrint/`）：
 
 ```bash
