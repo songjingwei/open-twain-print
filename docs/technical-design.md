@@ -1,6 +1,8 @@
 # OpenTwainPrint 技术设计
 
-v0.1 评审稿。本文档描述拟议方案，代码尚未实现。首版唯一交付与验收平台为 **Windows 10 x64**，发布目标运行时标识 `win-x64`。
+> **演进说明**：本文档为 v0.1 原始评审稿，保留作为架构与验收基线。当前实现相比本稿已做以下精简：移除了跨站配对码、Bearer Token 与 WS 一次性换票（改为仅本机环回直连并默认允许跨站 CORS），并默认开放非虚拟 Windows 打印队列的 PDF 静默打印与真实纸盒选择。最新接口与接入方式请以 [README.md](../README.md) 和 [docs/business-integration.md](business-integration.md) 为准。
+
+v0.1 评审稿。首版唯一交付与验收平台为 **Windows 10 x64**，发布目标运行时标识 `win-x64`。
 
 | 类别 | 内容 |
 | --- | --- |
