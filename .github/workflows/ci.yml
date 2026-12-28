@@ -43,15 +43,26 @@ jobs:
       - name: Test .NET solution
         run: dotnet test OpenTwainPrint.slnx
 
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+
       - name: Package Windows x64 release
         shell: pwsh
+        env:
+          WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+          WINDOWS_SIGN_THUMBPRINT: ${{ secrets.WINDOWS_SIGN_THUMBPRINT }}
+          WINDOWS_TIMESTAMP_URL: ${{ secrets.WINDOWS_TIMESTAMP_URL }}
+          OTP_REQUIRE_INSTALLER: "1"
         run: ./tools/package-win-x64.ps1 -SkipFrontendBuild
 
-      - name: Upload Windows x64 artifact
+      - name: Upload Windows x64 artifacts
         uses: actions/upload-artifact@v4
         with:
           name: OpenTwainPrint-win-x64
-          path: artifacts/OpenTwainPrint-win-x64.zip
+          path: |
+            artifacts/OpenTwainPrint-win-x64.zip
+            artifacts/OpenTwainPrint-win-x64-setup.exe
           retention-days: 14
 
   build-test-package-macos:

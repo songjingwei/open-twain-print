@@ -3,18 +3,18 @@
 OpenTwainPrint 是本机扫描 / 打印 Agent（环回 HTTP + WebSocket）和给教育业务站用的 TypeScript SDK。  
 先按角色选一篇；**当前实现以 overview 与仓库根 README 为准**，不要把早期评审稿当产品承诺。
 
-仓库尚未打 `v*` 标签。用户安装用平台 zip；开发者从源码跑见 [building.md](building.md)。
+仓库尚未打 `v*` 标签。Windows 用户用 `OpenTwainPrint-win-x64-setup.exe`；其它平台用 zip。开发者从源码跑见 [building.md](building.md)。
 
 ## 先读哪篇
 
 ### 用户（装 Agent、开控制台）
 
-1. [仓库 README · 安装](../README.md#安装用户) — 解压 zip、登录自启（默认 GUI，`-Headless` / `--headless` 不拉窗口）、打开控制台
+1. [仓库 README · 安装](../README.md#安装用户) — Windows 双击 setup.exe；macOS 解压 zip 后自启（默认 GUI，headless 不拉窗口）、打开控制台
 2. [overview.md](overview.md) — 做什么 / 不做什么、平台、运行形态（GUI / headless）、任务语义
 3. [faq.md](faq.md) — 环回、出纸、`unknown`、GUI vs headless、Linux、Mock、HTTPS
 4. [calibration-a4.pdf](calibration-a4.pdf) — A4 套印校准页（`tools/Calibration.cs` 生成）
 
-控制台：<http://127.0.0.1:19876/>（浏览器始终可用；无桌面时的 UI / 调试入口）。**同一份 zip**：默认 GUI 可拉 Avalonia；headless 只不开窗，不是 Windows 服务 / Session 0。关 GUI 窗口 ≠ 停 Agent；若已有托盘，「退出」才停。进程必须跑在**交互用户会话**里，TWAIN / 打印驱动才能回调。
+控制台：<http://127.0.0.1:19876/>（浏览器始终可用；无桌面时的 UI / 调试入口）。**同一份 payload**：默认 GUI 可拉 Avalonia；headless 只不开窗，不是 Windows 服务 / Session 0。关 GUI 窗口 ≠ 停 Agent；若已有托盘，「退出」才停。进程必须跑在**交互用户会话**里，TWAIN / 打印驱动才能回调。
 
 ### 业务接入（教育站调 SDK）
 

@@ -1,6 +1,6 @@
 # 从源码构建与打包
 
-给改 Agent / SDK / 控制台的人。用户装 zip、开控制台请看 [仓库 README](../README.md#安装用户)。范围与任务语义看 [overview.md](overview.md)。
+给改 Agent / SDK / 控制台的人。用户装 Windows 安装包 / 其它平台 zip、开控制台请看 [仓库 README](../README.md#安装用户)。范围与任务语义看 [overview.md](overview.md)。
 
 ## 工具链
 
@@ -47,7 +47,7 @@ Agent 与 Desktop 都是 `net10.0`。**打包仍是一个 zip**，Desktop 放在
 | `pnpm typecheck` | 前端类型检查 |
 | `pnpm test` | SDK / 控制台单测 |
 | `pnpm test:e2e` | Playwright 可靠性用例（见下；**不在 CI**） |
-| `pnpm package:win-x64` | `tools/package-win-x64.ps1` → `artifacts/OpenTwainPrint-win-x64.zip` |
+| `pnpm package:win-x64` | `tools/package-win-x64.ps1` → zip +（有 Inno Setup 6 时）`OpenTwainPrint-win-x64-setup.exe` |
 | `pnpm package:mac` | `tools/package-mac.sh --rid all --auto-sign`（arm64 + x64） |
 | `pnpm package:mac-arm64` / `package:mac-x64` | 单架构 mac 包 |
 | `pnpm package:linux` | `tools/package-linux.sh --rid all`（无真机驱动） |
@@ -68,7 +68,7 @@ OTP_BROWSER=chrome mise exec -- pnpm test:e2e
 
 `ci.yml` / `release.yml` **不跑** `pnpm test:e2e`，只跑 `pnpm test` 与 `dotnet test OpenTwainPrint.slnx`。e2e 要本机有 Edge（或 `OTP_BROWSER=chrome`）和能拉起 Agent 的环境，请在改控制台 / SDK 合同后本地跑。
 
-## 打发行 zip
+## 打发行包
 
 产物进 `artifacts/`。前端会先 `pnpm build`，除非脚本加了 skip。
 
@@ -79,7 +79,24 @@ mise exec -- pnpm package:win-x64
 # 等价：powershell -NoProfile -ExecutionPolicy Bypass -File tools/package-win-x64.ps1
 ```
 
-得到 `artifacts/OpenTwainPrint-win-x64.zip`。包内必须有 `OpenTwainPrint.Agent.exe`、`desktop/OpenTwainPrint.Desktop.exe`、`wwwroot/index.html`、**`NAPS2.Worker.exe`**、**`pdfium.dll`**（静默打印）、`LICENSE`、`NOTICE`、`THIRD-PARTY-NOTICES.md`、`install-autostart.ps1`、`uninstall-autostart.ps1`。CI 在已 `pnpm build` 后会传 `-SkipFrontendBuild`。
+得到：
+
+- `artifacts/OpenTwainPrint-win-x64.zip`（便携 / IT）
+- `artifacts/OpenTwainPrint-win-x64-setup.exe`（给普通用户；本机或 CI 需 [Inno Setup 6](https://jrsoftware.org/isinfo.php) 的 `ISCC.exe`。没有 ISCC 时只打 zip 并警告）
+
+zip 内必须有 `OpenTwainPrint.Agent.exe`、`desktop/OpenTwainPrint.Desktop.exe`、`wwwroot/index.html`、**`NAPS2.Worker.exe`**、**`pdfium.dll`**（静默打印）、`LICENSE`、`NOTICE`、`THIRD-PARTY-NOTICES.md`、`start-agent.vbs`、`install-autostart.ps1`、`uninstall-autostart.ps1`。安装程序把同一目录装到 `%LOCALAPPDATA%\OpenTwainPrint\app`，写当前用户 `Run` 键（`wscript.exe` 调 `start-agent.vbs`，不经过 PowerShell 执行策略）。CI 在已 `pnpm build` 后会传 `-SkipFrontendBuild`，并用 Chocolatey 装 Inno Setup。
+
+**Windows Authenticode（可选，现在可以没有证书）**：`tools/sign-win.ps1` 在打 zip 前签 Agent / Desktop / `NAPS2.Worker.exe`，编译安装包后再签 `setup.exe`。未配置证书时只警告、产物未签名。不要提交 `.pfx` / `.p12`。本机或 CI 环境变量（只列名字）：
+
+| 变量 | 用途 |
+| --- | --- |
+| `WINDOWS_CERT_PFX_PATH` | 本机 PFX 路径 |
+| `WINDOWS_CERT_PFX_BASE64` | CI 用：PFX 的 Base64 |
+| `WINDOWS_CERT_PASSWORD` | 该 PFX 的密码 |
+| `WINDOWS_SIGN_THUMBPRINT` | 可选。证书已在机器/用户存储时用 SHA1 指纹（`signtool /sha1`） |
+| `WINDOWS_TIMESTAMP_URL` | 可选。默认 `http://timestamp.digicert.com` |
+
+还需要 PATH 或 Windows SDK 里的 `signtool.exe`。没有 SDK 且没有证书时脚本直接跳过，不失败。
 
 **macOS**（在 macOS 上跑；`--auto-sign`：钥匙串里有 `Developer ID Application` 才签名）：
 
@@ -99,20 +116,20 @@ mise exec -- pnpm package:mac-x64
 
 签名身份：`APPLE_SIGN_IDENTITY` 或 `--sign-identity`；`--auto-sign` 会从钥匙串猜 `Developer ID Application: …`。没有证书时脚本会警告并打出未签名包。
 
-推送 `v*` 标签或手动跑 Actions 里的 **Release** 工作流，会挂三个 zip 和 `SHA256SUMS.txt`。当前仓库还没有 `v*` 标签。
+推送 `v*` 标签或手动跑 Actions 里的 **Release** 工作流，会挂 Windows `setup.exe` + zip、两个 macOS zip 和 `SHA256SUMS.txt`。当前仓库还没有 `v*` 标签。
 
 ## 登录自启脚本
 
-打进 zip 的脚本在 `tools/`。进程必须在用户登录后的交互会话里跑（不是 Session 0 / 系统服务），否则 TWAIN 与打印驱动无法回调。不需要管理员。GUI 与 headless 用**同一 zip**；headless 只表示不拉桌面窗口（`OTP_HEADLESS`），不是改成服务。
+打进发行目录的脚本在 `tools/`。进程必须在用户登录后的交互会话里跑（不是 Session 0 / 系统服务），否则 TWAIN 与打印驱动无法回调。不需要管理员。GUI 与 headless 用**同一 payload**；headless 只表示不拉桌面窗口（`OTP_HEADLESS`），不是改成服务。
 
-**Windows**（解压后在包目录）：
+**Windows 用户**用 `OpenTwainPrint-win-x64-setup.exe`（向导勾选自启 / headless）。便携 zip 或脚本安装（解压后在包目录）：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install-autostart.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install-autostart.ps1 -Headless
 ```
 
-常用参数：`-InPlace`、`-NoStart`、`-DataDir`、`-RetentionDays`、`-Headless`。默认装到 `%LOCALAPPDATA%\OpenTwainPrint\app`，写当前用户 `Run` 键 `OpenTwainPrintAgent`。
+常用参数：`-InPlace`、`-NoStart`、`-DataDir`、`-RetentionDays`、`-Headless`。默认装到 `%LOCALAPPDATA%\OpenTwainPrint\app`，写当前用户 `Run` 键 `OpenTwainPrintAgent`（`wscript` + `start-agent.vbs`）。`-DataDir` / `-RetentionDays` 写入安装目录的 `otp-user.env`。
 
 卸载：`uninstall-autostart.ps1`（可选 `-RemoveFiles` / `-RemoveData`）。
 
@@ -136,10 +153,19 @@ macOS **日志**在 `~/Library/Logs/OpenTwainPrint/`，不是数据目录。终�
 
 工作流：
 
-- [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) — `main` 的 push / PR：Win 打 zip；macOS 打两个 zip，有证书则签名（三项公证凭据齐全才公证）
+- [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) — `main` 的 push / PR：Win 打 zip + setup.exe（有 Windows 证书则 Authenticode）；macOS 打两个 zip，有证书则签名（三项公证凭据齐全才公证）
 - [`.github/workflows/release.yml`](../.github/workflows/release.yml) — `v*` 标签或 `workflow_dispatch`：同样打包并发布 GitHub Release
 
 CI 用 Node **22** + `global.json` 里的 SDK。前端 `pnpm install --frozen-lockfile`。
+
+Windows job 额外认这些 **secret 名**（空着就打未签名 setup.exe，不失败）：
+
+| Secret | 用途 |
+| --- | --- |
+| `WINDOWS_CERT_PFX_BASE64` | Authenticode 证书 PFX 的 Base64；与下一行同时非空才签名 |
+| `WINDOWS_CERT_PASSWORD` | 该 PFX 的密码 |
+| `WINDOWS_SIGN_THUMBPRINT` | 可选。证书已在 runner 存储时用指纹 |
+| `WINDOWS_TIMESTAMP_URL` | 可选。覆盖默认时间戳服务器 |
 
 macOS job 只认这些 **GitHub Actions secret 名**（仓库 Settings → Secrets；这里只列名字，不要把真实值写进 git）：
 
@@ -167,5 +193,6 @@ macOS job 只认这些 **GitHub Actions secret 名**（仓库 Settings → Secre
 | `packages/sdk` | 对外 TS SDK |
 | `apps/console` | SolidJS 控制台 |
 | `tests/` | Core / Client 单测与 Playwright e2e |
-| `tools/package-win-x64.ps1` / `tools/package-mac.sh` / `tools/package-linux.sh` | 打 zip |
-| `tools/install-autostart*.ps1` / `*.sh` | 登录自启 |
+| `tools/package-win-x64.ps1` / `tools/package-mac.sh` / `tools/package-linux.sh` | 打 zip；Win 另编 Inno 安装包 |
+| `tools/win-installer.iss` / `tools/sign-win.ps1` / `tools/start-agent.vbs` | Windows 向导、可选签名、无窗口启动 |
+| `tools/install-autostart*.ps1` / `*.sh` | 登录自启（zip / 脚本路径） |

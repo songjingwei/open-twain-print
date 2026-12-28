@@ -18,13 +18,13 @@
 
 ## 运行形态
 
-GUI 与 headless 是**同一 Agent** 的两种一等公民模式，不是两套产品，也不拆两个 zip。
+GUI 与 headless 是**同一 Agent** 的两种一等公民模式，不是两套产品，也不拆两个安装包。
 
 | 形态 | 什么 | 不是什么 |
 | --- | --- | --- |
-| **Agent** | 环回 HTTP/WS + 任务引擎；发行 zip 里永远带 `desktop/` | 不是系统服务 |
+| **Agent** | 环回 HTTP/WS + 任务引擎；Windows 安装包 / 各平台 zip 里永远带 `desktop/` | 不是系统服务 |
 | **GUI** | Agent 拉起 Avalonia 可选壳；桌面只走 Client | 不是另一个扫打引擎 |
-| **Headless** | 不拉窗口：`OTP_HEADLESS=1`、安装 `-Headless` / `--headless`、无 `desktop/`、非交互、Linux 无 `DISPLAY` | ≠ Windows 服务 / Session 0；TWAIN/打印仍要用户交互会话 |
+| **Headless** | 不拉窗口：`OTP_HEADLESS=1`、Windows 向导勾选 / `-Headless` / `--headless`、无 `desktop/`、非交互、Linux 无 `DISPLAY` | ≠ Windows 服务 / Session 0；TWAIN/打印仍要用户交互会话 |
 | **浏览器控制台** | [http://127.0.0.1:19876/](http://127.0.0.1:19876/) 始终可用 | 不和 Avalonia 抢「主界面」 |
 
 关 GUI 窗口 **不** 停 Agent 任务。有 `desktop/` 时 Agent 用实际 loopback `--agent-url` 与 `--parent-pid` 拉起桌面进程。

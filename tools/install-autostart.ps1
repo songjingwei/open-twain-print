@@ -74,39 +74,52 @@ if (-not (Test-Path -LiteralPath $exePath -PathType Leaf)) {
     throw "Missing executable after install: $exePath"
 }
 
-# Generate a lightweight launcher script so startup runs in the user session without a console window.
-$launcherLines = @(
-    '$ErrorActionPreference = "Stop"',
-    'if (Get-Process -Name "OpenTwainPrint.Agent" -ErrorAction SilentlyContinue) { exit 0 }'
-)
+$vbsPath = Join-Path $targetDir "start-agent.vbs"
+if (-not (Test-Path -LiteralPath $vbsPath -PathType Leaf)) {
+    $bundledVbs = Join-Path $resolvedSource "start-agent.vbs"
+    if (Test-Path -LiteralPath $bundledVbs -PathType Leaf) {
+        Copy-Item -LiteralPath $bundledVbs -Destination $vbsPath -Force
+    }
+    else {
+        throw "Missing start-agent.vbs (expected next to OpenTwainPrint.Agent.exe)."
+    }
+}
 
+$envLines = @()
 if (-not [string]::IsNullOrWhiteSpace($DataDir)) {
-    $escapedDataDir = ([System.IO.Path]::GetFullPath($DataDir)).Replace("'", "''")
-    $launcherLines += "`$env:OTP_DATA_DIR = '$escapedDataDir'"
+    $envLines += ("OTP_DATA_DIR=" + [System.IO.Path]::GetFullPath($DataDir))
 }
 if ($RetentionDays -ne $null) {
-    $launcherLines += "`$env:OTP_RETENTION_DAYS = '$RetentionDays'"
+    $envLines += "OTP_RETENTION_DAYS=$RetentionDays"
 }
-if ($Headless) {
-    $launcherLines += "`$env:OTP_HEADLESS = '1'"
+$envPath = Join-Path $targetDir "otp-user.env"
+if ($envLines.Count -gt 0) {
+    Set-Content -LiteralPath $envPath -Value ($envLines -join "`r`n") -Encoding ASCII
 }
-
-$escapedExe = $exePath.Replace("'", "''")
-$escapedDir = $targetDir.Replace("'", "''")
-$launcherLines += "Start-Process -FilePath '$escapedExe' -WorkingDirectory '$escapedDir' -WindowStyle Hidden"
-
-$launcherPath = Join-Path $targetDir "start-agent.ps1"
-Set-Content -LiteralPath $launcherPath -Value ($launcherLines -join "`r`n") -Encoding UTF8
+elseif (Test-Path -LiteralPath $envPath) {
+    Remove-Item -LiteralPath $envPath -Force
+}
 
 New-Item -Path $runKeyPath -Force | Out-Null
-$runCommand = "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$launcherPath`""
+$wscript = Join-Path $env:SystemRoot "System32\wscript.exe"
+$runCommand = if ($Headless) {
+    "`"$wscript`" //B //nologo `"$vbsPath`" headless"
+}
+else {
+    "`"$wscript`" //B //nologo `"$vbsPath`""
+}
 Set-ItemProperty -Path $runKeyPath -Name $runValueName -Value $runCommand
 
 Write-Host "Registered user-login autostart: $runKeyPath\$runValueName"
 
 if (-not $NoStart) {
     Write-Host "Starting OpenTwainPrint.Agent..."
-    & powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File $launcherPath
+    if ($Headless) {
+        & $wscript //B //nologo $vbsPath headless
+    }
+    else {
+        & $wscript //B //nologo $vbsPath
+    }
 
     $healthy = $false
     for ($i = 0; $i -lt 20; $i++) {

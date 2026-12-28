@@ -27,3 +27,5 @@ artifacts/
 *.suo
 .env
 .env.*
+*.pfx
+*.p12

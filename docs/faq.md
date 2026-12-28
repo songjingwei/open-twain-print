@@ -34,7 +34,7 @@ HTTPS 页面默认不能打 `http://127.0.0.1`。通常要让本机 Agent 也提
 
 ## GUI 和 headless 有什么区别？没有窗口还能扫打吗？
 
-是**同一个** `OpenTwainPrint.Agent`，不是两套产品，也不拆两个 zip。Headless 只是不拉 Avalonia 窗口（安装 `-Headless` / `--headless`，或 `OTP_HEADLESS=1`）。浏览器 <http://127.0.0.1:19876/> 仍是 UI / 调试入口；HTTP/WS 与任务引擎一样可用。
+是**同一个** `OpenTwainPrint.Agent`，不是两套产品，也不拆两个安装包。Headless 只是不拉 Avalonia 窗口（Windows 安装向导勾选、`-Headless` / `--headless`，或 `OTP_HEADLESS=1`）。浏览器 <http://127.0.0.1:19876/> 仍是 UI / 调试入口；HTTP/WS 与任务引擎一样可用。
 
 **能扫打**，但仍是用户交互会话里的本机 Agent。Headless ≠ Windows 服务 / Session 0。TWAIN 与打印驱动仍要登录后的交互桌面会话。
 
@@ -69,4 +69,4 @@ HTTPS 页面默认不能打 `http://127.0.0.1`。通常要让本机 Agent 也提
 
 ## 还没有 GitHub Release？
 
-对。工程上有打包和 Release 工作流，仓库 **尚未打 `v*` 标签**。用户用 [building.md](building.md) / README 打出的 zip，或等第一次正式发版。安全问题针对当前 `main`，私下走 [SECURITY.md](../SECURITY.md)。
+对。工程上有打包和 Release 工作流，仓库 **尚未打 `v*` 标签**。Windows 用户用打出的 `OpenTwainPrint-win-x64-setup.exe`（无 Authenticode 证书时未签名），其它平台用 zip，或等第一次正式发版。安全问题针对当前 `main`，私下走 [SECURITY.md](../SECURITY.md)。

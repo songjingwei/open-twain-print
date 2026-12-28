@@ -1,6 +1,8 @@
 param(
     [string]$OutputDir = "artifacts",
-    [switch]$SkipFrontendBuild
+    [switch]$SkipFrontendBuild,
+    [switch]$SkipInstaller,
+    [string]$AppVersion = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -59,9 +61,12 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $extraFiles = @(
+    (Join-Path $repoRoot "LICENSE"),
+    (Join-Path $repoRoot "NOTICE"),
     (Join-Path $repoRoot "THIRD-PARTY-NOTICES.md"),
     (Join-Path $repoRoot "tools\install-autostart.ps1"),
-    (Join-Path $repoRoot "tools\uninstall-autostart.ps1")
+    (Join-Path $repoRoot "tools\uninstall-autostart.ps1"),
+    (Join-Path $repoRoot "tools\start-agent.vbs")
 )
 foreach ($extra in $extraFiles) {
     if (-not (Test-Path -LiteralPath $extra -PathType Leaf)) {
@@ -76,9 +81,12 @@ $requiredFiles = @(
     (Join-Path $publishDir "desktop\OpenTwainPrint.Desktop.exe"),
     (Join-Path $publishDir "wwwroot\index.html"),
     (Join-Path $publishDir "NAPS2.Worker.exe"),
+    (Join-Path $publishDir "LICENSE"),
+    (Join-Path $publishDir "NOTICE"),
     (Join-Path $publishDir "THIRD-PARTY-NOTICES.md"),
     (Join-Path $publishDir "install-autostart.ps1"),
-    (Join-Path $publishDir "uninstall-autostart.ps1")
+    (Join-Path $publishDir "uninstall-autostart.ps1"),
+    (Join-Path $publishDir "start-agent.vbs")
 )
 
 foreach ($file in $requiredFiles) {
@@ -98,9 +106,81 @@ if (-not $pdfium) {
 
 Write-Host "Verified: OpenTwainPrint.Agent.exe, desktop/OpenTwainPrint.Desktop.exe, wwwroot/index.html, NAPS2.Worker.exe, $($pdfium.FullName)"
 
+$signScript = Join-Path $repoRoot "tools\sign-win.ps1"
+Write-Host "Authenticode (optional; skips when no Windows cert is configured)..."
+& $signScript -Path @($publishDir)
+if ($LASTEXITCODE -ne 0) {
+    throw "sign-win.ps1 failed with exit code $LASTEXITCODE"
+}
+
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 Compress-Archive -Path (Join-Path $publishDir "*") -DestinationPath $zipPath -Force
 
 $zip = Get-Item -LiteralPath $zipPath
 Write-Host "Package: $($zip.FullName)"
 Write-Host ("Size: {0:N2} MB ({1} bytes)" -f ($zip.Length / 1MB), $zip.Length)
+
+if ($SkipInstaller) {
+    Write-Host "Skipping Inno Setup installer (-SkipInstaller)."
+    return
+}
+
+function Find-ISCC {
+    $cmd = Get-Command iscc.exe -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    $candidates = @(
+        (Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"),
+        (Join-Path $env:ProgramFiles "Inno Setup 6\ISCC.exe"),
+        (Join-Path $env:LOCALAPPDATA "Programs\Inno Setup 6\ISCC.exe")
+    )
+    foreach ($c in $candidates) {
+        if ($c -and (Test-Path -LiteralPath $c -PathType Leaf)) { return $c }
+    }
+    return $null
+}
+
+function Resolve-PackagedVersion {
+    if (-not [string]::IsNullOrWhiteSpace($AppVersion)) { return $AppVersion.TrimStart("v") }
+    if (-not [string]::IsNullOrWhiteSpace($env:OTP_APP_VERSION)) { return $env:OTP_APP_VERSION.TrimStart("v") }
+    try {
+        $tag = & git -C $repoRoot describe --tags --abbrev=0 2>$null
+        if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($tag)) {
+            return ([string]$tag).Trim().TrimStart("v")
+        }
+    }
+    catch {
+        # no git / no tags
+    }
+    return "0.0.0"
+}
+
+$iscc = Find-ISCC
+if (-not $iscc) {
+    $msg = "ISCC.exe not found (install Inno Setup 6). Zip was built; setup.exe was skipped."
+    if ($env:OTP_REQUIRE_INSTALLER -eq "1") {
+        throw $msg
+    }
+    Write-Warning $msg
+    return
+}
+
+$version = Resolve-PackagedVersion
+$iss = Join-Path $repoRoot "tools\win-installer.iss"
+$setupPath = Join-Path $OutputDir "OpenTwainPrint-win-x64-setup.exe"
+Write-Host "Compiling installer with $iscc (version $version)..."
+& $iscc "/DMyAppVersion=$version" "/DSourceDir=$publishDir" "/DOutputDir=$OutputDir" $iss
+if ($LASTEXITCODE -ne 0) {
+    throw "ISCC failed with exit code $LASTEXITCODE"
+}
+if (-not (Test-Path -LiteralPath $setupPath -PathType Leaf)) {
+    throw "Installer was not produced: $setupPath"
+}
+
+& $signScript -Path @($setupPath)
+if ($LASTEXITCODE -ne 0) {
+    throw "sign-win.ps1 failed for installer with exit code $LASTEXITCODE"
+}
+
+$setup = Get-Item -LiteralPath $setupPath
+Write-Host "Installer: $($setup.FullName)"
+Write-Host ("Size: {0:N2} MB ({1} bytes)" -f ($setup.Length / 1MB), $setup.Length)

@@ -15,7 +15,7 @@
 
 [文档索引](docs/README.md) · [范围说明](docs/overview.md) · [业务接入](docs/business-integration.md) · [安全报告](SECURITY.md) · [Releases](https://github.com/songjingwei/open-twain-print/releases)
 
-> 仓库尚未打 `v*` 标签，GitHub Releases 目前是空的。用户请用下方脚本打出的 zip，或等第一次正式发版。
+> 仓库尚未打 `v*` 标签，GitHub Releases 目前是空的。Windows 用户请用打包脚本打出的 `OpenTwainPrint-win-x64-setup.exe`（无证书时未签名）；其它平台用 zip，或等第一次正式发版。
 
 ## 它做什么 / 不做什么
 
@@ -30,7 +30,7 @@
 
 ## 安装（用户）
 
-环境不需要 Node / .NET。解压对应平台的 zip 后注册当前用户登录自启（无需管理员）。**同一份 zip**，不拆 GUI / headless 两个包。本体永远是 `OpenTwainPrint.Agent`（环回 HTTP/WS + 任务引擎）；Avalonia 只是可选壳，只走 `OpenTwainPrint.Client`。进程必须跑在**交互用户会话**里（不是 Windows 服务 / Session 0），TWAIN 与打印驱动才能回调。
+环境不需要 Node / .NET。**Windows 普通用户：双击 `OpenTwainPrint-win-x64-setup.exe`**（当前用户安装，无需管理员）。macOS 仍是解压 zip 后跑自启脚本。**同一份 payload**，不拆 GUI / headless 两个包。本体永远是 `OpenTwainPrint.Agent`（环回 HTTP/WS + 任务引擎）；Avalonia 只是可选壳，只走 `OpenTwainPrint.Client`。进程必须跑在**交互用户会话**里（不是 Windows 服务 / Session 0），TWAIN 与打印驱动才能回调。
 
 两种运行模式（同一 Agent）：
 
@@ -38,12 +38,20 @@
 | --- | --- | --- |
 | 桌面窗口 | 有 `desktop/` 时 Agent 拉起 Avalonia | 不拉窗口 |
 | 浏览器 | 始终 **http://127.0.0.1:19876/** | 同样；无桌面时的 UI / 调试入口 |
-| 怎么选 | 默认安装 | 安装加 `-Headless` / `--headless`，或运行时 `OTP_HEADLESS=1` |
+| 怎么选 | 默认安装 | 安装向导勾选「不打开桌面窗口」，或 `-Headless` / `--headless` / `OTP_HEADLESS=1` |
 | 任务 | **关窗口 ≠ 停 Agent** | 仍是用户会话里的本机 Agent |
 
 Headless 只表示不拉桌面窗口。没有 `desktop/`、非交互会话、Linux 无 `DISPLAY` 时也不开窗。调试控制台在 **http://127.0.0.1:19876/#console**。
 
-**Windows x64**（`OpenTwainPrint-win-x64.zip`）：
+**Windows x64**（给用户：`OpenTwainPrint-win-x64-setup.exe`）：
+
+1. 双击安装程序（英文 / 简体中文向导）。默认装到 `%LOCALAPPDATA%\OpenTwainPrint\app`，勾选登录自启。
+2. 需要不拉桌面窗口时，在「附加任务」勾选 headless。
+3. 卸载：开始菜单「卸载 OpenTwainPrint」，或「应用和功能」。
+
+没有证书时安装包**未签名**，SmartScreen 可能提示「仍要运行」。IT 静默安装：`OpenTwainPrint-win-x64-setup.exe /VERYSILENT /NORESTART`；headless 加 `/TASKS="autostart,headless"`。
+
+便携 zip（`OpenTwainPrint-win-x64.zip`）仍可用脚本注册自启（无需管理员）：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install-autostart.ps1
@@ -51,7 +59,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install-autostart.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install-autostart.ps1 -Headless
 ```
 
-卸载：`uninstall-autostart.ps1`（可选 `-RemoveFiles` / `-RemoveData`）。常用参数：`-InPlace`、`-NoStart`、`-DataDir`、`-RetentionDays`、`-Headless`。
+卸载脚本：`uninstall-autostart.ps1`（可选 `-RemoveFiles` / `-RemoveData`）。常用参数：`-InPlace`、`-NoStart`、`-DataDir`、`-RetentionDays`、`-Headless`。
 
 **macOS**（`OpenTwainPrint-osx-arm64.zip` 或 `osx-x64`），安装到 `~/Applications/OpenTwainPrint`，日志在 `~/Library/Logs/OpenTwainPrint/`：
 
@@ -76,7 +84,7 @@ bash ./install-autostart-mac.sh --headless
 本地从源码打包（工具链、自启脚本、CI Secrets 名称见 [docs/building.md](docs/building.md)）：
 
 ```bash
-mise exec -- pnpm package:win-x64     # artifacts/OpenTwainPrint-win-x64.zip
+mise exec -- pnpm package:win-x64     # zip + OpenTwainPrint-win-x64-setup.exe（本机有 Inno Setup 6）
 mise exec -- pnpm package:mac         # arm64 + x64，本机有 Developer ID 则自动签名
 mise exec -- pnpm package:linux       # linux-x64 + linux-arm64（无真机驱动，仅 Agent + 桌面）
 ```
