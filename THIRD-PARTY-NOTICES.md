@@ -14,13 +14,16 @@ OpenTwainPrint 分发包（包括 `OpenTwainPrint-win-x64.zip` 与内嵌前端�
 
 | 组件 | 版本 | 许可证 | 项目地址 |
 | --- | --- | --- | --- |
-| bblanchon.PDFium.Win32 (PDFium) | 162.0.8230 | Apache-2.0 / BSD-3-Clause | https://github.com/bblanchon/pdfium-binaries |
-| SkiaSharp & SkiaSharp.NativeAssets.* | 4.156.0 | MIT | https://github.com/mono/SkiaSharp |
+| bblanchon.PDFium.Win32 / Linux / macOS (PDFium；Agent 打印与 Desktop 预览) | 162.0.8230 | Apache-2.0 / BSD-3-Clause | https://github.com/bblanchon/pdfium-binaries |
+| SkiaSharp & SkiaSharp.NativeAssets.*（Agent） | 4.156.0 | MIT | https://github.com/mono/SkiaSharp |
+| SkiaSharp（Desktop，与 Avalonia 11.3.24 对齐） | 2.88.9 | MIT | https://github.com/mono/SkiaSharp |
 | Microsoft.Data.Sqlite | 10.0.13 | MIT | https://github.com/dotnet/efcore |
 | System.Drawing.Common | 10.0.13 | MIT | https://github.com/dotnet/winforms |
 | .NET / ASP.NET Core Runtime | 10.0 | MIT | https://github.com/dotnet/runtime |
 | Avalonia / Avalonia.Desktop / Avalonia.Themes.Fluent / Avalonia.Fonts.Inter | 11.3.24 | MIT | https://github.com/AvaloniaUI/Avalonia |
 | CommunityToolkit.Mvvm | 8.4.0 | MIT | https://github.com/CommunityToolkit/dotnet |
+| PDFsharp（Desktop 文档引擎） | 6.2.4 | MIT | https://github.com/empira/PDFsharp |
+| System.Security.Cryptography.Pkcs（PDFsharp 传递依赖） | 11.0.1 | MIT | https://github.com/dotnet/runtime |
 | Tmds.DBus.Protocol（Avalonia.X11 传递依赖，已钉补丁线） | 0.21.3 | MIT | https://github.com/tmds/Tmds.DBus |
 | solid-js（前端静态资源） | 1.9.5 | MIT | https://github.com/solidjs/solid |
 | pdfjs-dist（前端静态资源） | 5.7.284 | Apache-2.0 | https://github.com/mozilla/pdf.js |

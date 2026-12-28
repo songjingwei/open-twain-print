@@ -4,6 +4,8 @@ public interface IDesktopDialogs
 {
     Task<bool> ConfirmAsync(string title, string message);
     Task AlertAsync(string title, string message);
-    Task<string?> PickPdfAsync();
+    Task<IReadOnlyList<string>> PickPrintFilesAsync();
     Task<string?> PickSaveJpegAsync(string suggestedName);
+    Task<string?> PickSavePngAsync(string suggestedName);
+    Task<string?> PickSavePdfAsync(string suggestedName);
 }

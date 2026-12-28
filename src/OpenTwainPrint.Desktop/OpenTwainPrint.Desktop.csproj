@@ -19,7 +19,13 @@
     <PackageReference Include="Avalonia.Desktop" Version="11.3.24" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.24" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.24" />
+    <PackageReference Include="bblanchon.PDFium.Linux" Version="162.0.8230" />
+    <PackageReference Include="bblanchon.PDFium.macOS" Version="162.0.8230" />
+    <PackageReference Include="bblanchon.PDFium.Win32" Version="162.0.8230" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
+    <PackageReference Include="PDFsharp" Version="6.2.4" />
+    <PackageReference Include="SkiaSharp" Version="2.88.9" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="11.0.1" />
     <!-- Avalonia.X11 used to pull Tmds.DBus.Protocol 0.21.2 (NU1903). Pin the patched line. -->
     <PackageReference Include="Tmds.DBus.Protocol" Version="0.21.3" />
   </ItemGroup>

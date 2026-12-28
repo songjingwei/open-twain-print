@@ -67,25 +67,39 @@ public sealed class AvaloniaDialogs(Window owner) : IDesktopDialogs
         await dialog.ShowDialog(owner).ConfigureAwait(true);
     }
 
-    public async Task<string?> PickPdfAsync()
+    public async Task<IReadOnlyList<string>> PickPrintFilesAsync()
     {
         var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "选择要打印的 PDF",
-            AllowMultiple = false,
-            FileTypeFilter = [new FilePickerFileType("PDF") { Patterns = ["*.pdf"] }],
+            Title = "选择要打印的 PDF 或图片",
+            AllowMultiple = true,
+            FileTypeFilter =
+            [
+                new FilePickerFileType("PDF 与图片") { Patterns = ["*.pdf", "*.jpg", "*.jpeg", "*.png"] },
+                new FilePickerFileType("PDF") { Patterns = ["*.pdf"] },
+                new FilePickerFileType("图片") { Patterns = ["*.jpg", "*.jpeg", "*.png"] },
+            ],
         }).ConfigureAwait(true);
-        return files.Count > 0 ? files[0].TryGetLocalPath() : null;
+        return files.Select(f => f.TryGetLocalPath()).Where(p => !string.IsNullOrEmpty(p)).Cast<string>().ToArray();
     }
 
-    public async Task<string?> PickSaveJpegAsync(string suggestedName)
+    public Task<string?> PickSaveJpegAsync(string suggestedName) =>
+        SaveAsync("保存当前扫描页 JPG", suggestedName, "jpg", "JPEG", ["*.jpg", "*.jpeg"]);
+
+    public Task<string?> PickSavePngAsync(string suggestedName) =>
+        SaveAsync("保存当前扫描页 PNG", suggestedName, "png", "PNG", ["*.png"]);
+
+    public Task<string?> PickSavePdfAsync(string suggestedName) =>
+        SaveAsync("保存扫描为 PDF", suggestedName, "pdf", "PDF", ["*.pdf"]);
+
+    private async Task<string?> SaveAsync(string title, string name, string ext, string type, string[] patterns)
     {
         var file = await owner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
-            Title = "保存当前扫描页 JPG",
-            SuggestedFileName = suggestedName,
-            DefaultExtension = "jpg",
-            FileTypeChoices = [new FilePickerFileType("JPEG") { Patterns = ["*.jpg", "*.jpeg"] }],
+            Title = title,
+            SuggestedFileName = name,
+            DefaultExtension = ext,
+            FileTypeChoices = [new FilePickerFileType(type) { Patterns = patterns }],
         }).ConfigureAwait(true);
         return file?.TryGetLocalPath();
     }

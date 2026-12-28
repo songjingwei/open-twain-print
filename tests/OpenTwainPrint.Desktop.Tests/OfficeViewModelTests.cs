@@ -1,0 +1,263 @@
+using OpenTwainPrint.Client;
+using OpenTwainPrint.Desktop.Services;
+using OpenTwainPrint.Desktop.ViewModels;
+using OpenTwainPrint.Desktop.Services.Documents;
+using SkiaSharp;
+using Xunit;
+
+namespace OpenTwainPrint.Desktop.Tests;
+
+public sealed class OfficeViewModelTests
+{
+    [Fact]
+    public async Task TabAndDeviceSwitch_RestoresPaperAndScaling()
+    {
+        await using var vm = new OfficeViewModel(new TestAgent(), new TestDialogs());
+        await vm.RefreshDevicesCommand.ExecuteAsync(null);
+        Assert.Null(vm.SelectedDevice);
+        Assert.Null(vm.ScanBlockReason);
+        vm.SelectedDevice = vm.Devices[0];
+        Assert.Equal("A4", vm.SelectedScanSize?.Value);
+        vm.SelectedScanSize = vm.ScanSizeChoices.Single(s => s.Value == "A5");
+
+        vm.ShowPrintCommand.Execute(null);
+        Assert.Null(vm.SelectedDevice);
+        Assert.Equal(UiText.PickPdfStep, vm.NextStep);
+        Assert.Null(vm.PrintBlockReason);
+        vm.SelectedDevice = vm.Devices[0];
+        Assert.False(vm.CanStartPrint);
+        Assert.False(vm.StartPrintCommand.CanExecute(null));
+        var a5 = DeviceChoices.MediaKey(148, 210);
+        vm.SelectedPrintSize = vm.PrintSizeChoices.Single(s => s.Value == a5);
+        vm.SelectedScaling = vm.ScalingChoices.Single(s => s.Value == "fit");
+
+        vm.SelectedDevice = vm.Devices[1];
+        Assert.Equal("Letter", Assert.Single(vm.PrintSizeChoices).Label);
+        Assert.Equal("fit", vm.SelectedScaling?.Value);
+        vm.SelectedDevice = vm.Devices[0];
+        Assert.Equal(a5, vm.SelectedPrintSize?.Value);
+        Assert.Equal("fit", vm.SelectedScaling?.Value);
+
+        vm.ShowScanCommand.Execute(null);
+        Assert.Equal("combined", vm.SelectedDevice?.DeviceId);
+        Assert.Equal("A5", vm.SelectedScanSize?.Value);
+        Assert.False(vm.CanStartPrint);
+        vm.ShowPrintCommand.Execute(null);
+        Assert.Equal("combined", vm.SelectedDevice?.DeviceId);
+        Assert.Equal(a5, vm.SelectedPrintSize?.Value);
+        Assert.Equal("fit", vm.SelectedScaling?.Value);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PrintPreview_ValidatesRangesAndSubmitsTheSelectedLayout(bool deviceFirst)
+    {
+        Avalonia.Skia.SkiaPlatform.Initialize();
+        var agent = new TestAgent();
+        var dialogs = new TestDialogs();
+        await using var vm = new OfficeViewModel(agent, dialogs);
+        var image = Path.GetTempFileName();
+        var pdfPath = Path.GetTempFileName();
+        try
+        {
+            using var bitmap = new SKBitmap(48, 64);
+            bitmap.Erase(SKColors.Teal);
+            using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+            var bytes = png.ToArray();
+            await File.WriteAllBytesAsync(image, bytes);
+            await using var docs = DocumentSessionFactory.Create();
+            await File.WriteAllBytesAsync(pdfPath, await docs.MergeImagesToPdfAsync([bytes, bytes], PaperMm.A4));
+            dialogs.Paths = [pdfPath, image];
+            vm.ShowPrintCommand.Execute(null);
+            await vm.RefreshDevicesCommand.ExecuteAsync(null);
+            if (deviceFirst)
+                vm.SelectedDevice = vm.Devices[0];
+            await vm.PickPdfCommand.ExecuteAsync(null);
+            Assert.True(vm.PrintViewer.HasPage, vm.Error ?? vm.PrintPreviewError);
+            Assert.Equal(3, vm.SourcePageCount);
+            if (!deviceFirst)
+            {
+                Assert.Null(vm.SelectedDevice);
+                Assert.False(vm.CanStartPrint);
+                vm.SelectedDevice = vm.Devices[0];
+            }
+            await WaitForPreviewAsync(vm);
+            await vm.PrintViewer.NextCommand.ExecuteAsync(null);
+            Assert.Equal(2, vm.CurrentSourcePage);
+            vm.SelectedPageRange = vm.PageRangeChoices.Single(c => c.Value == "current");
+            await WaitForPreviewAsync(vm);
+            Assert.Equal(2, vm.CurrentSourcePage);
+            Assert.Equal(0, vm.PrintViewer.PageIndex);
+            vm.SelectedPageRange = vm.PageRangeChoices.Single(c => c.Value == "custom");
+            await WaitForPreviewAsync(vm);
+            Assert.NotNull(vm.PrintPreviewError);
+            Assert.False(vm.StartPrintCommand.CanExecute(null));
+            vm.CustomPageRange = "4-5";
+            await WaitForPreviewAsync(vm);
+            Assert.NotNull(vm.PrintPreviewError);
+            Assert.False(vm.StartPrintCommand.CanExecute(null));
+
+            vm.CustomPageRange = "1,3";
+            vm.SelectedNUp = vm.NUpChoices.Single(c => c.Value == "2");
+            vm.SelectedOrientation = vm.OrientationChoices.Single(c => c.Value == "landscape");
+            vm.Copies = 2;
+            vm.Duplex = true;
+            await WaitForPreviewAsync(vm);
+            Assert.True(vm.CanStartPrint, vm.Error ?? vm.PrintPreviewError);
+            Assert.Contains("选中 2/3 页 · 共 2 张", vm.PrintSummary);
+            await vm.StartPrintCommand.ExecuteAsync(null);
+            Assert.Equal("确认真机打印", dialogs.ConfirmationTitle);
+            Assert.Contains("横向", dialogs.ConfirmationMessage);
+            Assert.Equal("none", agent.Printed?.Scaling);
+            Assert.Equal(2, agent.Printed?.Copies);
+            Assert.True(agent.Printed?.Duplex);
+            Assert.NotNull(agent.PrintedPdf);
+            Assert.Contains("打印已提交", vm.Progress);
+            await File.WriteAllBytesAsync(pdfPath, agent.PrintedPdf);
+            await docs.LoadAsync([pdfPath]);
+            Assert.Equal(1, docs.PageCount);
+
+            await File.WriteAllTextAsync(image, "invalid");
+            dialogs.Paths = [image];
+            await vm.PickPdfCommand.ExecuteAsync(null);
+            Assert.False(vm.HasPdf);
+            Assert.False(vm.CanStartPrint);
+            Assert.Equal("未选择文件", vm.PdfName);
+        }
+        finally
+        {
+            File.Delete(image);
+            File.Delete(pdfPath);
+        }
+    }
+
+    [Fact]
+    public async Task ScanExports_PreserveRotationAndRequireAllPagesForPdf()
+    {
+        Avalonia.Skia.SkiaPlatform.Initialize();
+        using var bitmap = new SKBitmap(60, 30);
+        bitmap.Erase(SKColors.Teal);
+        using var jpeg = bitmap.Encode(SKEncodedImageFormat.Jpeg, 90);
+        var job = new JobDto { JobId = "scan", DeviceId = "combined", Kind = JobKinds.Scan, Status = JobStatuses.Completed, PageCount = 1 };
+        var agent = new TestAgent { ScanJob = job, ScanBytes = jpeg.ToArray(), ExpectedPages = 2 };
+        var directory = Directory.CreateTempSubdirectory();
+        var dialogs = new TestDialogs { SaveDirectory = directory.FullName };
+        await using var vm = new OfficeViewModel(agent, dialogs);
+        try
+        {
+            await vm.OpenJobCommand.ExecuteAsync(new JobRow(job));
+            vm.ScanViewer.RotateCommand.Execute(null);
+            await vm.SaveJpegCommand.ExecuteAsync(null);
+            await vm.SavePngCommand.ExecuteAsync(null);
+            using var savedJpeg = SKBitmap.Decode(Path.Combine(directory.FullName, "scan-001.jpg"));
+            using var savedPng = SKBitmap.Decode(Path.Combine(directory.FullName, "scan-001.png"));
+            Assert.Equal((30, 60), (savedJpeg.Width, savedJpeg.Height));
+            Assert.Equal((30, 60), (savedPng.Width, savedPng.Height));
+
+            var pdfPath = Path.Combine(directory.FullName, "scan.pdf");
+            await vm.SaveScanPdfCommand.ExecuteAsync(null);
+            Assert.False(File.Exists(pdfPath));
+            agent.ExpectedPages = 1;
+            await vm.SaveScanPdfCommand.ExecuteAsync(null);
+            await using var session = DocumentSessionFactory.Create();
+            await session.LoadAsync([pdfPath]);
+            Assert.Equal(1, session.PageCount);
+            using var rendered = SKBitmap.Decode(await session.RenderPageAsync(0, new RasterOptions { MaxEdgePx = 300 }));
+            var ink = from y in Enumerable.Range(0, rendered.Height)
+                      from x in Enumerable.Range(0, rendered.Width)
+                      where rendered.GetPixel(x, y).Red < 70
+                      select (x, y);
+            var pixels = ink.ToArray();
+            Assert.NotEmpty(pixels);
+            Assert.True(pixels.Max(p => p.y) - pixels.Min(p => p.y) > pixels.Max(p => p.x) - pixels.Min(p => p.x));
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    private static async Task WaitForPreviewAsync(OfficeViewModel vm)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (vm.PrintPreviewPending)
+            await Task.Delay(15, timeout.Token);
+    }
+
+    private sealed class TestDialogs : IDesktopDialogs
+    {
+        public IReadOnlyList<string> Paths { get; set; } = [];
+        public string? SaveDirectory { get; init; }
+        public string? ConfirmationTitle { get; private set; }
+        public string? ConfirmationMessage { get; private set; }
+        public Task<IReadOnlyList<string>> PickPrintFilesAsync() => Task.FromResult(Paths);
+        public Task<bool> ConfirmAsync(string title, string message)
+        {
+            ConfirmationTitle = title;
+            ConfirmationMessage = message;
+            return Task.FromResult(true);
+        }
+        public Task AlertAsync(string title, string message) => throw new NotSupportedException();
+        public Task<string?> PickSaveJpegAsync(string suggestedName) => SavePath(suggestedName);
+        public Task<string?> PickSavePngAsync(string suggestedName) => SavePath(suggestedName);
+        public Task<string?> PickSavePdfAsync(string suggestedName) => SavePath(suggestedName);
+        private Task<string?> SavePath(string name) => Task.FromResult(SaveDirectory is null ? null : Path.Combine(SaveDirectory, name));
+    }
+
+    private sealed class TestAgent : IAgentClient
+    {
+        public Task<IReadOnlyList<DeviceDto>> DiscoverAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<DeviceDto>>([
+                new() { DeviceId = "combined", Name = "Combined", Status = "online", CanScan = true, CanPrint = true },
+                new() { DeviceId = "letter", Name = "Letter", Status = "online", CanScan = false, CanPrint = true },
+            ]);
+
+        public Task<CapabilitiesDto> GetCapabilitiesAsync(string deviceId, CancellationToken cancellationToken)
+        {
+            var letter = deviceId == "letter";
+            var sizes = letter
+                ? new PaperSizeInfo[] { new() { Name = "Letter", WidthMm = 215.9, HeightMm = 279.4 } }
+                : [new() { Name = "A4", WidthMm = 210, HeightMm = 297 }, new() { Name = "A5", WidthMm = 148, HeightMm = 210 }];
+            return Task.FromResult(new CapabilitiesDto
+            {
+                Formats = ["jpeg"], Dpi = [300], ColorModes = ["grayscale"], PaperSources = ["feeder"],
+                ScanPaperSizes = new() { Sizes = sizes },
+                PrintPaperSizes = new() { Sizes = sizes }, PaperTrays = ["default"],
+                PrintOptions = new()
+                {
+                    MediaSizes = sizes.Select(s => new PrintMediaSize { WidthMm = s.WidthMm, HeightMm = s.HeightMm }).ToArray(),
+                    ScalingModes = letter ? ["none"] : ["none", "fit"],
+                    Copies = new() { Min = 1, Max = 5 }, Duplex = [false, true], Color = [true, false],
+                },
+            });
+        }
+
+        public Task<IReadOnlyList<JobDto>> ListJobsAsync(JobKind kind, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<JobDto>>([]);
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public Task<HealthDto> HealthAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<IReadOnlyList<DeviceDto>> GetDevicesAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+        public JobDto? ScanJob { get; init; }
+        public byte[]? ScanBytes { get; init; }
+        public int ExpectedPages { get; set; }
+        public Task<JobDto> GetJobAsync(JobKind kind, string jobId, CancellationToken cancellationToken) =>
+            Task.FromResult(new JobDto { JobId = jobId, DeviceId = ScanJob!.DeviceId, Kind = JobKinds.Scan, Status = ScanJob.Status, PageCount = ExpectedPages });
+        public Task<IReadOnlyList<ScanPageDto>> GetPagesAsync(string jobId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<ScanPageDto>>([new() { PageId = "page", Sequence = 1 }]);
+        public Task<byte[]> GetPageAsync(string jobId, string pageId, CancellationToken cancellationToken) => Task.FromResult(ScanBytes!);
+        public Task<JobDto> ScanAsync(ScanOptions options, string? idempotencyKey, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public PrintOptions? Printed { get; private set; }
+        public byte[]? PrintedPdf { get; private set; }
+
+        public async Task<JobDto> PrintAsync(Stream pdf, PrintOptions options, string? idempotencyKey, string fileName, CancellationToken cancellationToken)
+        {
+            using var output = new MemoryStream();
+            await pdf.CopyToAsync(output, cancellationToken);
+            Printed = options;
+            PrintedPdf = output.ToArray();
+            return new JobDto { JobId = "printed", DeviceId = options.DeviceId!, Kind = JobKinds.Print, Status = JobStatuses.Accepted };
+        }
+        public Task<JobDto> PrintAsync(ReadOnlyMemory<byte> pdf, PrintOptions options, string? idempotencyKey, string fileName, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<JobDto> CancelAsync(JobKind kind, string jobId, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<JobDto> ResumePrintAsync(string jobId, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public IDisposable Watch(Action<JobEvent> onEvent, Action<WatchState> onState) => throw new NotSupportedException();
+    }
+}

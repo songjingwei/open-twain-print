@@ -22,6 +22,16 @@ public sealed class PreviewSessionTests
     }
 
     [Fact]
+    public void PendingPage_DoesNotExposePreviousPageBytes()
+    {
+        var session = new PreviewSession();
+        var first = session.BeginPage("job-a", "p1", 1);
+        Assert.True(session.TryCommit(first, "job-a", "p1", 1, [9]));
+        session.BeginPage("job-a", "p2", 2);
+        Assert.False(session.TrySnapshotSave(out _, out _, out _, out _));
+    }
+
+    [Fact]
     public void SwitchingJobs_DropsPreviousBytes()
     {
         var session = new PreviewSession();

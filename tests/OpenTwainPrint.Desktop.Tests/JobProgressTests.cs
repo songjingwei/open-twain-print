@@ -45,13 +45,15 @@ public sealed class JobProgressTests
             CreatedAt = DateTimeOffset.UtcNow,
         });
         Assert.Equal("扫描失败 · 已处理 1 页", JobProgress.Banner([print, scan], "scan-2"));
+        Assert.Equal("打印执行中", JobProgress.Banner([print, scan], "scan-2", JobKinds.Print));
+        Assert.Equal("扫描失败 · 已处理 1 页", JobProgress.Banner([print, scan], "scan-2", JobKinds.Scan));
     }
 
     [Fact]
     public void ChoiceLabels_AreChinese_KeepWireValue()
     {
         Assert.Equal("灰度", UiText.Protocol("grayscale"));
-        Assert.Equal("自动进纸器（ADF）", UiText.Protocol("feeder"));
+        Assert.Equal("自动进纸", UiText.Protocol("feeder"));
         Assert.Equal("手送纸盒", UiText.Tray("byPassTray"));
         Assert.Equal("300 DPI", UiText.Dpi(300));
         var color = new ChoiceOption("grayscale", UiText.Protocol("grayscale"));

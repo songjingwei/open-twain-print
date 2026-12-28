@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -14,15 +13,32 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
     private readonly IDesktopDialogs _dialogs;
     private IDisposable? _watch;
     private CancellationTokenSource _cts = new();
-    private byte[]? _currentJpeg;
-    private string? _pdfPath;
-    private byte[]? _pdfBytes;
+    private bool _disposed;
 
     public OfficeViewModel(IAgentClient client, IDesktopDialogs dialogs)
     {
         _client = client;
         _dialogs = dialogs;
+        ScanViewer.PageRequested += LoadScanViewerPageAsync;
+        PrintViewer.PageRequested += LoadPrintSheetAsync;
+        SelectedPageRange = PageRangeChoices[0];
+        SelectedOrientation = OrientationChoices[0];
+        SelectedNUp = NUpChoices[0];
+        SelectedScaling = ScalingChoices[0];
     }
+
+    public DocumentViewerModel ScanViewer { get; } = new();
+    public DocumentViewerModel PrintViewer { get; } = new()
+    {
+        RotationLabel = "旋转预览",
+        RotationHint = "仅旋转预览，打印方向在左侧设置",
+    };
+    public ObservableCollection<ChoiceOption> PageRangeChoices { get; } =
+        [new("all", "全部"), new("current", "当前页"), new("custom", "自定义")];
+    public ObservableCollection<ChoiceOption> OrientationChoices { get; } =
+        [new("portrait", "纵向"), new("landscape", "横向")];
+    public ObservableCollection<ChoiceOption> NUpChoices { get; } =
+        [new("1", "每张 1 页"), new("2", "每张 2 页"), new("4", "每张 4 页"), new("6", "每张 6 页"), new("9", "每张 9 页")];
 
     public ObservableCollection<DeviceRow> Devices { get; } = [];
     public ObservableCollection<JobRow> Jobs { get; } = [];
@@ -30,6 +46,10 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
     public ObservableCollection<ChoiceOption> ColorChoices { get; } = [];
     public ObservableCollection<ChoiceOption> SourceChoices { get; } = [];
     public ObservableCollection<ChoiceOption> TrayChoices { get; } = [];
+    public ObservableCollection<ChoiceOption> ScanSizeChoices { get; } = [];
+    public ObservableCollection<ChoiceOption> PrintSizeChoices { get; } = [];
+    public IReadOnlyList<ChoiceOption> ScalingChoices { get; } =
+        [new("fit", "适合纸张"), new("none", "原始大小")];
 
     [ObservableProperty] private string _tab = "scan";
     [ObservableProperty] private DeviceRow? _selectedDevice;
@@ -51,18 +71,20 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
     [ObservableProperty] private int _jpegQuality = 85;
     [ObservableProperty] private string? _paperTray;
     [ObservableProperty] private ChoiceOption? _selectedTray;
+    [ObservableProperty] private ChoiceOption? _selectedScanSize;
+    [ObservableProperty] private ChoiceOption? _selectedPrintSize;
+    [ObservableProperty] private ChoiceOption? _selectedScaling;
+    [ObservableProperty] private ChoiceOption? _selectedPageRange;
+    [ObservableProperty] private ChoiceOption? _selectedOrientation;
+    [ObservableProperty] private ChoiceOption? _selectedNUp;
+    [ObservableProperty] private string _customPageRange = "";
+    [ObservableProperty] private bool _showCustomRange;
     [ObservableProperty] private int _copies = 1;
     [ObservableProperty] private bool _duplex;
     [ObservableProperty] private bool _color = true;
-    [ObservableProperty] private string _pdfName = "未选择 PDF";
-    [ObservableProperty] private Bitmap? _preview;
-    [ObservableProperty] private string _previewCaption = "扫描完成后可翻页预览";
-    [ObservableProperty] private int _pageIndex;
-    [ObservableProperty] private int _pageCount;
+    [ObservableProperty] private string _pdfName = "未选择文件";
     [ObservableProperty] private JobRow? _selectedJob;
     [ObservableProperty] private string _agentUrlText = "";
-    [ObservableProperty] private bool _canPrevPage;
-    [ObservableProperty] private bool _canNextPage;
     [ObservableProperty] private bool _canSaveJpeg;
     [ObservableProperty] private string? _scanBlockReason;
     [ObservableProperty] private string? _printBlockReason;
@@ -80,27 +102,56 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
     private string? _capabilitiesDeviceId;
     private int _jobsGeneration;
     private bool _applyingChoices;
+    private bool _suppressDeviceMemory;
+    private IReadOnlyList<DeviceDto> _catalog = [];
+    private string? _scanDeviceId;
+    private string? _printDeviceId;
+    private readonly Dictionary<string, string> _scanSources = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string DeviceId, string Source), string> _scanSizes = [];
+    private readonly Dictionary<string, string> _printSizes = new(StringComparer.Ordinal);
+
+    [ObservableProperty] private bool _hasPdf;
+    [ObservableProperty] private bool _isMockDevice;
+    [ObservableProperty] private string _nextStep = "请选择扫描仪，放好纸后再扫描";
+    [ObservableProperty] private string _pdfActionLabel = "选择文件";
+    [ObservableProperty] private string _printSummary = "";
+    [ObservableProperty] private bool _hasJobs;
 
     public bool IsScanTab => Tab == "scan";
     public bool IsPrintTab => Tab == "print";
     public bool IsJobsTab => Tab == "jobs";
-    public bool CanStartScan => !Busy && CapabilitiesReady && ScanBlockReason is null && UiText.CanSubmitScan(SelectedDevice?.Device);
-    public bool CanStartPrint => !Busy && CapabilitiesReady && PrintBlockReason is null && UiText.CanSubmitPrint(SelectedDevice?.Device);
+    public bool CanStartScan => IsScanTab && !Busy && CapabilitiesReady && ScanBlockReason is null &&
+        SelectedScanSize is not null && UiText.CanSubmitScan(SelectedDevice?.Device);
+    public bool CanStartPrint => IsPrintTab && !Busy && CapabilitiesReady && !PrintPreviewPending &&
+        PrintPreviewError is null && _renderedLayout is not null && PrintBlockReason is null &&
+        SelectedPrintSize is not null && UiText.CanSubmitPrint(SelectedDevice?.Device);
 
     partial void OnTabChanged(string value)
     {
         OnPropertyChanged(nameof(IsScanTab));
         OnPropertyChanged(nameof(IsPrintTab));
         OnPropertyChanged(nameof(IsJobsTab));
-        RefreshHint();
-        NotifySubmitState();
+        Error = null;
+        RebuildDeviceList();
+        RefreshProgress();
+        if (!IsPrintTab)
+            _ = ResetPrintSessionAsync();
     }
 
     partial void OnSelectedDeviceChanged(DeviceRow? value)
     {
+        if (!_suppressDeviceMemory)
+        {
+            if (IsScanTab)
+                _scanDeviceId = value?.DeviceId;
+            else if (IsPrintTab)
+                _printDeviceId = value?.DeviceId;
+        }
         RefreshHint();
         _ = LoadCapabilitiesAsync();
+        SyncBindables();
     }
+
 
     partial void OnPaperSourceChanged(string? value)
     {
@@ -128,6 +179,8 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
     {
         if (value is null || _applyingChoices)
             return;
+        if (IsScanTab && SelectedDevice is { } device && SourceChoices.Contains(value))
+            _scanSources[device.DeviceId] = value.Value;
         PaperSource = value.Value;
     }
 
@@ -136,6 +189,7 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
         if (value is null || _applyingChoices)
             return;
         PaperTray = value.Value;
+        SyncBindables();
     }
 
     public async Task StartAsync()
@@ -214,9 +268,11 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
         }).ConfigureAwait(true);
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanStartScan))]
     private async Task StartScanAsync()
     {
+        if (!IsScanTab || Busy)
+            return;
         var device = SelectedDevice?.Device;
         if (!UiText.CanSubmitScan(device))
         {
@@ -237,124 +293,38 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
             return;
         }
 
+        var scanSizeName = SelectedScanSize?.Value;
+        if (string.IsNullOrEmpty(scanSizeName))
+        {
+            Error = "请选择扫描纸型。";
+            return;
+        }
+
+        var generation = _capabilitiesGeneration;
+        var options = new ScanOptions
+        {
+            DeviceId = device.DeviceId,
+            Dpi = Dpi,
+            ColorMode = ColorMode,
+            PaperSource = PaperSource,
+            PageSize = new ScanPageSize { Name = scanSizeName },
+            Format = "jpeg",
+            JpegQuality = JpegQuality,
+        };
         if (!device.Mock)
         {
             var ok = await _dialogs.ConfirmAsync(
                 "开始扫描",
-                $"将使用「{device.Name}」扫描。请确认纸张已就位。是否继续？").ConfigureAwait(true);
-            if (!ok)
+                $"将使用「{device.Name}」扫描。\n纸型 {SelectedScanSize!.Label}，{UiText.Dpi(Dpi ?? 0)}，{UiText.Protocol(ColorMode)}，{UiText.Protocol(PaperSource)}。\n请确认纸张已就位。是否继续？").ConfigureAwait(true);
+            if (!ok || !CanStartScan || generation != _capabilitiesGeneration)
                 return;
         }
 
         await RunAsync(device.Mock ? "正在提交模拟扫描…" : "正在提交扫描…", async ct =>
         {
-            var job = await _client.ScanAsync(new ScanOptions
-            {
-                DeviceId = device.DeviceId,
-                Dpi = Dpi,
-                ColorMode = ColorMode,
-                PaperSource = PaperSource,
-                PageSize = "A4",
-                Format = "jpeg",
-                JpegQuality = JpegQuality,
-            }, cancellationToken: ct).ConfigureAwait(true);
+            var job = await _client.ScanAsync(options, cancellationToken: ct).ConfigureAwait(true);
             await ShowScanJobAsync(job, ct).ConfigureAwait(true);
             await ReloadJobsAsync(ct).ConfigureAwait(true);
-        }).ConfigureAwait(true);
-    }
-
-    [RelayCommand]
-    private async Task PickPdfAsync()
-    {
-        var path = await _dialogs.PickPdfAsync().ConfigureAwait(true);
-        if (string.IsNullOrEmpty(path))
-            return;
-        try
-        {
-            var bytes = await File.ReadAllBytesAsync(path).ConfigureAwait(true);
-            if (bytes.Length > 10 * 1024 * 1024)
-            {
-                Error = "PDF 不能超过 10 MB。";
-                return;
-            }
-
-            _pdfPath = path;
-            _pdfBytes = bytes;
-            PdfName = Path.GetFileName(path) + $"（{bytes.Length / 1024.0:0} KB）";
-            Error = null;
-        }
-        catch (Exception ex)
-        {
-            Error = FormatError(ex);
-        }
-    }
-
-    [RelayCommand]
-    private async Task StartPrintAsync()
-    {
-        var device = SelectedDevice?.Device;
-        if (!UiText.CanSubmitPrint(device))
-        {
-            Error = device?.DiscoveryOnly == true ? "该队列仅供查看，不能提交打印。" : "请先手选一台可打印设备。";
-            return;
-        }
-
-        if (!CapabilitiesReady || Capabilities is null || _capabilitiesDeviceId != device!.DeviceId)
-        {
-            Error = "设备能力尚未加载完成，请稍候再打印。";
-            return;
-        }
-
-        if (PrintBlockReason is not null)
-        {
-            Error = PrintBlockReason;
-            return;
-        }
-
-        if (_pdfBytes is null || _pdfPath is null)
-        {
-            Error = "请先选择要打印的 PDF。";
-            return;
-        }
-
-        ApplyPrintChoices();
-        if (!device.Mock)
-        {
-            var ok = await _dialogs.ConfirmAsync(
-                "确认真机打印",
-                $"将把 PDF「{Path.GetFileName(_pdfPath)}」发送到「{device.Name}」，会实际出纸。\n份数 {Copies}，{(Duplex ? "双面" : "单面")}，{(Color ? "彩色" : "黑白")}。\n完成仅表示系统已接收，请核对纸张。是否继续？").ConfigureAwait(true);
-            if (!ok)
-                return;
-        }
-        else
-        {
-            var ok = await _dialogs.ConfirmAsync(
-                "模拟打印",
-                "当前是模拟打印机，不会出纸。是否提交？").ConfigureAwait(true);
-            if (!ok)
-                return;
-        }
-
-        await RunAsync(device.Mock ? "正在提交模拟打印…" : "正在提交打印…", async ct =>
-        {
-            await using var stream = new MemoryStream(_pdfBytes, writable: false);
-            var job = await _client.PrintAsync(stream, new PrintOptions
-            {
-                DeviceId = device.DeviceId,
-                PaperTray = PaperTray,
-                MediaSize = new PrintMediaSize { WidthMm = 210, HeightMm = 297 },
-                Scaling = "none",
-                OffsetMm = new PrintOffsetMm { X = 0, Y = 0 },
-                Copies = Copies,
-                Duplex = Duplex,
-                Color = Color,
-            }, fileName: Path.GetFileName(_pdfPath), cancellationToken: ct).ConfigureAwait(true);
-            await ReloadJobsAsync(ct).ConfigureAwait(true);
-            SelectedJob = Jobs.FirstOrDefault(j => j.JobId == job.JobId);
-            Tab = "jobs";
-            Progress = device.Mock
-                ? $"模拟打印已受理（{job.JobId}），不会出纸。"
-                : $"打印已提交（{job.JobId}）。完成表示系统已接收，请核对实际出纸。";
         }).ConfigureAwait(true);
     }
 
@@ -403,52 +373,6 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
-    [RelayCommand]
-    private async Task PrevPageAsync()
-    {
-        if (PageIndex <= 0)
-            return;
-        await LoadPageAsync(PageIndex - 1).ConfigureAwait(true);
-    }
-
-    [RelayCommand]
-    private async Task NextPageAsync()
-    {
-        if (PageIndex + 1 >= PageCount)
-            return;
-        await LoadPageAsync(PageIndex + 1).ConfigureAwait(true);
-    }
-
-    [RelayCommand]
-    private async Task SaveJpegAsync()
-    {
-        if (!_previewSession.TrySnapshotSave(out var jobId, out var pageId, out var sequence, out var jpeg))
-        {
-            Error = "当前页尚未加载完成，无法保存。";
-            return;
-        }
-
-        var path = await _dialogs.PickSaveJpegAsync($"scan-{sequence:000}.jpg").ConfigureAwait(true);
-        if (string.IsNullOrEmpty(path))
-            return;
-        if (!_previewSession.TrySnapshotSave(out var jobId2, out var pageId2, out var sequence2, out var jpeg2) ||
-            jobId != jobId2 || pageId != pageId2 || sequence != sequence2)
-        {
-            Error = "预览已切换，未写入文件，以免保存错误页面。";
-            return;
-        }
-
-        try
-        {
-            await File.WriteAllBytesAsync(path, jpeg2).ConfigureAwait(true);
-            Progress = $"已保存第 {sequence2} 页 JPG：" + path;
-        }
-        catch (Exception ex)
-        {
-            Error = FormatError(ex);
-        }
-    }
-
     private void OnWatchState(WatchState state)
     {
         WatchState = state;
@@ -488,7 +412,7 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
         try
         {
             await ReloadJobsAsync(_cts.Token).ConfigureAwait(true);
-            if (evt.Type == JobEventTypes.ScanPageCompleted &&
+            if (evt.Type is JobEventTypes.ScanPageCompleted or JobEventTypes.ScanJobStatusChanged &&
                 _previewJobId is not null && evt.JobId == _previewJobId)
             {
                 var job = await _client.GetJobAsync(JobKind.Scan, evt.JobId, _cts.Token).ConfigureAwait(true);
@@ -505,24 +429,48 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
 
     private void ApplyDevices(IReadOnlyList<DeviceDto> list)
     {
-        var selectedId = SelectedDevice?.DeviceId;
-        Devices.Clear();
-        foreach (var group in list.Select(d => new DeviceRow(d)).GroupBy(d => d.Group))
-        {
-            foreach (var row in group)
-                Devices.Add(row);
-        }
+        _catalog = list;
+        RebuildDeviceList();
+    }
 
-        SelectedDevice = Devices.FirstOrDefault(d => d.DeviceId == selectedId);
+    private void RebuildDeviceList()
+    {
+        var remembered = IsPrintTab ? _printDeviceId : IsScanTab ? _scanDeviceId : null;
+        var filtered = TabDevices.ForTab(_catalog, Tab);
+        _suppressDeviceMemory = true;
+        try
+        {
+            Devices.Clear();
+            foreach (var d in filtered)
+                Devices.Add(new DeviceRow(d));
+            SelectedDevice = Devices.FirstOrDefault(d => d.DeviceId == remembered);
+        }
+        finally
+        {
+            _suppressDeviceMemory = false;
+        }
         RefreshHint();
+        NotifySubmitState();
+        SyncBindables();
     }
 
     private void RefreshHint()
     {
-        var all = Devices.Select(d => d.Device).ToList();
+        var visible = Devices.Select(d => d.Device).ToList();
         var mode = Tab == "print" ? "print" : "scan";
-        DeviceHint = UiText.DeviceHint(SelectedDevice?.Device, all, mode);
-        DeviceHintWarn = SelectedDevice?.IsMock == true && all.Any(d => !d.Mock && d.DiscoveryOnly != true);
+        DeviceHint = UiText.DeviceHint(SelectedDevice?.Device, visible, mode);
+        DeviceHintWarn = SelectedDevice?.IsMock == true && visible.Any(d => !d.Mock && d.DiscoveryOnly != true);
+        SyncBindables();
+    }
+
+    private void SyncBindables()
+    {
+        IsMockDevice = SelectedDevice?.IsMock == true;
+        PdfActionLabel = HasPdf ? "更换文件" : "选择文件";
+        ShowCustomRange = SelectedPageRange?.Value == "custom";
+        NextStep = UiText.NextStep(Tab, SelectedDevice?.Device, HasPdf, CapabilitiesReady, ScanBlockReason, PrintBlockReason);
+        PrintSummary = BuildPrintSummary();
+        NotifySubmitState();
     }
 
     private async Task LoadCapabilitiesAsync()
@@ -536,13 +484,16 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
         ColorChoices.Clear();
         SourceChoices.Clear();
         TrayChoices.Clear();
+        ScanSizeChoices.Clear();
+        PrintSizeChoices.Clear();
+        SelectedPrintSize = null;
         CanToggleDuplex = false;
         CanToggleColor = false;
         CopiesMin = 1;
         CopiesMax = 1;
-        ScanBlockReason = device is null ? "请先手选设备" : "设备能力加载中，请稍候";
-        PrintBlockReason = device is null ? "请先手选设备" : "设备能力加载中，请稍候";
-        NotifySubmitState();
+        ScanBlockReason = null;
+        PrintBlockReason = null;
+        SyncBindables();
         if (device is null)
             return;
 
@@ -555,10 +506,19 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
 
             Capabilities = caps;
             _capabilitiesDeviceId = device.DeviceId;
-            ApplyScanChoices();
-            ApplyPrintChoices();
+            if (IsScanTab)
+            {
+                _applyingChoices = true;
+                PaperSource = _scanSources.GetValueOrDefault(device.DeviceId);
+                _applyingChoices = false;
+                ApplyScanChoices();
+            }
+            else if (IsPrintTab)
+            {
+                ApplyPrintChoices();
+            }
             CapabilitiesReady = true;
-            NotifySubmitState();
+            SyncBindables();
         }
         catch (Exception ex)
         {
@@ -569,27 +529,31 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
             ScanBlockReason = FormatError(ex);
             PrintBlockReason = ScanBlockReason;
             Error = ScanBlockReason;
-            NotifySubmitState();
+            SyncBindables();
         }
     }
 
     private void ApplyScanChoices()
     {
-        if (Capabilities is null || SelectedDevice is null)
+        if (!IsScanTab || Capabilities is null || SelectedDevice is not { } device)
             return;
-        var choices = DeviceChoices.ForScan(Capabilities, SelectedDevice.IsMock, PaperSource);
+        var choices = DeviceChoices.ForScan(Capabilities, device.IsMock, PaperSource);
         _applyingChoices = true;
         try
         {
             Replace(DpiChoices, choices.Dpi.Select(d => new ChoiceOption(d.ToString(), UiText.Dpi(d))));
             Replace(ColorChoices, choices.ColorModes.Select(v => new ChoiceOption(v, UiText.Protocol(v))));
             Replace(SourceChoices, choices.PaperSources.Select(v => new ChoiceOption(v, UiText.Protocol(v))));
+            Replace(ScanSizeChoices, choices.PageSizes.Select(s => new ChoiceOption(s.Name, s.Label)));
             PaperSource = choices.PaperSource;
             Dpi = DeviceChoices.PickDpi(Dpi, choices.Dpi, 300);
             ColorMode = DeviceChoices.PickFrom(ColorMode, choices.ColorModes, "grayscale");
+            var rememberedSize = _scanSizes.GetValueOrDefault((device.DeviceId, choices.PaperSource));
+            var scanSize = DeviceChoices.PickScanSize(rememberedSize, choices.PageSizes);
             SelectedDpi = DpiChoices.FirstOrDefault(o => o.Value == Dpi?.ToString());
             SelectedColor = ColorChoices.FirstOrDefault(o => o.Value == ColorMode);
             SelectedSource = SourceChoices.FirstOrDefault(o => o.Value == PaperSource);
+            SelectedScanSize = scanSize is null ? null : ScanSizeChoices.FirstOrDefault(o => o.Value == scanSize.Name);
             if (Capabilities.JpegQualityRange is { } range)
                 JpegQuality = Math.Clamp(JpegQuality, range.Min, range.Max);
         }
@@ -598,14 +562,15 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
             _applyingChoices = false;
         }
         ScanBlockReason = DeviceChoices.ScanBlockedReason(Capabilities, SelectedDevice.IsMock, PaperSource);
-        NotifySubmitState();
+        SyncBindables();
     }
 
     private void ApplyPrintChoices()
     {
-        if (Capabilities is null || SelectedDevice is null)
+        if (!IsPrintTab || Capabilities is null || SelectedDevice is not { } device)
             return;
-        var print = DeviceChoices.ForPrint(Capabilities, Copies, Duplex, Color, PaperTray);
+        var print = DeviceChoices.ForPrint(Capabilities, Copies, Duplex, Color, PaperTray,
+            _printSizes.GetValueOrDefault(device.DeviceId), "none");
         CopiesMin = print.CopiesMin;
         CopiesMax = print.CopiesMax;
         Copies = Math.Clamp(Copies <= 0 ? print.CopiesMin : Copies, print.CopiesMin, print.CopiesMax);
@@ -617,28 +582,36 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
         try
         {
             Replace(TrayChoices, print.Trays.Select(v => new ChoiceOption(v, UiText.Tray(v))));
+            Replace(PrintSizeChoices, print.Sizes.Select(s => new ChoiceOption(s.Key, s.Label)));
             PaperTray = print.PaperTray;
             SelectedTray = TrayChoices.FirstOrDefault(o => o.Value == PaperTray);
+            SelectedPrintSize = print.Size is null ? null : PrintSizeChoices.FirstOrDefault(o => o.Value == print.Size.Key);
         }
         finally
         {
             _applyingChoices = false;
         }
-        PrintBlockReason = Capabilities.PrintOptions is null && (Capabilities.PaperTrays is null || Capabilities.PaperTrays.Length == 0)
-            ? (UiText.CanSubmitPrint(SelectedDevice.Device) ? "当前设备未报告打印能力" : null)
-            : null;
-        if (SelectedDevice.Device.DiscoveryOnly == true || SelectedDevice.Device.CanPrint == false)
-            PrintBlockReason = "该设备不能提交打印";
-        NotifySubmitState();
+        PrintBlockReason = DeviceChoices.PrintBlockedReason(Capabilities, SelectedDevice.Device);
+        SyncBindables();
+        QueuePrintPreview();
     }
 
     private void NotifySubmitState()
     {
         OnPropertyChanged(nameof(CanStartScan));
         OnPropertyChanged(nameof(CanStartPrint));
+        StartScanCommand.NotifyCanExecuteChanged();
+        StartPrintCommand.NotifyCanExecuteChanged();
     }
 
     partial void OnBusyChanged(bool value) => NotifySubmitState();
+    partial void OnSelectedScanSizeChanged(ChoiceOption? value)
+    {
+        if (!_applyingChoices && IsScanTab && SelectedDevice is { } device && PaperSource is { } source &&
+            value is not null && ScanSizeChoices.Contains(value))
+            _scanSizes[(device.DeviceId, source)] = value.Value;
+        NotifySubmitState();
+    }
 
     private async Task ReloadJobsAsync(CancellationToken ct)
     {
@@ -656,69 +629,20 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
         Jobs.Clear();
         foreach (var row in rows)
             Jobs.Add(row);
+        HasJobs = rows.Count > 0;
         SelectedJob = Jobs.FirstOrDefault(j => j.JobId == selected) ?? Jobs.FirstOrDefault();
-        Progress = JobProgress.Banner(rows, _previewJobId);
+        RefreshProgress();
     }
 
-    private async Task ShowScanJobAsync(JobDto job, CancellationToken ct)
+    private void RefreshProgress()
     {
-        var gen = _previewSession.Begin(job.JobId);
-        _previewJobId = job.JobId;
-        var pages = await _client.GetPagesAsync(job.JobId, ct).ConfigureAwait(true);
-        if (gen != _previewSession.Generation || _previewJobId != job.JobId)
-            return;
-
-        _pages = pages;
-        PageCount = _pages.Count;
-        PreviewCaption = PageCount == 0
-            ? $"扫描{UiText.JobStatus(job.Status)}，尚无页面"
-            : $"扫描{UiText.JobStatus(job.Status)} · {PageCount} 页";
-        if (PageCount == 0)
+        var kind = Tab switch
         {
-            Preview?.Dispose();
-            Preview = null;
-            _currentJpeg = null;
-            UpdatePageFlags();
-            return;
-        }
-
-        var index = Math.Clamp(PageIndex, 0, PageCount - 1);
-        if (job.Status is JobStatuses.Running or JobStatuses.Accepted)
-            index = PageCount - 1;
-        await LoadPageAsync(index).ConfigureAwait(true);
-    }
-
-    private async Task LoadPageAsync(int index)
-    {
-        if (_previewJobId is null || index < 0 || index >= _pages.Count)
-            return;
-        var jobId = _previewJobId;
-        var page = _pages[index];
-        var gen = _previewSession.BeginPage(jobId, page.PageId, page.Sequence);
-        PageIndex = index;
-        PageCount = _pages.Count;
-        CanSaveJpeg = false;
-        var bytes = await _client.GetPageAsync(jobId, page.PageId, _cts.Token).ConfigureAwait(true);
-        if (!_previewSession.TryCommit(gen, jobId, page.PageId, page.Sequence, bytes))
-            return;
-
-        _currentJpeg = bytes;
-        PageIndex = index;
-        PageCount = _pages.Count;
-        PreviewCaption = $"第 {index + 1} / {PageCount} 页";
-        using var stream = new MemoryStream(bytes);
-        var bmp = new Bitmap(stream);
-        var old = Preview;
-        Preview = bmp;
-        old?.Dispose();
-        UpdatePageFlags();
-    }
-
-    private void UpdatePageFlags()
-    {
-        CanPrevPage = PageIndex > 0 && PageCount > 0;
-        CanNextPage = PageIndex + 1 < PageCount;
-        CanSaveJpeg = _currentJpeg is { Length: > 0 };
+            "print" => JobKinds.Print,
+            "scan" => JobKinds.Scan,
+            _ => null,
+        };
+        Progress = JobProgress.Banner(Jobs, _previewJobId, kind);
     }
 
     private async Task RunAsync(string progress, Func<CancellationToken, Task> work)
@@ -769,9 +693,12 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         _watch?.Dispose();
+        _disposed = true;
         _cts.Cancel();
+        ScanViewer.Dispose();
+        PrintViewer.Dispose();
+        await ResetPrintSessionAsync().ConfigureAwait(true);
         _cts.Dispose();
-        Preview?.Dispose();
         await _client.DisposeAsync().ConfigureAwait(false);
     }
 }

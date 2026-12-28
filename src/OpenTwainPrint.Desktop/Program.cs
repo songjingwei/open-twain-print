@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Styling;
@@ -48,8 +49,45 @@ internal sealed class App : Application
 
     public override void Initialize()
     {
-        Styles.Add(new FluentTheme());
+        var accent = Color.Parse("#0F766E");
+        var deep = Color.Parse("#134E4A");
+        var soft = Color.Parse("#ECFEFF");
+        var muted = Color.Parse("#99F6E4");
+        Styles.Add(new FluentTheme
+        {
+            Palettes =
+            {
+                [ThemeVariant.Light] = new ColorPaletteResources
+                {
+                    Accent = accent,
+                    RegionColor = Colors.White,
+                },
+            },
+        });
         RequestedThemeVariant = ThemeVariant.Light;
+        Resources["SystemAccentColor"] = accent;
+        Resources["SystemAccentColorDark1"] = deep;
+        Resources["SystemAccentColorDark2"] = Color.Parse("#115E59");
+        Resources["SystemAccentColorLight1"] = Color.Parse("#14B8A6");
+        Resources["SystemAccentColorLight2"] = Color.Parse("#5EEAD4");
+        Resources["SystemAccentColorLight3"] = muted;
+        Resources["AccentFillColorDefaultBrush"] = new SolidColorBrush(accent);
+        Resources["AccentFillColorSecondaryBrush"] = new SolidColorBrush(Color.Parse("#0D9488"));
+        Resources["AccentFillColorTertiaryBrush"] = new SolidColorBrush(deep);
+        Resources["SystemControlHighlightAccentBrush"] = new SolidColorBrush(accent);
+        Resources["SystemControlHighlightListAccentLowBrush"] = new SolidColorBrush(soft);
+        Resources["SystemControlHighlightListAccentMediumBrush"] = new SolidColorBrush(muted);
+        Resources["SystemControlHighlightListAccentHighBrush"] = new SolidColorBrush(Color.Parse("#5EEAD4"));
+        Resources["TextControlSelectionHighlightColor"] = new SolidColorBrush(muted);
+        Resources["ComboBoxItemBackgroundSelected"] = new SolidColorBrush(soft);
+        Resources["ComboBoxItemBackgroundSelectedPointerOver"] = new SolidColorBrush(muted);
+        Resources["ListBoxItemBackgroundSelected"] = new SolidColorBrush(soft);
+        Resources["ListBoxItemBackgroundSelectedPointerOver"] = new SolidColorBrush(muted);
+        Resources["CheckBoxCheckBackgroundFillChecked"] = new SolidColorBrush(accent);
+        Resources["CheckBoxCheckBackgroundFillCheckedPointerOver"] = new SolidColorBrush(Color.Parse("#0D9488"));
+        Resources["CheckBoxCheckBackgroundFillCheckedPressed"] = new SolidColorBrush(deep);
+        Resources["SystemControlHighlightListAccentLow"] = soft;
+        Resources["SystemControlHighlightListAccentMedium"] = muted;
     }
 
     public override void OnFrameworkInitializationCompleted()

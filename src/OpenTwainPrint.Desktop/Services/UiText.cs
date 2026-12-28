@@ -30,7 +30,7 @@ public static class UiText
         "grayscale" => "灰度",
         "color" => "彩色",
         "blackWhite" => "黑白",
-        "feeder" => "自动进纸器（ADF）",
+        "feeder" => "自动进纸",
         "flatbed" => "平板",
         "duplex" => "双面进纸",
         "twain" => "TWAIN",
@@ -51,40 +51,96 @@ public static class UiText
 
     public static string Dpi(int dpi) => $"{dpi} DPI";
 
-    public static string Tray(string? value) =>
-        string.IsNullOrEmpty(value) ? "" : (Protocol(value) == value ? value : Protocol(value));
+    public static string Tray(string? value)
+    {
+        if (string.IsNullOrEmpty(value))
+            return "";
+        if (string.Equals(value, "default", StringComparison.OrdinalIgnoreCase))
+            return "驱动默认";
+        return Protocol(value) == value ? value : Protocol(value);
+    }
+
+    public static string Scaling(string? value) => value switch
+    {
+        "none" => "不缩放",
+        "fit" => "适合纸张",
+        _ => value ?? "",
+    };
+
+    public static string PaperSize(string? name, double widthMm, double heightMm)
+    {
+        if (!string.IsNullOrWhiteSpace(name))
+            return name.Trim();
+        return widthMm > 0 && heightMm > 0 ? $"{widthMm:0.##}×{heightMm:0.##} mm" : "";
+    }
 
     public static bool IsActive(string? status) =>
         status is JobStatuses.Accepted or JobStatuses.Running or JobStatuses.Paused;
 
     public static bool CanSubmitScan(DeviceDto? device) =>
-        device is not null && device.DiscoveryOnly != true && device.CanScan != false;
+        IsAvailable(device) && device!.CanScan != false;
 
     public static bool CanSubmitPrint(DeviceDto? device) =>
-        device is not null && device.DiscoveryOnly != true && device.CanPrint != false;
+        IsAvailable(device) && device!.CanPrint != false;
+
+    private static bool IsAvailable(DeviceDto? device) => device is not null && device.DiscoveryOnly != true &&
+        device.Status is not ("offline" or "error" or "paused" or "busy");
 
     public static string DeviceHint(DeviceDto? device, IReadOnlyList<DeviceDto> all, string mode)
     {
         var reals = all.Where(d => !d.Mock && d.DiscoveryOnly != true).ToList();
+        var noun = mode == "print" ? "打印机" : "扫描仪";
         if (device is null)
         {
+            if (all.Count == 0)
+                return $"没有可用的{noun}，请刷新";
             if (reals.Count > 0)
-                return "请手动选择要使用的设备。发现真实设备时不会自动选中或提交。";
-            return all.Count > 0 ? "请手动选择要使用的设备" : "请刷新以发现可用设备";
+                return $"请手动选择{noun}。发现真机时不会自动选中。";
+            return $"请手动选择{noun}";
         }
 
         if (device.DiscoveryOnly == true)
             return "仅供查看 · 无法提交作业";
         if (device.Mock)
-        {
-            return reals.Count > 0
-                ? "当前为模拟设备，不会实际扫描或打印。请手选真机，不会自动改用或提交。"
-                : "当前为模拟设备，不会实际扫描或打印。";
-        }
+            return mode == "print" ? "模拟打印，不会出纸" : "模拟扫描，不会操作真实设备";
 
         return mode == "print"
-            ? "真实打印会出纸。提交前请核对设备、纸张与 PDF，并在对话框中确认。"
-            : "扫描会操作所选的真实设备。请确认纸张就位后再开始。";
+            ? "真机打印会出纸。请核对设备、纸张与 PDF，确认后再提交。"
+            : "真机扫描会操作硬件。请确认已放纸后再开始。";
+    }
+
+    public const string PickPdfStep = "选择 PDF 或图片后预览";
+
+    public static string NextStep(
+        string tab,
+        DeviceDto? device,
+        bool hasPdf,
+        bool capabilitiesReady,
+        string? scanBlock,
+        string? printBlock)
+    {
+        if (tab == "jobs")
+            return "可取消进行中的任务；打开扫描任务可预览并保存";
+        if (tab == "print")
+        {
+            if (!hasPdf)
+                return PickPdfStep;
+            if (device is null)
+                return "请选择打印机";
+            if (!capabilitiesReady)
+                return printBlock ?? "设备能力加载中，请稍候";
+            if (printBlock is not null)
+                return printBlock;
+            return "核对份数与纸盒后打印";
+        }
+
+        if (device is null)
+            return "请选择扫描仪，放好纸后再扫描";
+        if (!capabilitiesReady)
+            return scanBlock ?? "设备能力加载中，请稍候";
+        if (scanBlock is not null)
+            return scanBlock;
+        return "放好纸后点扫描，完成后保存图片";
     }
 
     public static string DeviceGroup(DeviceDto device)

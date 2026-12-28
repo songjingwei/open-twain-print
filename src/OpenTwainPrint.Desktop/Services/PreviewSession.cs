@@ -36,6 +36,7 @@ public sealed class PreviewSession
             Begin(jobId);
         _pageId = pageId;
         _sequence = sequence;
+        _jpeg = null;
         return Interlocked.Increment(ref _generation);
     }
 

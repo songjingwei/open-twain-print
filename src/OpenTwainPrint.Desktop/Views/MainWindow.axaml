@@ -1,142 +1,353 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:OpenTwainPrint.Desktop.ViewModels"
+        xmlns:views="using:OpenTwainPrint.Desktop.Views"
         x:Class="OpenTwainPrint.Desktop.Views.MainWindow"
+        x:Name="Root"
         x:DataType="vm:OfficeViewModel"
-        Title="OpenTwainPrint 办公客户端"
-        Width="1180" Height="780" MinWidth="880" MinHeight="560"
-        WindowStartupLocation="CenterScreen">
+        Title="扫描与打印"
+        Width="1180" Height="780" MinWidth="960" MinHeight="620"
+        WindowStartupLocation="CenterScreen"
+        Classes="office">
+  <Window.Styles>
+    <StyleInclude Source="avares://OpenTwainPrint.Desktop/Views/OfficeStyles.axaml"/>
+  </Window.Styles>
+  <Window.Resources>
+    <DataTemplate x:Key="ChoiceTpl" x:DataType="vm:ChoiceOption">
+      <TextBlock Text="{Binding Label}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+    </DataTemplate>
+  </Window.Resources>
+
   <DockPanel>
-    <Border DockPanel.Dock="Top" Padding="16,12" Background="#F4F7FB" BorderBrush="#D5DEEA" BorderThickness="0,0,0,1">
-      <Grid ColumnDefinitions="*,Auto">
-        <StackPanel Spacing="2">
-          <TextBlock FontSize="18" FontWeight="SemiBold" Text="OpenTwainPrint"/>
-          <TextBlock Foreground="#5B6B82" FontSize="12" Text="办公客户端 · 扫描 / 打印 / 任务"/>
+    <Border DockPanel.Dock="Top" Height="76" Background="White" BorderBrush="#E8EEEE" BorderThickness="0,0,0,1" Padding="24,0">
+      <Grid ColumnDefinitions="Auto,*,Auto" MinWidth="912">
+        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+          <Image Width="36" Height="36" VerticalAlignment="Center" Stretch="Uniform"
+                 Source="avares://OpenTwainPrint.Desktop/Assets/logo.png"/>
+          <TextBlock FontSize="16" FontWeight="SemiBold" Foreground="#134E4A" VerticalAlignment="Center" Text="OpenTwainPrint"/>
         </StackPanel>
-        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-          <TextBlock VerticalAlignment="Center" FontSize="12" Text="{Binding ConnectionLabel}"/>
-          <Button Content="刷新" Command="{Binding RefreshAllCommand}" IsEnabled="{Binding !Busy}"/>
-          <Button Content="重连" Command="{Binding ReconnectCommand}" IsEnabled="{Binding !Busy}"/>
-        </StackPanel>
-      </Grid>
-    </Border>
-
-    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="16,10,16,0">
-      <Button Content="扫描" Command="{Binding ShowScanCommand}" Classes.primary="{Binding IsScanTab}"/>
-      <Button Content="打印" Command="{Binding ShowPrintCommand}" Classes.primary="{Binding IsPrintTab}"/>
-      <Button Content="任务" Command="{Binding ShowJobsCommand}" Classes.primary="{Binding IsJobsTab}"/>
-    </StackPanel>
-
-    <Border DockPanel.Dock="Top" Margin="16,12,16,0" Padding="12" CornerRadius="8" Background="#EEF3FA" BorderBrush="#D5DEEA" BorderThickness="1">
-      <Grid ColumnDefinitions="*,Auto">
-        <StackPanel Spacing="6">
-          <TextBlock FontWeight="SemiBold" Text="当前设备（须手选，不会自动提交）"/>
-          <ComboBox ItemsSource="{Binding Devices}" SelectedItem="{Binding SelectedDevice}" MinWidth="360" HorizontalAlignment="Left"/>
-          <TextBlock Text="{Binding DeviceHint}" TextWrapping="Wrap" Foreground="#8A5A00" IsVisible="{Binding DeviceHintWarn}"/>
-          <TextBlock Text="{Binding DeviceHint}" TextWrapping="Wrap" Foreground="#5B6B82" IsVisible="{Binding !DeviceHintWarn}"/>
-        </StackPanel>
-        <Button Grid.Column="1" VerticalAlignment="Center" Content="刷新设备" Command="{Binding RefreshDevicesCommand}" IsEnabled="{Binding !Busy}"/>
-      </Grid>
-    </Border>
-
-    <Border DockPanel.Dock="Top" Margin="16,8,16,0" Padding="10,8" Background="#FDECEC" CornerRadius="6" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-      <Grid ColumnDefinitions="*,Auto">
-        <TextBlock Text="{Binding Error}" TextWrapping="Wrap" Foreground="#9B1C1C"/>
-        <Button Grid.Column="1" Content="关闭" Command="{Binding DismissErrorCommand}"/>
-      </Grid>
-    </Border>
-
-    <TextBlock DockPanel.Dock="Top" Margin="16,8,16,0" Text="{Binding Progress}" IsVisible="{Binding Progress, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
-
-    <Grid Margin="16" ColumnDefinitions="360,*" ColumnSpacing="16">
-      <ScrollViewer>
-        <StackPanel Spacing="12">
-          <StackPanel IsVisible="{Binding IsScanTab}" Spacing="10">
-            <TextBlock FontWeight="SemiBold" Text="扫描设置"/>
-            <TextBlock Text="{Binding ScanBlockReason}" Foreground="#9B1C1C" IsVisible="{Binding ScanBlockReason, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
-            <TextBlock Text="分辨率"/>
-            <ComboBox ItemsSource="{Binding DpiChoices}" SelectedItem="{Binding SelectedDpi}">
-              <ComboBox.ItemTemplate>
-                <DataTemplate x:DataType="vm:ChoiceOption">
-                  <TextBlock Text="{Binding Label}"/>
-                </DataTemplate>
-              </ComboBox.ItemTemplate>
-            </ComboBox>
-            <TextBlock Text="色彩"/>
-            <ComboBox ItemsSource="{Binding ColorChoices}" SelectedItem="{Binding SelectedColor}">
-              <ComboBox.ItemTemplate>
-                <DataTemplate x:DataType="vm:ChoiceOption">
-                  <TextBlock Text="{Binding Label}"/>
-                </DataTemplate>
-              </ComboBox.ItemTemplate>
-            </ComboBox>
-            <TextBlock Text="进纸方式"/>
-            <ComboBox ItemsSource="{Binding SourceChoices}" SelectedItem="{Binding SelectedSource}">
-              <ComboBox.ItemTemplate>
-                <DataTemplate x:DataType="vm:ChoiceOption">
-                  <TextBlock Text="{Binding Label}"/>
-                </DataTemplate>
-              </ComboBox.ItemTemplate>
-            </ComboBox>
-            <TextBlock Text="JPEG 质量"/>
-            <NumericUpDown Minimum="1" Maximum="100" Value="{Binding JpegQuality}"/>
-            <Button Content="开始扫描" Command="{Binding StartScanCommand}" HorizontalAlignment="Stretch" IsEnabled="{Binding CanStartScan}"/>
-            <TextBlock TextWrapping="Wrap" Foreground="#5B6B82" Text="模拟设备不会操作扫描头。真机扫描会操作硬件，请先确认纸张。"/>
-          </StackPanel>
-
-          <StackPanel IsVisible="{Binding IsPrintTab}" Spacing="10">
-            <TextBlock FontWeight="SemiBold" Text="打印设置"/>
-            <TextBlock Text="纸盒"/>
-            <ComboBox ItemsSource="{Binding TrayChoices}" SelectedItem="{Binding SelectedTray}">
-              <ComboBox.ItemTemplate>
-                <DataTemplate x:DataType="vm:ChoiceOption">
-                  <TextBlock Text="{Binding Label}"/>
-                </DataTemplate>
-              </ComboBox.ItemTemplate>
-            </ComboBox>
-            <TextBlock Text="份数"/>
-            <NumericUpDown Minimum="{Binding CopiesMin}" Maximum="{Binding CopiesMax}" Value="{Binding Copies}"/>
-            <CheckBox Content="双面" IsChecked="{Binding Duplex}" IsEnabled="{Binding CanToggleDuplex}"/>
-            <CheckBox Content="彩色" IsChecked="{Binding Color}" IsEnabled="{Binding CanToggleColor}"/>
-            <TextBlock Text="{Binding PdfName}"/>
-            <Button Content="选择 PDF" Command="{Binding PickPdfCommand}" IsEnabled="{Binding !Busy}"/>
-            <Button Content="打印（真机需确认）" Command="{Binding StartPrintCommand}" HorizontalAlignment="Stretch" IsEnabled="{Binding CanStartPrint}"/>
-            <TextBlock TextWrapping="Wrap" Foreground="#5B6B82" Text="只接受 PDF（最大 10 MB），纸型按 A4。真实打印机会出纸；任务完成只表示系统已接收。"/>
-          </StackPanel>
-
-          <StackPanel IsVisible="{Binding IsJobsTab}" Spacing="8">
-            <TextBlock FontWeight="SemiBold" Text="任务状态"/>
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <Button Content="打开所选" Command="{Binding OpenJobCommand}" CommandParameter="{Binding SelectedJob}" IsEnabled="{Binding SelectedJob, Converter={x:Static ObjectConverters.IsNotNull}}"/>
-              <Button Content="取消所选" Command="{Binding CancelJobCommand}" CommandParameter="{Binding SelectedJob}"/>
-              <Button Content="恢复打印" Command="{Binding ResumeJobCommand}" CommandParameter="{Binding SelectedJob}"/>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center" VerticalAlignment="Center">
+          <Button Classes="nav" Classes.current="{Binding IsScanTab}" Command="{Binding ShowScanCommand}"
+                  AutomationProperties.Name="扫描">
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <Viewbox Width="18" Height="18" VerticalAlignment="Center">
+                <Canvas Width="24" Height="24"><Path Data="M4 7h16v9H4Z M8 18h8v2H8Z"/></Canvas>
+              </Viewbox>
+              <TextBlock Text="扫描" VerticalAlignment="Center"/>
             </StackPanel>
-            <ListBox ItemsSource="{Binding Jobs}" SelectedItem="{Binding SelectedJob}" Height="380">
-              <ListBox.ItemTemplate>
-                <DataTemplate x:DataType="vm:JobRow">
-                  <StackPanel Spacing="2" Margin="0,4">
-                    <TextBlock FontWeight="SemiBold" Text="{Binding Summary}"/>
-                    <TextBlock FontSize="12" Foreground="#5B6B82" Text="{Binding JobId}"/>
-                    <TextBlock FontSize="12" Foreground="#9B1C1C" Text="{Binding ErrorLabel}" IsVisible="{Binding ErrorLabel, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
-                    <TextBlock FontSize="12" Foreground="#8A5A00" Text="状态未知时请勿据此自动重印" IsVisible="{Binding IsUnknown}"/>
-                  </StackPanel>
-                </DataTemplate>
-              </ListBox.ItemTemplate>
-            </ListBox>
-          </StackPanel>
+          </Button>
+          <Button Classes="nav" Classes.current="{Binding IsPrintTab}" Command="{Binding ShowPrintCommand}"
+                  AutomationProperties.Name="打印">
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <Viewbox Width="18" Height="18" VerticalAlignment="Center">
+                <Canvas Width="24" Height="24"><Path Data="M7 3h10v5H7Z M4 9h16v7H4Z M8 13h8v8H8Z"/></Canvas>
+              </Viewbox>
+              <TextBlock Text="打印" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Button>
+          <Button Classes="nav" Classes.current="{Binding IsJobsTab}" Command="{Binding ShowJobsCommand}"
+                  AutomationProperties.Name="任务记录">
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <Viewbox Width="18" Height="18" VerticalAlignment="Center">
+                <Canvas Width="24" Height="24"><Path Data="M5 5h14v3H5Z M5 11h14v3H5Z M5 17h14v3H5Z"/></Canvas>
+              </Viewbox>
+              <TextBlock Text="任务记录" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Button>
         </StackPanel>
-      </ScrollViewer>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Border Classes="chip ok" Height="28" Padding="10,0" VerticalAlignment="Center"
+                  Background="#F6F9F9" IsVisible="{Binding ServiceOk}">
+            <Grid ColumnDefinitions="8,*" ColumnSpacing="6">
+              <Ellipse Width="8" Height="8" Fill="#0F766E" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              <TextBlock Grid.Column="1" FontSize="12" LineHeight="16" Foreground="#134E4A"
+                         VerticalAlignment="Center" Text="{Binding ConnectionLabel}"/>
+            </Grid>
+          </Border>
+          <Border Classes="chip warn" Height="28" Padding="10,0" VerticalAlignment="Center" IsVisible="{Binding !ServiceOk}">
+            <Grid ColumnDefinitions="8,*" ColumnSpacing="6">
+              <Ellipse Width="8" Height="8" Fill="#D97706" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              <TextBlock Grid.Column="1" FontSize="12" LineHeight="16" VerticalAlignment="Center" Text="{Binding ConnectionLabel}"/>
+            </Grid>
+          </Border>
+          <Button Classes="ghost" Content="刷新" Command="{Binding RefreshAllCommand}" IsEnabled="{Binding !Busy}"/>
+          <Button Classes="ghost" Content="重连" Command="{Binding ReconnectCommand}"
+                  IsVisible="{Binding !ServiceOk}" IsEnabled="{Binding !Busy}"/>
+        </StackPanel>
+      </Grid>
+    </Border>
 
-      <Border Background="#F8FAFC" CornerRadius="8" Padding="12" BorderBrush="#D5DEEA" BorderThickness="1">
-        <DockPanel>
-          <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="8" Margin="0,12,0,0">
-            <Button Content="上一页" Command="{Binding PrevPageCommand}" IsEnabled="{Binding CanPrevPage}"/>
-            <Button Content="下一页" Command="{Binding NextPageCommand}" IsEnabled="{Binding CanNextPage}"/>
-            <Button Content="保存当前 JPG" Command="{Binding SaveJpegCommand}" IsEnabled="{Binding CanSaveJpeg}"/>
+    <Border DockPanel.Dock="Top" Margin="20,0,20,0" Classes="banner-error"
+            IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Grid.Column="0" Classes="danger" Text="{Binding Error}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+        <Button Grid.Column="1" Classes="link" VerticalAlignment="Center" Foreground="#0F766E" Content="关闭" Command="{Binding DismissErrorCommand}"/>
+      </Grid>
+    </Border>
+
+    <Border DockPanel.Dock="Bottom" Margin="20,0,20,16" Classes="banner-progress" Padding="12,8">
+      <Border.IsVisible>
+        <MultiBinding Converter="{x:Static BoolConverters.And}">
+          <Binding Path="Progress" Converter="{x:Static StringConverters.IsNotNullOrEmpty}"/>
+          <Binding Path="!IsJobsTab"/>
+        </MultiBinding>
+      </Border.IsVisible>
+      <TextBlock FontSize="13" Foreground="#134E4A" Text="{Binding Progress}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+    </Border>
+
+    <Grid Margin="20" MinHeight="0">
+      <Grid IsVisible="{Binding IsScanTab}" ColumnDefinitions="400,*" ColumnSpacing="16">
+        <Border Grid.Column="0" Classes="card">
+          <DockPanel LastChildFill="True">
+            <StackPanel DockPanel.Dock="Bottom" Spacing="8" Margin="0,12,0,0">
+              <TextBlock Classes="danger" Text="{Binding ScanBlockReason}" TextWrapping="Wrap"
+                         IsVisible="{Binding ScanBlockReason, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+              <Button Classes="primary" Content="开始扫描" Command="{Binding StartScanCommand}" IsEnabled="{Binding CanStartScan}"/>
+            </StackPanel>
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Padding="0,0,10,0">
+              <StackPanel Spacing="16">
+                <TextBlock Classes="title" Foreground="#134E4A" Text="扫描"/>
+
+                <Grid ColumnDefinitions="28,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="8">
+                  <Border Grid.Row="0" Grid.Column="0" Width="22" Height="22" CornerRadius="11" Background="#0F766E"
+                          HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <TextBlock Text="1" FontSize="11" FontWeight="SemiBold" Foreground="White"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  </Border>
+                  <TextBlock Grid.Row="0" Grid.Column="1" Classes="section" VerticalAlignment="Center" Text="选择扫描仪"/>
+                  <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <ComboBox VerticalAlignment="Center" ItemsSource="{Binding Devices}" SelectedItem="{Binding SelectedDevice}" PlaceholderText="请选择扫描仪">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:DeviceRow">
+                          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <TextBlock VerticalAlignment="Center" TextWrapping="NoWrap" Text="{Binding DisplayName}"/>
+                            <Border Classes="chip mock" VerticalAlignment="Center" IsVisible="{Binding IsMock}">
+                              <TextBlock FontSize="11" Foreground="#134E4A" VerticalAlignment="Center" Text="模拟"/>
+                            </Border>
+                            <Border Classes="chip mock" VerticalAlignment="Center" IsVisible="{Binding IsDiscoveryOnly}">
+                              <TextBlock FontSize="11" Foreground="#134E4A" VerticalAlignment="Center" Text="仅查看"/>
+                            </Border>
+                          </StackPanel>
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <Button Grid.Column="1" Classes="link" VerticalAlignment="Center" Foreground="#0F766E" Content="刷新设备"
+                            Command="{Binding RefreshDevicesCommand}" IsEnabled="{Binding !Busy}"/>
+                  </Grid>
+                  <TextBlock Grid.Row="2" Grid.Column="1" Classes="warn" Text="{Binding DeviceHint}" TextWrapping="Wrap" IsVisible="{Binding DeviceHintWarn}"/>
+                </Grid>
+
+                <Grid ColumnDefinitions="28,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="8">
+                  <Border Grid.Row="0" Grid.Column="0" Width="22" Height="22" CornerRadius="11" Background="#0F766E"
+                          HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <TextBlock Text="2" FontSize="11" FontWeight="SemiBold" Foreground="White"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  </Border>
+                  <TextBlock Grid.Row="0" Grid.Column="1" Classes="section" VerticalAlignment="Center" Text="扫描设置"/>
+                  <StackPanel Grid.Row="1" Grid.Column="1" Spacing="8">
+                    <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="6">
+                      <TextBlock Grid.Row="0" Grid.Column="0" Classes="field" VerticalAlignment="Center" Text="进纸方式"/>
+                      <TextBlock Grid.Row="0" Grid.Column="1" Classes="field" VerticalAlignment="Center" Text="纸张大小"/>
+                      <ComboBox Grid.Row="1" Grid.Column="0" VerticalAlignment="Center" ItemsSource="{Binding SourceChoices}" SelectedItem="{Binding SelectedSource}"
+                                ItemTemplate="{StaticResource ChoiceTpl}" PlaceholderText="进纸方式"/>
+                      <ComboBox Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" ItemsSource="{Binding ScanSizeChoices}" SelectedItem="{Binding SelectedScanSize}"
+                                ItemTemplate="{StaticResource ChoiceTpl}" PlaceholderText="纸张大小"/>
+                      <TextBlock Grid.Row="2" Grid.Column="0" Classes="field" VerticalAlignment="Center" Text="色彩"/>
+                      <TextBlock Grid.Row="2" Grid.Column="1" Classes="field" VerticalAlignment="Center" Text="分辨率"/>
+                      <ComboBox Grid.Row="3" Grid.Column="0" VerticalAlignment="Center" ItemsSource="{Binding ColorChoices}" SelectedItem="{Binding SelectedColor}"
+                                ItemTemplate="{StaticResource ChoiceTpl}" PlaceholderText="色彩"/>
+                      <ComboBox Grid.Row="3" Grid.Column="1" VerticalAlignment="Center" ItemsSource="{Binding DpiChoices}" SelectedItem="{Binding SelectedDpi}"
+                                ItemTemplate="{StaticResource ChoiceTpl}" PlaceholderText="分辨率"/>
+                      <Expander Grid.Row="4" Grid.Column="0" Grid.ColumnSpan="2" Header="高级" IsExpanded="False"
+                                HorizontalAlignment="Stretch">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Margin="0,8,0,0">
+                          <TextBlock Classes="field" Margin="0" VerticalAlignment="Center" Text="JPEG 质量"/>
+                          <NumericUpDown Grid.Column="1" VerticalAlignment="Center" Minimum="1" Maximum="100" Value="{Binding JpegQuality}"/>
+                        </Grid>
+                      </Expander>
+                    </Grid>
+                  </StackPanel>
+                </Grid>
+              </StackPanel>
+            </ScrollViewer>
+          </DockPanel>
+        </Border>
+
+        <Border Grid.Column="1" Classes="hero" Background="#F6F9F9">
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="8" Margin="0,8,0,0"
+                        IsVisible="{Binding ScanViewer.HasPage}">
+              <Button Classes="save" Content="保存 JPG" Command="{Binding SaveJpegCommand}" IsEnabled="{Binding CanSaveJpeg}"/>
+              <Button Classes="ghost" Content="保存 PNG" Command="{Binding SavePngCommand}" IsEnabled="{Binding CanSaveJpeg}"/>
+              <Button Classes="ghost" Content="合并 PDF" Command="{Binding SaveScanPdfCommand}" IsEnabled="{Binding CanSaveScanPdf}" ToolTip.Tip="扫描结束且页面齐全后可合并"/>
+            </StackPanel>
+            <Panel>
+              <views:DocumentViewer DataContext="{Binding ScanViewer}"/>
+              <Border Background="#F6F9F9" IsVisible="{Binding !ScanViewer.HasPage}" IsHitTestVisible="False">
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" Margin="16">
+                  <TextBlock Classes="title" FontSize="17" TextAlignment="Center" Text="扫描预览"/>
+                  <TextBlock Classes="section" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding NextStep}"/>
+                </StackPanel>
+              </Border>
+            </Panel>
+          </DockPanel>
+        </Border>
+      </Grid>
+
+      <Grid IsVisible="{Binding IsPrintTab}" ColumnDefinitions="400,*" ColumnSpacing="16">
+        <Border Grid.Column="0" Classes="card">
+          <DockPanel LastChildFill="True">
+            <Button DockPanel.Dock="Bottom" Classes="primary" Margin="0,8,0,0"
+                    Content="开始打印" Command="{Binding StartPrintCommand}" IsEnabled="{Binding CanStartPrint}"/>
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Padding="0,0,10,0">
+              <StackPanel Spacing="16">
+                <TextBlock Classes="title" Foreground="#134E4A" Text="打印"/>
+
+                <Grid ColumnDefinitions="28,*" ColumnSpacing="10">
+                  <Border Grid.Column="0" Width="22" Height="22" CornerRadius="11" Background="#0F766E"
+                          HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,9,0,0">
+                    <TextBlock Text="1" FontSize="11" FontWeight="SemiBold" Foreground="White"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  </Border>
+                  <StackPanel Grid.Column="1" Spacing="4">
+                    <Button Classes="primary" Content="{Binding PdfActionLabel}" Command="{Binding PickPdfCommand}" IsEnabled="{Binding !Busy}"/>
+                    <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasPdf}">
+                      <Button Classes="link" Content="追加文件" Command="{Binding AddPrintFilesCommand}" IsEnabled="{Binding !Busy}"/>
+                      <Button Classes="link" Content="清空" Command="{Binding ClearPrintFilesCommand}" IsEnabled="{Binding !Busy}"/>
+                    </StackPanel>
+                  </StackPanel>
+                </Grid>
+
+                <Grid ColumnDefinitions="28,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="6">
+                  <Border Grid.Row="0" Grid.Column="0" Width="22" Height="22" CornerRadius="11" Background="#0F766E"
+                          HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <TextBlock Text="2" FontSize="11" FontWeight="SemiBold" Foreground="White"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  </Border>
+                  <TextBlock Grid.Row="0" Grid.Column="1" Classes="section" VerticalAlignment="Center" Text="选择打印机"/>
+                  <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <ComboBox VerticalAlignment="Center" ItemsSource="{Binding Devices}" SelectedItem="{Binding SelectedDevice}"
+                              PlaceholderText="请选择打印机">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:DeviceRow">
+                          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <TextBlock VerticalAlignment="Center" Text="{Binding DisplayName}"/>
+                            <Border Classes="chip mock" VerticalAlignment="Center" IsVisible="{Binding IsMock}">
+                              <TextBlock FontSize="11" Foreground="#134E4A" VerticalAlignment="Center" Text="模拟"/>
+                            </Border>
+                          </StackPanel>
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <Button Grid.Column="1" Classes="link" VerticalAlignment="Center" Foreground="#0F766E" Content="刷新设备"
+                            Command="{Binding RefreshDevicesCommand}" IsEnabled="{Binding !Busy}"/>
+                  </Grid>
+                  <TextBlock Grid.Row="2" Grid.Column="1" Classes="warn" Text="{Binding DeviceHint}" TextWrapping="Wrap" IsVisible="{Binding DeviceHintWarn}"/>
+                </Grid>
+
+                <Grid ColumnDefinitions="28,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="8">
+                  <Border Grid.Row="0" Grid.Column="0" Width="22" Height="22" CornerRadius="11" Background="#0F766E"
+                          HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <TextBlock Text="3" FontSize="11" FontWeight="SemiBold" Foreground="White"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  </Border>
+                  <TextBlock Grid.Row="0" Grid.Column="1" Classes="section" VerticalAlignment="Center" Text="打印参数"/>
+                  <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="3">
+                    <TextBlock Grid.Row="0" Grid.Column="0" Classes="field" VerticalAlignment="Center" Text="份数"/>
+                    <TextBlock Grid.Row="0" Grid.Column="1" Classes="field" VerticalAlignment="Center" Text="纸张"/>
+                    <NumericUpDown Grid.Row="1" Grid.Column="0" VerticalAlignment="Center" Minimum="{Binding CopiesMin}" Maximum="{Binding CopiesMax}" Value="{Binding Copies}" IsEnabled="{Binding CapabilitiesReady}"/>
+                    <ComboBox Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" ItemsSource="{Binding PrintSizeChoices}" SelectedItem="{Binding SelectedPrintSize}"
+                              ItemTemplate="{StaticResource ChoiceTpl}" PlaceholderText="纸张" IsEnabled="{Binding CapabilitiesReady}"/>
+                    <TextBlock Grid.Row="2" Grid.Column="0" Classes="field" VerticalAlignment="Center" Text="单双面"/>
+                    <TextBlock Grid.Row="2" Grid.Column="1" Classes="field" VerticalAlignment="Center" Text="彩色黑白"/>
+                    <CheckBox Grid.Row="3" Grid.Column="0" VerticalAlignment="Center" HorizontalAlignment="Left" Content="双面" IsChecked="{Binding Duplex}" IsEnabled="{Binding CanToggleDuplex}"/>
+                    <CheckBox Grid.Row="3" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Left" Content="彩色" IsChecked="{Binding Color}" IsEnabled="{Binding CanToggleColor}"/>
+                    <TextBlock Grid.Row="4" Grid.Column="0" Classes="field" VerticalAlignment="Center" Text="纸盒"/>
+                    <TextBlock Grid.Row="4" Grid.Column="1" Classes="field" VerticalAlignment="Center" Text="缩放"/>
+                    <ComboBox Grid.Row="5" Grid.Column="0" VerticalAlignment="Center" ItemsSource="{Binding TrayChoices}" SelectedItem="{Binding SelectedTray}"
+                              ItemTemplate="{StaticResource ChoiceTpl}" PlaceholderText="纸盒" IsEnabled="{Binding CapabilitiesReady}"/>
+                    <ComboBox Grid.Row="5" Grid.Column="1" VerticalAlignment="Center" ItemsSource="{Binding ScalingChoices}" SelectedItem="{Binding SelectedScaling}"
+                              ItemTemplate="{StaticResource ChoiceTpl}" PlaceholderText="缩放"/>
+                    <TextBlock Grid.Row="6" Classes="field" Text="页码范围"/>
+                    <TextBlock Grid.Row="6" Grid.Column="1" Classes="field" Text="方向"/>
+                    <ComboBox Grid.Row="7" ItemsSource="{Binding PageRangeChoices}" SelectedItem="{Binding SelectedPageRange}" ItemTemplate="{StaticResource ChoiceTpl}"/>
+                    <ComboBox Grid.Row="7" Grid.Column="1" ItemsSource="{Binding OrientationChoices}" SelectedItem="{Binding SelectedOrientation}" ItemTemplate="{StaticResource ChoiceTpl}"/>
+                    <TextBox Grid.Row="8" Grid.ColumnSpan="2" IsVisible="{Binding ShowCustomRange}" Text="{Binding CustomPageRange}" Watermark="例如 1,3-5" AutomationProperties.Name="自定义页码"/>
+                    <TextBlock Grid.Row="9" Classes="field" Text="每张页数"/>
+                    <TextBlock Grid.Row="9" Grid.Column="1" Classes="field" Text="源页页码" IsVisible="{Binding ShowCurrentSourcePage}"/>
+                    <ComboBox Grid.Row="10" ItemsSource="{Binding NUpChoices}" SelectedItem="{Binding SelectedNUp}" ItemTemplate="{StaticResource ChoiceTpl}"/>
+                    <NumericUpDown Grid.Row="10" Grid.Column="1" IsVisible="{Binding ShowCurrentSourcePage}" IsEnabled="{Binding HasPdf}"
+                                   Minimum="1" Maximum="{Binding SourcePageMaximum}" Value="{Binding CurrentSourcePage}" AutomationProperties.Name="当前源页"/>
+                  </Grid>
+                </Grid>
+              </StackPanel>
+            </ScrollViewer>
+          </DockPanel>
+        </Border>
+
+        <Border Grid.Column="1" Classes="hero" Background="#F6F9F9">
+          <Grid RowDefinitions="Auto,*" RowSpacing="8">
+            <StackPanel Spacing="4">
+              <TextBlock Classes="title" FontSize="17" Text="打印预览"/>
+              <TextBlock Classes="section" Text="{Binding PdfName}" TextTrimming="CharacterEllipsis" IsVisible="{Binding HasPdf}"/>
+              <TextBlock Text="{Binding PrintSummary}" TextWrapping="Wrap" IsVisible="{Binding HasPdf}"/>
+              <TextBlock Classes="warn" Text="{Binding PrintPreviewError}" TextWrapping="Wrap"
+                         IsVisible="{Binding PrintPreviewError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+              <TextBlock Classes="warn" Text="{Binding PrintBlockReason}" TextWrapping="Wrap"
+                         IsVisible="{Binding PrintBlockReason, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+              <TextBlock Classes="section" Text="正在生成打印预览…" IsVisible="{Binding PrintPreviewPending}"/>
+            </StackPanel>
+            <Border Grid.Row="1" IsVisible="{Binding HasPdf}">
+              <views:DocumentViewer DataContext="{Binding PrintViewer}"/>
+            </Border>
+            <TextBlock Grid.Row="1" Classes="section" Text="选择 PDF、JPG 或 PNG 后预览" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !HasPdf}"/>
+          </Grid>
+        </Border>
+      </Grid>
+
+      <Border IsVisible="{Binding IsJobsTab}" Classes="card" Padding="6,10">
+        <Grid RowDefinitions="Auto,*">
+          <TextBlock Classes="title" Foreground="#134E4A" Margin="12,6,12,12" Text="任务记录"/>
+          <StackPanel Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="14" IsVisible="{Binding !HasJobs}">
+            <TextBlock Classes="title" FontSize="18" Foreground="#134E4A" HorizontalAlignment="Center" Text="暂无任务"/>
+            <TextBlock Classes="section" HorizontalAlignment="Center" Text="提交扫描或打印后，任务会显示在这里。"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8">
+              <Button Classes="ghost" Content="去扫描" Command="{Binding ShowScanCommand}"/>
+              <Button Classes="ghost" Content="去打印" Command="{Binding ShowPrintCommand}"/>
+            </StackPanel>
           </StackPanel>
-          <TextBlock DockPanel.Dock="Top" Text="{Binding PreviewCaption}" Margin="0,0,0,8"/>
-          <Image Source="{Binding Preview}" Stretch="Uniform"/>
-        </DockPanel>
+          <ListBox Grid.Row="1" ItemsSource="{Binding Jobs}" SelectedItem="{Binding SelectedJob}" Background="Transparent"
+                   IsVisible="{Binding HasJobs}">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:JobRow">
+                <Border Padding="12,10" Margin="6" CornerRadius="12" Background="White" BorderBrush="#E8EEEE" BorderThickness="1">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                      <TextBlock FontWeight="SemiBold" Foreground="#134E4A" Text="{Binding Summary}"/>
+                      <TextBlock Classes="caption" Text="{Binding PageLabel}"/>
+                      <TextBlock Classes="danger" Text="{Binding ErrorLabel}"
+                                 IsVisible="{Binding ErrorLabel, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                      <TextBlock Classes="warn" Text="状态未知，请勿据此自动重印" IsVisible="{Binding IsUnknown}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                      <Button Classes="row ghost" Content="打开"
+                              Command="{Binding #Root.((vm:OfficeViewModel)DataContext).OpenJobCommand}"
+                              CommandParameter="{Binding}"/>
+                      <Button Classes="row ghost" Content="取消"
+                              Command="{Binding #Root.((vm:OfficeViewModel)DataContext).CancelJobCommand}"
+                              CommandParameter="{Binding}"
+                              IsEnabled="{Binding CanCancel}"/>
+                      <Button Classes="row ghost" Content="恢复打印"
+                              Command="{Binding #Root.((vm:OfficeViewModel)DataContext).ResumeJobCommand}"
+                              CommandParameter="{Binding}"
+                              IsVisible="{Binding CanResume}"/>
+                    </StackPanel>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Grid>
       </Border>
     </Grid>
   </DockPanel>

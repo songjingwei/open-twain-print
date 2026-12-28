@@ -1,0 +1,74 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:OpenTwainPrint.Desktop.ViewModels"
+             x:Class="OpenTwainPrint.Desktop.Views.DocumentViewer"
+             x:DataType="vm:DocumentViewerModel"
+             Focusable="True">
+  <UserControl.Styles>
+    <Style Selector="Button.tool">
+      <Setter Property="MinHeight" Value="32"/>
+      <Setter Property="Padding" Value="7,0"/>
+      <Setter Property="MinWidth" Value="30"/>
+      <Setter Property="FontSize" Value="12"/>
+    </Style>
+  </UserControl.Styles>
+  <Grid RowDefinitions="Auto,*,Auto" ColumnDefinitions="Auto,*" ColumnSpacing="8">
+    <ListBox Grid.Row="0" Grid.RowSpan="3" Grid.Column="0" Width="88"
+             ItemsSource="{Binding Thumbs}" SelectedItem="{Binding SelectedThumb, Mode=OneWay}" Background="Transparent"
+             IsVisible="{Binding HasThumbs}" SelectionMode="Single">
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="vm:ThumbItem">
+          <Button Background="Transparent" BorderThickness="0" Padding="0"
+                  Command="{Binding $parent[UserControl].((vm:DocumentViewerModel)DataContext).SelectThumbCommand}"
+                  CommandParameter="{Binding}">
+            <StackPanel Spacing="4" Margin="0,0,0,8">
+              <Border Background="White" BorderBrush="#E8EEEE" BorderThickness="1" CornerRadius="6" Padding="2">
+                <Image Source="{Binding Image}" Width="64" Height="80" Stretch="Uniform"/>
+              </Border>
+              <TextBlock FontSize="11" HorizontalAlignment="Center" Text="{Binding Label}"/>
+            </StackPanel>
+          </Button>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+
+    <WrapPanel Grid.Row="0" Grid.Column="1" ItemSpacing="5" LineSpacing="6" Margin="0,0,0,8"
+               IsVisible="{Binding HasPage}">
+      <Button Classes="ghost tool" Content="‹" AutomationProperties.Name="上一页" ToolTip.Tip="上一页"
+              Command="{Binding PrevCommand}" IsEnabled="{Binding CanPrev}"/>
+      <Button Classes="ghost tool" Content="›" AutomationProperties.Name="下一页" ToolTip.Tip="下一页"
+              Command="{Binding NextCommand}" IsEnabled="{Binding CanNext}"/>
+      <Button Classes="ghost tool" Content="−" AutomationProperties.Name="缩小" ToolTip.Tip="缩小" Command="{Binding ZoomOutCommand}"/>
+      <Button Classes="ghost tool" Content="+" AutomationProperties.Name="放大" ToolTip.Tip="放大" Command="{Binding ZoomInCommand}"/>
+      <Button Classes="ghost tool" Content="适合" AutomationProperties.Name="适合窗口" ToolTip.Tip="适合窗口" Command="{Binding FitCommand}"/>
+      <Button Classes="ghost tool" Content="原始" AutomationProperties.Name="原始大小" ToolTip.Tip="原始大小" Command="{Binding ActualCommand}"/>
+      <Button Classes="ghost tool" Content="{Binding RotationLabel}" ToolTip.Tip="{Binding RotationHint}" Command="{Binding RotateCommand}"/>
+      <Button x:Name="FullscreenButton" Classes="ghost tool" Content="全屏" Click="OnFullscreenClicked"/>
+    </WrapPanel>
+
+    <Border x:Name="Viewport" Grid.Row="1" Grid.Column="1" Background="#F6F9F9" CornerRadius="12" ClipToBounds="True"
+            SizeChanged="OnViewportSizeChanged"
+            PointerPressed="OnPointerPressed" PointerMoved="OnPointerMoved" PointerReleased="OnPointerReleased"
+            PointerCaptureLost="OnPointerCaptureLost"
+            PointerWheelChanged="OnWheel" DoubleTapped="OnDoubleTap">
+      <Panel>
+        <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !HasPage}"
+                   Text="在此预览文档"/>
+        <Image x:Name="PageImage" Source="{Binding Page}" Stretch="Uniform"
+               IsVisible="{Binding HasPage}" RenderTransformOrigin="50%,50%">
+          <Image.RenderTransform>
+            <TransformGroup>
+              <RotateTransform Angle="{Binding Rotation}"/>
+              <ScaleTransform ScaleX="{Binding Zoom}" ScaleY="{Binding Zoom}"/>
+              <TranslateTransform X="{Binding Pan.X}" Y="{Binding Pan.Y}"/>
+            </TransformGroup>
+          </Image.RenderTransform>
+        </Image>
+      </Panel>
+    </Border>
+    <Grid Grid.Row="2" Grid.Column="1" ColumnDefinitions="*,Auto" Margin="0,6,0,0" IsVisible="{Binding HasPage}">
+      <TextBlock Text="{Binding Caption}" FontSize="12"/>
+      <TextBlock Grid.Column="1" Text="{Binding ZoomLabel}" FontSize="12" IsVisible="{Binding !FitWindow}"/>
+    </Grid>
+  </Grid>
+</UserControl>
