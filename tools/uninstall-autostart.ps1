@@ -7,6 +7,7 @@ param(
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 
+# Removes the same HKCU Run entry used for GUI and -Headless; neither mode is a Windows service / Session 0.
 $runKeyPath = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
 $runValueName = "OpenTwainPrintAgent"
 

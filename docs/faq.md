@@ -1,0 +1,72 @@
+# 常见问题
+
+条目来自当前 [overview.md](overview.md) 与接入约定，不是新的产品承诺。更细的对接步骤见 [business-integration.md](business-integration.md)。
+
+## 为什么只能访问 127.0.0.1？能给教室里的别的电脑扫吗？
+
+不能当网络扫描网关。Agent **只监听环回**（默认 `http://127.0.0.1:19876`），`Host` 必须匹配监听端口。业务页和 Agent 必须在**同一台用户机器**的浏览器里对话；服务器去请求 `127.0.0.1` 打到的是服务器自己。
+
+跨站请求默认回显 `Origin` CORS，并响应 Private Network Access 预检。本机其它进程也能打环回——环回不是多用户安全边界。
+
+## 打印任务已经 `completed`，为什么打印机还没出纸？
+
+`completed` 只表示作业已进入 **Windows 系统队列** 或 macOS 上 **`lp` 成功**。不保证走纸、碳粉、纸盒对、或已经落到托盘。套印仍要人核对纸面。Windows 进队列之后，取消/暂停走系统打印队列，不走 Agent 的 `DELETE`。
+
+## 任务变成 `unknown` 了，业务站可以自动再打一份吗？
+
+**不可以。** `unknown` 表示进程崩溃或结果不明，纸可能已经出去一部分。自动重印会双份。要人看机器和队列后再决定。
+
+状态机：`accepted` → `running` → `completed` | `cancelled` | `failed`；打印可因缺纸等进入 `paused`，再 `resume`。漏掉的 WebSocket 事件不能当真相，以 HTTP 快照 + `revision` / `pageId` 为准。
+
+## 支持 Linux 吗？
+
+**不在产品范围。** 扫描后端会抛 `PlatformNotSupportedException`，也没有产品打印适配。交付平台是 **Windows x64**（TWAIN / WIA / eSCL + 系统队列 PDF）和 **macOS arm64 / x64**（eSCL + CUPS `lp`）。学校签收仍以 Win10 x64 真机为准，macOS 不能替代。
+
+## 控制台里 Mock 设备能当验收吗？
+
+不能。`mock-01` / `mock-scanner` / `mock-printer` 只给没硬件时联调。Mock 和 CI **不能签收**。P0（清洁安装、ADF、套印公差、休眠唤醒、卡纸）必须现场记在真机上。SDK 公共类型也不包含 Mock 调试接口。
+
+虚拟打印队列（`FILE:`、OneNote 等）是 `discoveryOnly: true`：能看纸型，不能提交打印。
+
+## HTTPS 教育站连不上 Agent，浏览器报混合内容？
+
+HTTPS 页面默认不能打 `http://127.0.0.1`。通常要让本机 Agent 也提供 HTTPS，证书与 CSP 见 [business-integration.md](business-integration.md)。SDK 只接受环回 `http(s)://127.0.0.1` / `localhost` / `[::1]`。不要从 URL、查询参数或 `postMessage` 动态读 Agent 地址。
+
+## GUI 和 headless 有什么区别？没有窗口还能扫打吗？
+
+是**同一个** `OpenTwainPrint.Agent`，不是两套产品，也不拆两个 zip。Headless 只是不拉 Avalonia 窗口（安装 `-Headless` / `--headless`，或 `OTP_HEADLESS=1`）。浏览器 <http://127.0.0.1:19876/> 仍是 UI / 调试入口；HTTP/WS 与任务引擎一样可用。
+
+**能扫打**，但仍是用户交互会话里的本机 Agent。Headless ≠ Windows 服务 / Session 0。TWAIN 与打印驱动仍要登录后的交互桌面会话。
+
+## 关掉控制台标签页，扫描会停吗？
+
+不会。控制台只是同源静态页。已提交任务由本机 Agent 继续跑，直到完成、失败或取消。卸载/结束 Agent 进程才会停。
+
+## 关掉 Windows 窗口，任务会停吗？
+
+**不会。** 关 GUI 窗口 ≠ 停 Agent。这和 headless（安装时就不拉窗口）不是一回事：一个是关壳，一个是根本不开壳。浏览器 <http://127.0.0.1:19876/> 始终可用。要停任务需结束 Agent 进程（若已有托盘：托盘「退出」才会停，不是点窗口关闭）。
+
+## 这套系统做 OCR、批阅、对卷吗？
+
+不做。没有试卷对应、没有业务编排。教育站在人确认纸张就位后再调扫描，或上传痕迹 PDF 做套印。ADF 出口和打印纸盒是两套东西，卡纸后也要人按约定重放。
+
+## 套印对不齐怎么办？
+
+先打 [calibration-a4.pdf](calibration-a4.pdf) 看机械/驱动偏移，再在打印参数里用 `offsetMm`（硬边距约 ±10 mm）和 `scaling`。随机歪斜和 ADF 走纸误差软件消不掉。样机验收前不要把像素级套准写进合同。
+
+## 同一请求提交两次会打两份吗？
+
+扫描/打印创建带 `Idempotency-Key`。同键同体复用同一 `jobId`；同键异体返回 `409 idempotency.conflict`。不要把完整幂等键写进日志、URL 或埋点。
+
+## 数据放哪？会不会一直占盘？
+
+默认数据目录由 .NET `SpecialFolder.LocalApplicationData` 决定，可用 `OTP_DATA_DIR` 覆盖：
+
+- Windows：`%LOCALAPPDATA%\OpenTwainPrint`
+- macOS：`$HOME/.local/share/OpenTwainPrint`（设了 `XDG_DATA_HOME` 则用该目录）。卸载脚本 `--remove-data` 回退同一路径。macOS **进程日志**在 `~/Library/Logs/OpenTwainPrint/`，不要和数据目录搞混。
+
+终态任务默认留 7 天（`OTP_RETENTION_DAYS`，`0` 关闭）。扫描页和上传的 PDF 当敏感材料，不要写进日志或埋点。
+
+## 还没有 GitHub Release？
+
+对。工程上有打包和 Release 工作流，仓库 **尚未打 `v*` 标签**。用户用 [building.md](building.md) / README 打出的 zip，或等第一次正式发版。安全问题针对当前 `main`，私下走 [SECURITY.md](../SECURITY.md)。

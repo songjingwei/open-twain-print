@@ -1,0 +1,171 @@
+# 从源码构建与打包
+
+给改 Agent / SDK / 控制台的人。用户装 zip、开控制台请看 [仓库 README](../README.md#安装用户)。范围与任务语义看 [overview.md](overview.md)。
+
+## 工具链
+
+| 工具 | 版本 | 钉在 |
+| --- | --- | --- |
+| Node.js | **22**（CI `setup-node` 的 `node-version: 22`） | 未写入 `mise.toml`；本机请自行装 22+ |
+| pnpm | **10.28.2** | `mise.toml`、`package.json` 的 `packageManager` |
+| .NET SDK | **10.0.405**（`rollForward: disable`） | `mise.toml`、`global.json` |
+
+推荐用 [mise](https://mise.jdx.dev/)：
+
+```bash
+mise trust   # 首次在本仓库
+mise install
+mise exec -- pnpm install
+```
+
+没有 mise 时，手动对齐上表后再 `pnpm install`。`pnpm` 工作区根脚本在仓库根 `package.json`。
+
+## 日常命令
+
+```bash
+mise exec -- pnpm install
+mise exec -- pnpm build          # SDK + 控制台（控制台进 Agent wwwroot）
+mise exec -- pnpm typecheck
+mise exec -- pnpm test           # 前端包测试
+mise exec -- dotnet test OpenTwainPrint.slnx
+# GUI：HTTP/WS；旁路有 desktop/ 时拉起 Avalonia
+mise exec -- dotnet run --project src/OpenTwainPrint.Agent
+# Headless：同一 Agent，不拉窗口；浏览器仍可打开 http://127.0.0.1:19876/
+OTP_HEADLESS=1 mise exec -- dotnet run --project src/OpenTwainPrint.Agent
+# mise exec -- dotnet run --project src/OpenTwainPrint.Desktop -- --agent-url http://127.0.0.1:19876 --parent-pid <pid>
+```
+
+Agent 与 Desktop 都是 `net10.0`。**打包仍是一个 zip**，Desktop 放在 Agent 旁的 `desktop/`，不拆 GUI / headless 两个包。无桌面文件、`OTP_HEADLESS=1`、非交互、或 Linux 无 `DISPLAY` 时只跑 HTTP/WS（headless）。关掉桌面窗口不会停已提交任务。`dotnet run` 默认没有 `desktop/`，开发直跑通常等于 headless。
+
+`pnpm build` 只编 `@open-twain-print/sdk` 和 `@open-twain-print/console`。Agent 本体用 `dotnet run` / `dotnet publish`。
+
+仓库根 `package.json` 脚本：
+
+| 脚本 | 作用 |
+| --- | --- |
+| `pnpm build` | 编 SDK + 控制台（控制台进 Agent `wwwroot`） |
+| `pnpm typecheck` | 前端类型检查 |
+| `pnpm test` | SDK / 控制台单测 |
+| `pnpm test:e2e` | Playwright 可靠性用例（见下；**不在 CI**） |
+| `pnpm package:win-x64` | `tools/package-win-x64.ps1` → `artifacts/OpenTwainPrint-win-x64.zip` |
+| `pnpm package:mac` | `tools/package-mac.sh --rid all --auto-sign`（arm64 + x64） |
+| `pnpm package:mac-arm64` / `package:mac-x64` | 单架构 mac 包 |
+| `pnpm package:linux` | `tools/package-linux.sh --rid all`（无真机驱动） |
+
+## 端到端测试
+
+```bash
+mise exec -- pnpm test:e2e
+```
+
+脚本会先编 SDK，再跑 `tests/e2e/reliability.test.mjs`（node:test + Playwright）。它会 `dotnet build -f net10.0` Agent（无 WebView2），Vite 编控制台到临时目录，再以 `OTP_HEADLESS=1` 拉起进程，避免弹出窗口。默认浏览器通道是 **Edge**（`chromium.launch({ channel: 'msedge' })`）。没有 Edge 时：
+
+```bash
+OTP_BROWSER=chrome mise exec -- pnpm test:e2e
+```
+
+真机扫描 / 打印不在这条测试里。Mock 过线不能当学校签收。
+
+`ci.yml` / `release.yml` **不跑** `pnpm test:e2e`，只跑 `pnpm test` 与 `dotnet test OpenTwainPrint.slnx`。e2e 要本机有 Edge（或 `OTP_BROWSER=chrome`）和能拉起 Agent 的环境，请在改控制台 / SDK 合同后本地跑。
+
+## 打发行 zip
+
+产物进 `artifacts/`。前端会先 `pnpm build`，除非脚本加了 skip。
+
+**Windows x64**（在 Windows 上跑；self-contained `win-x64`，`net10.0` Agent + `desktop/OpenTwainPrint.Desktop.exe`）：
+
+```bash
+mise exec -- pnpm package:win-x64
+# 等价：powershell -NoProfile -ExecutionPolicy Bypass -File tools/package-win-x64.ps1
+```
+
+得到 `artifacts/OpenTwainPrint-win-x64.zip`。包内必须有 `OpenTwainPrint.Agent.exe`、`desktop/OpenTwainPrint.Desktop.exe`、`wwwroot/index.html`、**`NAPS2.Worker.exe`**、**`pdfium.dll`**（静默打印）、`LICENSE`、`NOTICE`、`THIRD-PARTY-NOTICES.md`、`install-autostart.ps1`、`uninstall-autostart.ps1`。CI 在已 `pnpm build` 后会传 `-SkipFrontendBuild`。
+
+**macOS**（在 macOS 上跑；`--auto-sign`：钥匙串里有 `Developer ID Application` 才签名）：
+
+```bash
+mise exec -- pnpm package:mac          # arm64 + x64
+mise exec -- pnpm package:mac-arm64
+mise exec -- pnpm package:mac-x64
+# 等价：bash tools/package-mac.sh --rid all --auto-sign
+```
+
+得到 `OpenTwainPrint-osx-arm64.zip` / `OpenTwainPrint-osx-x64.zip`。包内含 Agent、控制台、许可文件、`install-autostart-mac.sh`、`uninstall-autostart-mac.sh`。
+
+本机公证（可选，不要把密码写进仓库）：
+
+- 钥匙串 profile：`APPLE_NOTARY_PROFILE`（或 `--notary-profile`）
+- 或同时设置环境变量 `APPLE_ID`、`APPLE_TEAM_ID`、`APPLE_APP_PASSWORD`
+
+签名身份：`APPLE_SIGN_IDENTITY` 或 `--sign-identity`；`--auto-sign` 会从钥匙串猜 `Developer ID Application: …`。没有证书时脚本会警告并打出未签名包。
+
+推送 `v*` 标签或手动跑 Actions 里的 **Release** 工作流，会挂三个 zip 和 `SHA256SUMS.txt`。当前仓库还没有 `v*` 标签。
+
+## 登录自启脚本
+
+打进 zip 的脚本在 `tools/`。进程必须在用户登录后的交互会话里跑（不是 Session 0 / 系统服务），否则 TWAIN 与打印驱动无法回调。不需要管理员。GUI 与 headless 用**同一 zip**；headless 只表示不拉桌面窗口（`OTP_HEADLESS`），不是改成服务。
+
+**Windows**（解压后在包目录）：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install-autostart.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install-autostart.ps1 -Headless
+```
+
+常用参数：`-InPlace`、`-NoStart`、`-DataDir`、`-RetentionDays`、`-Headless`。默认装到 `%LOCALAPPDATA%\OpenTwainPrint\app`，写当前用户 `Run` 键 `OpenTwainPrintAgent`。
+
+卸载：`uninstall-autostart.ps1`（可选 `-RemoveFiles` / `-RemoveData`）。
+
+**macOS**（默认装到 `~/Applications/OpenTwainPrint`，日志 `~/Library/Logs/OpenTwainPrint/`）：
+
+```bash
+bash ./install-autostart-mac.sh
+bash ./install-autostart-mac.sh --headless
+```
+
+参数：`--source-dir`、`--install-dir`、`--in-place`、`--no-start`、`--data-dir`、`--retention-days`、`--headless`。卸载：`uninstall-autostart-mac.sh`（`--remove-files` / `--remove-data`）。
+
+数据目录由 .NET `SpecialFolder.LocalApplicationData` 决定，可用 `OTP_DATA_DIR` 覆盖：
+
+- Windows：`%LOCALAPPDATA%\OpenTwainPrint`（安装目录默认是其下的 `app`）
+- macOS：`$HOME/.local/share/OpenTwainPrint`（若设了 `XDG_DATA_HOME` 则用该目录；`uninstall-autostart-mac.sh --remove-data` 回退同一路径）
+
+macOS **日志**在 `~/Library/Logs/OpenTwainPrint/`，不是数据目录。终态任务默认留 7 天（`OTP_RETENTION_DAYS`，`0` 关闭）。
+
+## GitHub Actions 与 Secrets 名称
+
+工作流：
+
+- [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) — `main` 的 push / PR：Win 打 zip；macOS 打两个 zip，有证书则签名（三项公证凭据齐全才公证）
+- [`.github/workflows/release.yml`](../.github/workflows/release.yml) — `v*` 标签或 `workflow_dispatch`：同样打包并发布 GitHub Release
+
+CI 用 Node **22** + `global.json` 里的 SDK。前端 `pnpm install --frozen-lockfile`。
+
+macOS job 只认这些 **GitHub Actions secret 名**（仓库 Settings → Secrets；这里只列名字，不要把真实值写进 git）：
+
+| Secret | 用途 |
+| --- | --- |
+| `APPLE_CERT_P12_BASE64` | Developer ID 证书的 p12，Base64；与下一行同时非空才导入临时钥匙串 |
+| `APPLE_CERT_PASSWORD` | 该 p12 的密码 |
+| `APPLE_SIGN_IDENTITY` | 可选。传给打包脚本的签名身份 |
+| `APPLE_ID` | 公证用 Apple ID（三项都有才跑 notarytool） |
+| `APPLE_TEAM_ID` | 公证用 Team ID |
+| `APPLE_APP_PASSWORD` | 公证用 app-specific password |
+
+没有 p12 时 macOS 仍会打未签名 zip。job 结束会删临时钥匙串。不要提交 `.p12`、密码或钥匙串 profile。
+
+本机脚本额外认 `APPLE_NOTARY_PROFILE`（CI 工作流正文里没有同名 secret）。
+
+## 相关路径
+
+| 路径 | 职责 |
+| --- | --- |
+| `src/OpenTwainPrint.Agent` | HTTP/WS、控制台静态资源；启动后可选拉起 `desktop/` |
+| `src/OpenTwainPrint.Client` | 独立 net10.0 HTTP/WS 客户端（无 Core/Agent 引用） |
+| `src/OpenTwainPrint.Desktop` | Avalonia 桌面；只通过 Client 调 Agent |
+| `src/OpenTwainPrint.Core` | 任务引擎与适配器 |
+| `packages/sdk` | 对外 TS SDK |
+| `apps/console` | SolidJS 控制台 |
+| `tests/` | Core / Client 单测与 Playwright e2e |
+| `tools/package-win-x64.ps1` / `tools/package-mac.sh` / `tools/package-linux.sh` | 打 zip |
+| `tools/install-autostart*.ps1` / `*.sh` | 登录自启 |

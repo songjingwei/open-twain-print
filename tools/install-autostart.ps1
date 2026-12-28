@@ -4,7 +4,9 @@ param(
     [switch]$InPlace,
     [switch]$NoStart,
     [string]$DataDir = "",
-    [Nullable[int]]$RetentionDays = $null
+    [Nullable[int]]$RetentionDays = $null,
+    # Headless is still a current-user login-session process (HKCU Run), not a Windows service / Session 0.
+    [switch]$Headless
 )
 
 $ErrorActionPreference = "Stop"
@@ -84,6 +86,9 @@ if (-not [string]::IsNullOrWhiteSpace($DataDir)) {
 }
 if ($RetentionDays -ne $null) {
     $launcherLines += "`$env:OTP_RETENTION_DAYS = '$RetentionDays'"
+}
+if ($Headless) {
+    $launcherLines += "`$env:OTP_HEADLESS = '1'"
 }
 
 $escapedExe = $exePath.Replace("'", "''")

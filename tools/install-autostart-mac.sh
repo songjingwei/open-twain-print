@@ -10,6 +10,7 @@ IN_PLACE=0
 NO_START=0
 DATA_DIR=""
 RETENTION_DAYS=""
+HEADLESS=0
 
 usage() {
   cat <<'EOF'
@@ -20,6 +21,7 @@ Usage: install-autostart-mac.sh [options]
   --no-start               Install and register LaunchAgent without starting immediately
   --data-dir <path>        Override OTP_DATA_DIR
   --retention-days <days>  Override OTP_RETENTION_DAYS (>= 0)
+  --headless               Set OTP_HEADLESS=1 (GUI skipped). Still a user Login session LaunchAgent, not a daemon / Session 0.
   -h, --help               Show this help
 EOF
 }
@@ -32,6 +34,7 @@ while [[ $# -gt 0 ]]; do
     --no-start) NO_START=1; shift ;;
     --data-dir) DATA_DIR="$2"; shift 2 ;;
     --retention-days) RETENTION_DAYS="$2"; shift 2 ;;
+    --headless) HEADLESS=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
   esac
@@ -91,7 +94,7 @@ chmod +x "$BIN_PATH"
 mkdir -p "$(dirname "$PLIST_PATH")" "$LOG_DIR"
 
 ENV_BLOCK=""
-if [[ -n "$DATA_DIR" || -n "$RETENTION_DAYS" ]]; then
+if [[ -n "$DATA_DIR" || -n "$RETENTION_DAYS" || "$HEADLESS" -eq 1 ]]; then
   ENV_BLOCK="  <key>EnvironmentVariables</key>
   <dict>"
   if [[ -n "$DATA_DIR" ]]; then
@@ -103,6 +106,11 @@ if [[ -n "$DATA_DIR" || -n "$RETENTION_DAYS" ]]; then
     ENV_BLOCK="${ENV_BLOCK}
     <key>OTP_RETENTION_DAYS</key>
     <string>${RETENTION_DAYS}</string>"
+  fi
+  if [[ "$HEADLESS" -eq 1 ]]; then
+    ENV_BLOCK="${ENV_BLOCK}
+    <key>OTP_HEADLESS</key>
+    <string>1</string>"
   fi
   ENV_BLOCK="${ENV_BLOCK}
   </dict>"

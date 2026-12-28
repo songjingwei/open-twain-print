@@ -1,6 +1,6 @@
 # OpenTwainPrint 当前范围（给人看）
 
-本文描述当前实现。业务站点对接见 [business-integration.md](business-integration.md)。命令与安装见 [README](../README.md)。
+本文描述当前实现。文档入口见 [README.md](README.md)。业务站点对接见 [business-integration.md](business-integration.md)。命令、安装与打包见仓库根 [README](../README.md) 和 [building.md](building.md)。
 
 ## 它是什么
 
@@ -8,13 +8,26 @@
 
 - **HTTP** `/api/v1`：发现设备、提交/查询/取消任务、下载扫描页（权威状态）
 - **WebSocket** `/api/v1/events`：任务变更通知（不执行任务）
-- **内置控制台**：同源静态页，默认 [http://127.0.0.1:19876/](http://127.0.0.1:19876/)
-- **Avalonia 桌面**：独立进程 `desktop/OpenTwainPrint.Desktop`，只通过 HTTP/WebSocket（`OpenTwainPrint.Client`）访问 Agent。Agent 启动后用实际 loopback `--agent-url` 与 `--parent-pid` 拉起；无桌面文件、`OTP_HEADLESS=1`、非交互或 Linux 无 `DISPLAY` 时只提供服务。关桌面窗口**不**停 Agent 任务。浏览器控制台仍可用。
+- **内置控制台**：同源静态页 [http://127.0.0.1:19876/](http://127.0.0.1:19876/)，始终可用（无桌面时的 UI / 调试入口）
+- **Avalonia 桌面**（可选壳）：独立进程 `desktop/OpenTwainPrint.Desktop`，只走 HTTP/WebSocket（`OpenTwainPrint.Client`）
 - **纯 TS SDK** `@open-twain-print/sdk`：给业务站点用，不含 Mock 调试接口
 
-默认只监听环回 `http://127.0.0.1:19876`。浏览器关控制台后，已提交任务仍由本机进程执行。
+默认只监听环回 `http://127.0.0.1:19876`。浏览器关控制台后，已提交任务仍由本机进程执行。本仓库原创代码为 Apache-2.0，第三方与 LGPL 替换见仓库根目录 `LICENSE`、`NOTICE`、`THIRD-PARTY-NOTICES.md`。
 
 本服务 **不做** OCR、批阅、试卷对应、业务编排。教育站在人确认纸张就位后再调扫描或上传痕迹 PDF 套印。
+
+## 运行形态
+
+GUI 与 headless 是**同一 Agent** 的两种一等公民模式，不是两套产品，也不拆两个 zip。
+
+| 形态 | 什么 | 不是什么 |
+| --- | --- | --- |
+| **Agent** | 环回 HTTP/WS + 任务引擎；发行 zip 里永远带 `desktop/` | 不是系统服务 |
+| **GUI** | Agent 拉起 Avalonia 可选壳；桌面只走 Client | 不是另一个扫打引擎 |
+| **Headless** | 不拉窗口：`OTP_HEADLESS=1`、安装 `-Headless` / `--headless`、无 `desktop/`、非交互、Linux 无 `DISPLAY` | ≠ Windows 服务 / Session 0；TWAIN/打印仍要用户交互会话 |
+| **浏览器控制台** | [http://127.0.0.1:19876/](http://127.0.0.1:19876/) 始终可用 | 不和 Avalonia 抢「主界面」 |
+
+关 GUI 窗口 **不** 停 Agent 任务。有 `desktop/` 时 Agent 用实际 loopback `--agent-url` 与 `--parent-pid` 拉起桌面进程。
 
 ## 平台
 
@@ -42,7 +55,7 @@ HTTPS 业务站通常需要本机 Agent 也开 HTTPS（混合内容）。证书�
 - 扫描：`POST` JSON，页落盘后 `GET` 下载 JPEG。
 - 打印：multipart `metadata` + `pdf`（默认上限 10 MiB）。Windows 侧另有页数/竖版/页尺寸约束，见业务接入文档。
 - 同键同体复用同一 `jobId`；同键异体 `409 idempotency.conflict`。
-- 终态任务默认保留 7 天（`OTP_RETENTION_DAYS`，`0` 关闭）。数据目录默认 `%LOCALAPPDATA%/OpenTwainPrint` 或 macOS 对等位置（`OTP_DATA_DIR`）。
+- 终态任务默认保留 7 天（`OTP_RETENTION_DAYS`，`0` 关闭）。数据目录默认 Windows `%LOCALAPPDATA%\OpenTwainPrint`、macOS `$HOME/.local/share/OpenTwainPrint`（`OTP_DATA_DIR` 可覆盖）。
 
 事件仅通知。漏事件或重连后以 HTTP 快照 + `revision` / `pageId` 为准。
 
@@ -50,7 +63,7 @@ HTTPS 业务站通常需要本机 Agent 也开 HTTPS（混合内容）。证书�
 
 | 路径 | 职责 |
 | --- | --- |
-| `src/OpenTwainPrint.Agent` | HTTP/WS 入口、中间件、控制台静态资源 |
+| `src/OpenTwainPrint.Agent` | HTTP/WS 入口、中间件、控制台静态资源、Windows 桌面壳 |
 | `src/OpenTwainPrint.Core` | 任务引擎、SQLite、Win/Mac/Mock 适配器 |
 | `packages/sdk` | 对外 TS SDK |
 | `apps/console` | SolidJS 控制台（构建进 Agent `wwwroot`） |
@@ -60,4 +73,4 @@ HTTPS 业务站通常需要本机 Agent 也开 HTTPS（混合内容）。证书�
 
 ## 发布与验收缺口
 
-工程上已有 Windows / macOS 打包、登录自启、CI 与 `Release` 工作流。仓库 **尚未打 `v*` 标签**。设计 P0（Win10 x64 真机：清洁安装、ADF、套印公差、休眠、卡纸）仍须现场记录，Mock 与 CI 不能签收。P1（托盘、日志导出、容量告警）未做。
+工程上已有 Windows / macOS 打包、登录自启、CI 与 `Release` 工作流。仓库 **尚未打 `v*` 标签**。设计 P0（Win10 x64 真机：清洁安装、ADF、套印公差、休眠、卡纸）仍须现场记录，Mock 与 CI 不能签收。P1 托盘 / Windows 桌面壳（关窗口藏托盘、托盘退出才停进程）**进行中**；日志导出、容量告警仍未做。macOS 原生窗口未做（Agent 仍提供浏览器控制台）。

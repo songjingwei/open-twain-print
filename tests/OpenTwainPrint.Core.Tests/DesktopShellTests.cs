@@ -24,6 +24,30 @@ public sealed class DesktopShellTests
         }
     }
 
+    [Theory]
+    [InlineData("1", true)]
+    [InlineData("true", true)]
+    [InlineData("TRUE", true)]
+    [InlineData("yes", true)]
+    [InlineData("0", false)]
+    [InlineData("false", false)]
+    [InlineData("no", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void IsHeadless_ParsesEnvValues(string? value, bool expected)
+    {
+        var previous = Environment.GetEnvironmentVariable("OTP_HEADLESS");
+        try
+        {
+            Environment.SetEnvironmentVariable("OTP_HEADLESS", value);
+            Assert.Equal(expected, DesktopShell.IsHeadless());
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("OTP_HEADLESS", previous);
+        }
+    }
+
     [Fact]
     public void HeadlessEnv_SkipsShell()
     {

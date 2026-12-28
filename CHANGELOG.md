@@ -1,0 +1,24 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
+once a `v*` GitHub Release exists. Until then, treat `main` as unreleased.
+
+## [Unreleased]
+
+### Added
+
+- Install `-Headless` / `--headless` (same zip; `OTP_HEADLESS`; GUI vs headless as one Agent).
+- Docs: README, overview, building, FAQ treat GUI and headless as equal run modes of `OpenTwainPrint.Agent` (browser console always available; closing the window does not stop jobs; headless is not a Windows service).
+
+### Changed
+
+- (none yet under a versioned release)
+
+### Fixed
+
+- (none yet under a versioned release)
+
+[Unreleased]: https://github.com/songjingwei/open-twain-print/compare/HEAD

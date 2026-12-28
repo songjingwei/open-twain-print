@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Unloads the same user LaunchAgent used for GUI and --headless; neither mode is a system daemon.
 LABEL="com.opentwainprint.agent"
 PLIST_PATH="$HOME/Library/LaunchAgents/${LABEL}.plist"
 INSTALL_DIR="$HOME/Applications/OpenTwainPrint"
