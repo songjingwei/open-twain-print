@@ -174,28 +174,11 @@
     <Setter Property="Foreground" Value="{StaticResource OtpAccentDeep}"/>
   </Style>
   <Style Selector="Button.nav:pressed /template/ ContentPresenter">
-    <Setter Property="RenderTransform" Value="translateY(1px)"/>
     <Setter Property="Background" Value="#D5F5F0"/>
   </Style>
   <Style Selector="Button.nav.current">
     <Setter Property="Background" Value="{StaticResource OtpAccent}"/>
     <Setter Property="Foreground" Value="White"/>
-    <Style.Animations>
-      <Animation Duration="0:0:0.24">
-        <KeyFrame Cue="0%">
-          <Setter Property="TranslateTransform.Y" Value="1"/>
-        </KeyFrame>
-        <KeyFrame Cue="33%">
-          <Setter Property="TranslateTransform.Y" Value="1"/>
-        </KeyFrame>
-        <KeyFrame Cue="63%" KeySpline="0.2,0,0.3,1">
-          <Setter Property="TranslateTransform.Y" Value="-2"/>
-        </KeyFrame>
-        <KeyFrame Cue="100%" KeySpline="0.4,0,0.3,1">
-          <Setter Property="TranslateTransform.Y" Value="0"/>
-        </KeyFrame>
-      </Animation>
-    </Style.Animations>
   </Style>
   <Style Selector="Button.nav.current:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="{StaticResource OtpAccentHover}"/>
