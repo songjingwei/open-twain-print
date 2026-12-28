@@ -27,7 +27,8 @@ builder.WebHost.ConfigureKestrel(options =>
 var options = new OtpOptions();
 builder.Services.AddSingleton(options);
 builder.Services.AddSingleton<MockDeviceProvider>();
-builder.Services.AddSingleton<IDeviceProvider>(sp => sp.GetRequiredService<MockDeviceProvider>());
+if (options.IncludeMockDevices)
+    builder.Services.AddSingleton<IDeviceProvider>(sp => sp.GetRequiredService<MockDeviceProvider>());
 builder.Services.AddSingleton<IDeviceProvider, WindowsPrintQueueProvider>();
 builder.Services.AddSingleton<IDeviceProvider, MacPrintQueueProvider>();
 builder.Services.AddSingleton<WindowsQueuePaperSizes>();
@@ -36,9 +37,11 @@ builder.Services.AddSingleton<IDeviceProvider, MacScannerProvider>();
 builder.Services.AddSingleton(sp =>
 {
     var logger = sp.GetRequiredService<ILogger<DeviceCatalog>>();
-    var mock = sp.GetRequiredService<MockDeviceProvider>();
+    IEnumerable<DeviceAdapter> seed = [];
+    if (options.IncludeMockDevices)
+        seed = sp.GetRequiredService<MockDeviceProvider>().Discover();
     return new DeviceCatalog(sp.GetServices<IDeviceProvider>(), (provider, error) =>
-        logger.LogWarning(error, "Device discovery failed for {Provider}", provider.GetType().Name), mock.Discover());
+        logger.LogWarning(error, "Device discovery failed for {Provider}", provider.GetType().Name), seed);
 });
 builder.Services.AddSingleton(sp => new JobService(options.DataDirectory, sp.GetRequiredService<DeviceCatalog>()));
 builder.Services.AddSingleton<EventsHub>();
@@ -46,6 +49,10 @@ builder.Services.AddHostedService<JobWorkerHostedService>();
 builder.Services.AddWebSockets(_ => { });
 
 var app = builder.Build();
+if (options.IncludeMockDevices)
+    app.Logger.LogInformation("Mock devices are listed (OTP_MOCK / Development). Do not use them for sign-off.");
+else
+    app.Logger.LogInformation("Mock devices are hidden. Set OTP_MOCK=1 to list them for local integration.");
 var catalog = app.Services.GetRequiredService<DeviceCatalog>();
 // UI starts only after listen (IServerAddressesFeature is populated). Closing the window must not stop the host.
 app.Lifetime.ApplicationStarted.Register(() =>
@@ -69,9 +76,12 @@ app.UseStaticFiles();
 
 var api = app.MapGroup("/api/v1");
 
-api.MapGet("/health", () => Results.Json(
-    new HealthDto("ok", WindowsScannerProvider.IsSupported || MacScannerProvider.IsSupported ? "hybrid" : "mock"),
-    OtpJsonContext.Default.HealthDto));
+api.MapGet("/health", () =>
+{
+    var real = WindowsScannerProvider.IsSupported || MacScannerProvider.IsSupported;
+    var mode = real ? "hybrid" : options.IncludeMockDevices ? "mock" : "none";
+    return Results.Json(new HealthDto("ok", mode), OtpJsonContext.Default.HealthDto);
+});
 
 api.MapGet("/version", () => Results.Json(
     new VersionDto(typeof(Program).Assembly.GetName().Version?.ToString() ?? "0.0.0"),
@@ -106,6 +116,8 @@ deviceApi.MapGet("/{deviceId}/status", (string deviceId, DeviceCatalog devices) 
 
 api.MapGet("/mock/marks.pdf", (int? pages) =>
 {
+    if (!options.IncludeMockDevices)
+        return Results.NotFound();
     try
     {
         return Results.File(MockWorksheet.CreateMarksPdf(pages ?? 1), "application/pdf");

@@ -205,13 +205,15 @@ npx skills add songjingwei/open-twain-print --skill open-twain-print
 
 ## 本地 Mock
 
+发行安装包 / zip（Production）**默认不列出**模拟设备，避免现场选错机。本地 `dotnet run`（Development）会列出；也可设 `OTP_MOCK=1` 强制打开、`OTP_MOCK=0` 强制关闭。
+
 | 设备 ID | 用途 |
 | --- | --- |
 | `mock-01` | 默认复合机 |
 | `mock-scanner` | 模拟 ADF（`mockPages`、卡纸/离线/忙） |
 | `mock-printer` | 模拟彩色机（缺纸 `paused` + `resume`、离线/结果未知） |
 
-控制台可用 `/api/v1/mock/marks.pdf?pages=N` 生成批阅痕迹 PDF，与扫描原卷叠加预览。Mock 不进入 SDK 公共类型，不能当签收。
+控制台可用 `/api/v1/mock/marks.pdf?pages=N` 生成批阅痕迹 PDF（仅 Mock 开启时）。Mock 不进入 SDK 公共类型，不能当签收。
 
 ## 从源码打包与 CI 签名
 

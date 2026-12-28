@@ -28,4 +28,28 @@ public sealed class OtpOptions
             return days;
         }
     }
+
+    /// <summary>
+    /// Mock scanners/printers for local integration. Off in published Production builds
+    /// (installer / zip). On for <c>dotnet run</c> (Development) or <c>OTP_MOCK=1</c>.
+    /// </summary>
+    public bool IncludeMockDevices => EnvFlag("OTP_MOCK") ?? IsDevelopmentHost();
+
+    public static bool? EnvFlag(string name)
+    {
+        var raw = Environment.GetEnvironmentVariable(name);
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
+        if (raw is "0" || raw.Equals("false", StringComparison.OrdinalIgnoreCase)
+            || raw.Equals("no", StringComparison.OrdinalIgnoreCase))
+            return false;
+        return true;
+    }
+
+    public static bool IsDevelopmentHost()
+    {
+        var env = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT")
+            ?? Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT");
+        return string.Equals(env, "Development", StringComparison.OrdinalIgnoreCase);
+    }
 }

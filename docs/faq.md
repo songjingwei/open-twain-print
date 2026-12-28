@@ -24,7 +24,7 @@
 
 ## 控制台里 Mock 设备能当验收吗？
 
-不能。`mock-01` / `mock-scanner` / `mock-printer` 只给没硬件时联调。Mock 和 CI **不能签收**。P0（清洁安装、ADF、套印公差、休眠唤醒、卡纸）必须现场记在真机上。SDK 公共类型也不包含 Mock 调试接口。
+不能。`mock-01` / `mock-scanner` / `mock-printer` 只给没硬件时联调，**安装包默认不出现在设备列表里**。本地 `dotnet run` 或 `OTP_MOCK=1` 才列出。Mock 和 CI **不能签收**。P0（清洁安装、ADF、套印公差、休眠唤醒、卡纸）必须现场记在真机上。SDK 公共类型也不包含 Mock 调试接口。
 
 虚拟打印队列（`FILE:`、OneNote 等）是 `discoveryOnly: true`：能看纸型，不能提交打印。
 

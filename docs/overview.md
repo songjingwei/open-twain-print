@@ -36,7 +36,7 @@ GUI 与 headless 是**同一 Agent** 的两种一等公民模式，不是两套�
 | Windows x64 | NAPS2：TWAIN / WIA / eSCL | 系统队列 PDF 静默打印（PDFium 300 DPI），真实纸盒 | 产品路径；学校签收仍须 Win10 x64 真机 |
 | macOS arm64 / x64 | NAPS2：eSCL（AirScan） | CUPS `lp` 静默下发 PDF，解析 InputSlot 等 | 产品路径；不能替代 Win10 签收 |
 | Linux | 扫描后端抛 `PlatformNotSupportedException` | 无产品打印适配 | 可打 Agent+桌面 zip（仅 Mock / HTTP）；真机驱动非范围 |
-| 任意（含无硬件） | Mock：`mock-01` / `mock-scanner` / `mock-printer` | 同上 | 联调，不可当签收 |
+| 任意（含无硬件） | Mock：`mock-01` / `mock-scanner` / `mock-printer` | 同上 | 仅 Development / `OTP_MOCK=1`；安装包默认隐藏；不可当签收 |
 
 Windows 虚拟队列（`FILE:`、OneNote 等）`discoveryOnly: true`，只能看纸型，不能提交打印。打印 `completed` 表示已进入系统队列或 `lp` 成功，**不保证已经出纸**。
 

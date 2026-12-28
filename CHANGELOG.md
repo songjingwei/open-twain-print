@@ -12,6 +12,7 @@ once a `v*` GitHub Release exists. Until then, treat `main` as unreleased.
 
 - Install `-Headless` / `--headless` (same payload; `OTP_HEADLESS`; GUI vs headless as one Agent).
 - Windows per-user Inno Setup installer (`OpenTwainPrint-win-x64-setup.exe`): wizard, HKCU autostart via `start-agent.vbs`, optional Authenticode when a cert is configured.
+- Production Agent hides mock devices (`OTP_MOCK=1` or Development to list them).
 - Docs: README, overview, building, FAQ treat GUI and headless as equal run modes of `OpenTwainPrint.Agent` (browser console always available; closing the window does not stop jobs; headless is not a Windows service).
 
 ### Changed

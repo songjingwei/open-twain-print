@@ -17,6 +17,7 @@ async function startAgent(dir) {
     env: {
       ...process.env, OTP_DATA_DIR: join(dir, 'data'),
       OTP_HEADLESS: '1',
+      OTP_MOCK: '1',
       Kestrel__Endpoints__Test__Url: 'http://127.0.0.1:0',
       Logging__LogLevel__Default: 'Warning',
       'Logging__LogLevel__Microsoft.Hosting.Lifetime': 'Information',
