@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="tile" x2=".8" y2="1">
+      <stop stop-color="#177486"/>
+      <stop offset="1" stop-color="#08645e"/>
+    </linearGradient>
+    <linearGradient id="scanner" x2=".2" y2="1">
+      <stop stop-color="#a0fff1"/>
+      <stop offset="1" stop-color="#35d6bf"/>
+    </linearGradient>
+    <linearGradient id="paper" x2="0" y2="1">
+      <stop stop-color="#c3f6f2"/>
+      <stop offset=".55" stop-color="white"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="30" fill="url(#tile)"/>
+  <path fill="white" d="M38 43V28a7 7 0 0 1 7-7h38a7 7 0 0 1 7 7v15Z"/>
+  <path fill="url(#scanner)" d="M32 49h64a14 14 0 0 1 14 14v17a8 8 0 0 1-8 8H96V76a7 7 0 0 0-7-7H39a7 7 0 0 0-7 7v12h-6a8 8 0 0 1-8-8V63a14 14 0 0 1 14-14Z"/>
+  <circle cx="94" cy="60" r="4" fill="#096761"/>
+  <path fill="url(#paper)" d="M40 76h48c0 13-2 22-10 29a9 9 0 0 1-6 2H25c11-8 15-17 15-31Z"/>
+</svg>
