@@ -8,6 +8,7 @@ namespace OpenTwainPrint.Core;
 internal sealed class WindowsPdfPrinter(string name, string status, DeviceCapabilities caps) : IPrinterAdapter
 {
     private const string DefaultTray = "default";
+    internal const int CopiesMaxCeiling = short.MaxValue;
 
     private static readonly (PaperKind Kind, PaperSizeInfo Size)[] Supported =
     [
@@ -43,7 +44,7 @@ internal sealed class WindowsPdfPrinter(string name, string status, DeviceCapabi
                 PaperTrays = trays,
                 PrintPaperSizes = new(sizes, [], "driver"),
                 PrintOptions = new(sizes.Select(p => new MediaSize(p.WidthMm, p.HeightMm)).ToArray(),
-                    ["none"], new(1, 1), printer.CanDuplex ? [false, true] : [false],
+                    ["none"], new(1, ReportedCopiesMax(printer)), printer.CanDuplex ? [false, true] : [false],
                     printer.SupportsColor ? [true, false] : [false], new(-10, 10))
             };
             return queue with { DiscoveryOnly = false, Capabilities = caps, Printer = new WindowsPdfPrinter(queue.Name, queue.Status, caps) };
@@ -53,11 +54,18 @@ internal sealed class WindowsPdfPrinter(string name, string status, DeviceCapabi
 
     public void Validate(JsonElement request) => _ = RequestValidation.GetPrintOptions(request, caps);
 
+    internal static int ReportedCopiesMax(PrinterSettings printer) => ReportedCopiesMax(printer.MaximumCopies);
+
+    internal static int ReportedCopiesMax(int driverMax) =>
+        driverMax < 1 ? 1 : Math.Min(driverMax, CopiesMaxCeiling);
+
     internal static PrinterSettings Settings(string name, PrintRequest options)
     {
-        var printer = new PrinterSettings { PrinterName = name, Copies = 1, PrintToFile = false };
-        if (!printer.IsValid || (options.Duplex && !printer.CanDuplex) || (options.Color && !printer.SupportsColor))
+        var printer = new PrinterSettings { PrinterName = name, PrintToFile = false };
+        if (!printer.IsValid || (options.Duplex && !printer.CanDuplex) || (options.Color && !printer.SupportsColor) ||
+            options.Copies < 1 || options.Copies > ReportedCopiesMax(printer))
             throw new JobException(409, "device.capabilityMismatch", "Printer settings changed.");
+        printer.Copies = (short)options.Copies;
         var kind = Supported.Single(p => p.Size.WidthMm == options.MediaSize.WidthMm && p.Size.HeightMm == options.MediaSize.HeightMm).Kind;
         printer.Duplex = options.Duplex ? Duplex.Vertical : Duplex.Simplex;
         var page = printer.DefaultPageSettings;

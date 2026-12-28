@@ -144,7 +144,7 @@
                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
                   </Border>
                   <TextBlock Grid.Row="0" Grid.Column="1" Classes="section" VerticalAlignment="Center" Text="扫描设置"/>
-                  <StackPanel Grid.Row="1" Grid.Column="1" Spacing="8">
+                  <StackPanel Grid.Row="1" Grid.Column="1" Spacing="8" IsEnabled="{Binding CapabilitiesReady}">
                     <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="6">
                       <TextBlock Grid.Row="0" Grid.Column="0" Classes="field" VerticalAlignment="Center" Text="进纸方式"/>
                       <TextBlock Grid.Row="0" Grid.Column="1" Classes="field" VerticalAlignment="Center" Text="纸张大小"/>
@@ -252,12 +252,20 @@
                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
                   </Border>
                   <TextBlock Grid.Row="0" Grid.Column="1" Classes="section" VerticalAlignment="Center" Text="打印参数"/>
-                  <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="3">
+                  <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="3"
+                        IsEnabled="{Binding CapabilitiesReady}">
                     <TextBlock Grid.Row="0" Grid.Column="0" Classes="field" VerticalAlignment="Center" Text="份数"/>
                     <TextBlock Grid.Row="0" Grid.Column="1" Classes="field" VerticalAlignment="Center" Text="纸张"/>
-                    <NumericUpDown Grid.Row="1" Grid.Column="0" VerticalAlignment="Center" Minimum="{Binding CopiesMin}" Maximum="{Binding CopiesMax}" Value="{Binding Copies}" IsEnabled="{Binding CapabilitiesReady}"/>
+                    <StackPanel Grid.Row="1" Grid.Column="0" Spacing="2">
+                      <NumericUpDown VerticalAlignment="Center" Minimum="{Binding CopiesMin}" Maximum="{Binding CopiesMax}" Increment="1"
+                                     FormatString="0" ClipValueToMinMax="True"
+                                     Value="{Binding Copies}" IsEnabled="{Binding CanChangeCopies}"
+                                     ToolTip.Tip="{Binding CopiesHint}" AutomationProperties.Name="份数"/>
+                      <TextBlock Classes="caption" Text="{Binding CopiesHint}" TextWrapping="Wrap"
+                                 IsVisible="{Binding CopiesHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                    </StackPanel>
                     <ComboBox Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" ItemsSource="{Binding PrintSizeChoices}" SelectedItem="{Binding SelectedPrintSize}"
-                              ItemTemplate="{StaticResource ChoiceTpl}" PlaceholderText="纸张" IsEnabled="{Binding CapabilitiesReady}"/>
+                              ItemTemplate="{StaticResource ChoiceTpl}" PlaceholderText="纸张"/>
                     <TextBlock Grid.Row="2" Grid.Column="0" Classes="field" VerticalAlignment="Center" Text="单双面"/>
                     <TextBlock Grid.Row="2" Grid.Column="1" Classes="field" VerticalAlignment="Center" Text="彩色黑白"/>
                     <CheckBox Grid.Row="3" Grid.Column="0" VerticalAlignment="Center" HorizontalAlignment="Left" Content="双面" IsChecked="{Binding Duplex}" IsEnabled="{Binding CanToggleDuplex}"/>
@@ -265,7 +273,7 @@
                     <TextBlock Grid.Row="4" Grid.Column="0" Classes="field" VerticalAlignment="Center" Text="纸盒"/>
                     <TextBlock Grid.Row="4" Grid.Column="1" Classes="field" VerticalAlignment="Center" Text="缩放"/>
                     <ComboBox Grid.Row="5" Grid.Column="0" VerticalAlignment="Center" ItemsSource="{Binding TrayChoices}" SelectedItem="{Binding SelectedTray}"
-                              ItemTemplate="{StaticResource ChoiceTpl}" PlaceholderText="纸盒" IsEnabled="{Binding CapabilitiesReady}"/>
+                              ItemTemplate="{StaticResource ChoiceTpl}" PlaceholderText="纸盒"/>
                     <ComboBox Grid.Row="5" Grid.Column="1" VerticalAlignment="Center" ItemsSource="{Binding ScalingChoices}" SelectedItem="{Binding SelectedScaling}"
                               ItemTemplate="{StaticResource ChoiceTpl}" PlaceholderText="缩放"/>
                     <TextBlock Grid.Row="6" Classes="field" Text="页码范围"/>

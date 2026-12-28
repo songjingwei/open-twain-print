@@ -107,6 +107,89 @@ public class WindowsPrintingTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ReportedCopiesMax_UsesDriverValueClampedToShortAndFallsBackToOne()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        CheckReportedCopiesMaxBounds();
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static void CheckReportedCopiesMaxBounds()
+    {
+        Assert.Equal(1, WindowsPdfPrinter.ReportedCopiesMax(0));
+        Assert.Equal(1, WindowsPdfPrinter.ReportedCopiesMax(-1));
+        Assert.Equal(1, WindowsPdfPrinter.ReportedCopiesMax(1));
+        Assert.Equal(9999, WindowsPdfPrinter.ReportedCopiesMax(9999));
+        Assert.Equal(short.MaxValue, WindowsPdfPrinter.ReportedCopiesMax(short.MaxValue + 1));
+    }
+
+    [Fact]
+    public void WindowsEnable_ReportsDriverCopiesMaxClampedToShort()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        CheckReportedCopiesMax();
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static void CheckReportedCopiesMax()
+    {
+        foreach (string name in System.Drawing.Printing.PrinterSettings.InstalledPrinters)
+        {
+            var probe = new System.Drawing.Printing.PrinterSettings { PrinterName = name };
+            if (!probe.IsValid) continue;
+            var queue = WindowsPrintQueueProvider.MapQueue(name, "USB001", "test-driver", 0, 0);
+            var enabled = WindowsPdfPrinter.Enable(queue);
+            if (enabled.Printer is not WindowsPdfPrinter) continue;
+            var expected = WindowsPdfPrinter.ReportedCopiesMax(probe);
+            Assert.Equal(expected, enabled.Capabilities.PrintOptions!.Copies.Max);
+            Assert.Equal(1, enabled.Capabilities.PrintOptions.Copies.Min);
+            Assert.InRange(expected, 1, WindowsPdfPrinter.CopiesMaxCeiling);
+            if (probe.MaximumCopies < 1)
+                Assert.Equal(1, expected);
+            else if (probe.MaximumCopies > WindowsPdfPrinter.CopiesMaxCeiling)
+                Assert.Equal(WindowsPdfPrinter.CopiesMaxCeiling, expected);
+            else
+                Assert.Equal(probe.MaximumCopies, expected);
+        }
+    }
+
+    [Fact]
+    public void WindowsSettings_AppliesCopiesToDevModeAndRejectsAboveDriverMax()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        CheckCopiesApplication();
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static void CheckCopiesApplication()
+    {
+        foreach (string name in System.Drawing.Printing.PrinterSettings.InstalledPrinters)
+        {
+            var probe = new System.Drawing.Printing.PrinterSettings { PrinterName = name };
+            if (!SupportsTestPaper(probe)) continue;
+
+            var one = WindowsPdfPrinter.Settings(name, Options);
+            Assert.Equal(1, one.Copies);
+            Assert.Equal(1, PeekDevModeCopies(one));
+
+            var max = WindowsPdfPrinter.ReportedCopiesMax(probe);
+            var over = Assert.Throws<JobException>(() =>
+                WindowsPdfPrinter.Settings(name, Options with { Copies = max + 1 }));
+            Assert.Equal(409, over.StatusCode);
+            Assert.Equal("device.capabilityMismatch", over.Code);
+
+            if (max < 2) continue;
+            var copies = Math.Min(2, max);
+            var applied = WindowsPdfPrinter.Settings(name, Options with { Copies = copies });
+            Assert.Equal(copies, applied.Copies);
+            Assert.Equal(copies, PeekDevModeCopies(applied));
+            // CreateDC only — never StartDoc/Submit against a real queue here.
+            using var dc = new WindowsPrintContext(applied);
+            _ = dc.Layout(Options with { Copies = copies });
+        }
+    }
+
+    [Fact]
     public void RealPrintOptionsRejectSimulationAndUnsupportedSettings()
     {
         var caps = new DeviceCapabilities([], [], [], [], [], ["default"], 0,
@@ -196,5 +279,36 @@ public class WindowsPrintingTests(ITestOutputHelper output)
         var adjusted = dc.Layout(Options with { OffsetMm = (1, -1) });
         output.WriteLine($"{device.Name} {device.Status} {device.Protocol} A4 {original}, +1/-1 mm {adjusted}");
         Assert.True(adjusted.X > original.X && adjusted.Y < original.Y);
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static bool SupportsTestPaper(System.Drawing.Printing.PrinterSettings probe)
+    {
+        if (!probe.IsValid) return false;
+        if (Options.Color && !probe.SupportsColor) return false;
+        if (Options.Duplex && !probe.CanDuplex) return false;
+        return probe.PaperSizes.Cast<System.Drawing.Printing.PaperSize>()
+            .Any(p => p.Kind == System.Drawing.Printing.PaperKind.A4);
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static short PeekDevModeCopies(System.Drawing.Printing.PrinterSettings printer)
+    {
+        var mode = printer.GetHdevmode(printer.DefaultPageSettings);
+        try
+        {
+            var ptr = Native.GlobalLock(mode);
+            if (ptr == 0) throw new InvalidOperationException("GetHdevmode lock failed.");
+            try { return Marshal.ReadInt16(ptr, 86); } // DEVMODE.dmCopies
+            finally { Native.GlobalUnlock(mode); }
+        }
+        finally { Native.GlobalFree(mode); }
+    }
+
+    private static class Native
+    {
+        [DllImport("kernel32")] public static extern nint GlobalFree(nint handle);
+        [DllImport("kernel32")] public static extern nint GlobalLock(nint handle);
+        [DllImport("kernel32")] public static extern bool GlobalUnlock(nint handle);
     }
 }

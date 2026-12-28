@@ -16,7 +16,7 @@ public sealed class OfficeViewModelTests
         await vm.RefreshDevicesCommand.ExecuteAsync(null);
         Assert.Null(vm.SelectedDevice);
         Assert.Null(vm.ScanBlockReason);
-        vm.SelectedDevice = vm.Devices[0];
+        vm.SelectedDevice = vm.Devices.Single(d => d.DeviceId == "combined");
         Assert.Equal("A4", vm.SelectedScanSize?.Value);
         vm.SelectedScanSize = vm.ScanSizeChoices.Single(s => s.Value == "A5");
 
@@ -24,17 +24,17 @@ public sealed class OfficeViewModelTests
         Assert.Null(vm.SelectedDevice);
         Assert.Equal(UiText.PickPdfStep, vm.NextStep);
         Assert.Null(vm.PrintBlockReason);
-        vm.SelectedDevice = vm.Devices[0];
+        vm.SelectedDevice = vm.Devices.Single(d => d.DeviceId == "combined");
         Assert.False(vm.CanStartPrint);
         Assert.False(vm.StartPrintCommand.CanExecute(null));
         var a5 = DeviceChoices.MediaKey(148, 210);
         vm.SelectedPrintSize = vm.PrintSizeChoices.Single(s => s.Value == a5);
         vm.SelectedScaling = vm.ScalingChoices.Single(s => s.Value == "fit");
 
-        vm.SelectedDevice = vm.Devices[1];
+        vm.SelectedDevice = vm.Devices.Single(d => d.DeviceId == "letter");
         Assert.Equal("Letter", Assert.Single(vm.PrintSizeChoices).Label);
         Assert.Equal("fit", vm.SelectedScaling?.Value);
-        vm.SelectedDevice = vm.Devices[0];
+        vm.SelectedDevice = vm.Devices.Single(d => d.DeviceId == "combined");
         Assert.Equal(a5, vm.SelectedPrintSize?.Value);
         Assert.Equal("fit", vm.SelectedScaling?.Value);
 
@@ -46,6 +46,67 @@ public sealed class OfficeViewModelTests
         Assert.Equal("combined", vm.SelectedDevice?.DeviceId);
         Assert.Equal(a5, vm.SelectedPrintSize?.Value);
         Assert.Equal("fit", vm.SelectedScaling?.Value);
+    }
+
+    [Fact]
+    public async Task CopiesAndDeviceParameters_FollowCapabilitiesAndClearOnSwitchOrFailure()
+    {
+        await using var vm = new OfficeViewModel(new TestAgent(), new TestDialogs());
+        await vm.RefreshDevicesCommand.ExecuteAsync(null);
+        vm.ShowPrintCommand.Execute(null);
+        Assert.False(vm.CapabilitiesReady);
+        Assert.False(vm.CanChangeCopies);
+        Assert.Null(vm.CopiesHint);
+        Assert.Null(vm.SelectedPrintSize);
+        Assert.Empty(vm.PrintSizeChoices);
+
+        vm.SelectedDevice = vm.Devices.Single(d => d.DeviceId == "combined");
+        Assert.True(vm.CapabilitiesReady);
+        Assert.True(vm.CanChangeCopies);
+        Assert.Equal(1, vm.CopiesMin);
+        Assert.Equal(5, vm.CopiesMax);
+        Assert.Null(vm.CopiesHint);
+        vm.Copies = 2;
+        Assert.Equal(2, vm.Copies);
+        vm.Copies = 0;
+        Assert.Equal(1, vm.Copies);
+        vm.Copies = 99;
+        Assert.Equal(5, vm.Copies);
+        vm.Copies = 3;
+
+        vm.SelectedDevice = vm.Devices.Single(d => d.DeviceId == "letter");
+        Assert.True(vm.CapabilitiesReady);
+        Assert.False(vm.CanChangeCopies);
+        Assert.Equal(1, vm.Copies);
+        Assert.Equal(1, vm.CopiesMax);
+        Assert.Equal("当前打印机仅支持 1 份（驱动上限），无法增减", vm.CopiesHint);
+        vm.Copies = 3;
+        Assert.Equal(1, vm.Copies);
+
+        vm.SelectedDevice = vm.Devices.Single(d => d.DeviceId == "broken");
+        Assert.False(vm.CapabilitiesReady);
+        Assert.False(vm.CanChangeCopies);
+        Assert.Equal(1, vm.Copies);
+        Assert.Null(vm.CopiesHint);
+        Assert.Null(vm.SelectedPrintSize);
+        Assert.Empty(vm.PrintSizeChoices);
+        Assert.False(vm.CanToggleDuplex);
+        Assert.False(vm.CanToggleColor);
+
+        vm.SelectedDevice = null;
+        Assert.False(vm.CapabilitiesReady);
+        Assert.Empty(vm.PrintSizeChoices);
+
+        vm.ShowScanCommand.Execute(null);
+        Assert.False(vm.CapabilitiesReady);
+        Assert.Empty(vm.ScanSizeChoices);
+        vm.SelectedDevice = vm.Devices.Single(d => d.DeviceId == "combined");
+        Assert.True(vm.CapabilitiesReady);
+        Assert.NotEmpty(vm.ScanSizeChoices);
+        vm.SelectedDevice = vm.Devices.Single(d => d.DeviceId == "broken");
+        Assert.False(vm.CapabilitiesReady);
+        Assert.Null(vm.SelectedScanSize);
+        Assert.Empty(vm.ScanSizeChoices);
     }
 
     [Theory]
@@ -72,7 +133,7 @@ public sealed class OfficeViewModelTests
             vm.ShowPrintCommand.Execute(null);
             await vm.RefreshDevicesCommand.ExecuteAsync(null);
             if (deviceFirst)
-                vm.SelectedDevice = vm.Devices[0];
+                vm.SelectedDevice = vm.Devices.Single(d => d.DeviceId == "combined");
             await vm.PickPdfCommand.ExecuteAsync(null);
             Assert.True(vm.PrintViewer.HasPage, vm.Error ?? vm.PrintPreviewError);
             Assert.Equal(3, vm.SourcePageCount);
@@ -80,7 +141,7 @@ public sealed class OfficeViewModelTests
             {
                 Assert.Null(vm.SelectedDevice);
                 Assert.False(vm.CanStartPrint);
-                vm.SelectedDevice = vm.Devices[0];
+                vm.SelectedDevice = vm.Devices.Single(d => d.DeviceId == "combined");
             }
             await WaitForPreviewAsync(vm);
             await vm.PrintViewer.NextCommand.ExecuteAsync(null);
@@ -208,10 +269,13 @@ public sealed class OfficeViewModelTests
             Task.FromResult<IReadOnlyList<DeviceDto>>([
                 new() { DeviceId = "combined", Name = "Combined", Status = "online", CanScan = true, CanPrint = true },
                 new() { DeviceId = "letter", Name = "Letter", Status = "online", CanScan = false, CanPrint = true },
+                new() { DeviceId = "broken", Name = "Broken", Status = "online", CanScan = true, CanPrint = true },
             ]);
 
         public Task<CapabilitiesDto> GetCapabilitiesAsync(string deviceId, CancellationToken cancellationToken)
         {
+            if (deviceId == "broken")
+                return Task.FromException<CapabilitiesDto>(new InvalidOperationException("能力加载失败"));
             var letter = deviceId == "letter";
             var sizes = letter
                 ? new PaperSizeInfo[] { new() { Name = "Letter", WidthMm = 215.9, HeightMm = 279.4 } }
@@ -225,7 +289,7 @@ public sealed class OfficeViewModelTests
                 {
                     MediaSizes = sizes.Select(s => new PrintMediaSize { WidthMm = s.WidthMm, HeightMm = s.HeightMm }).ToArray(),
                     ScalingModes = letter ? ["none"] : ["none", "fit"],
-                    Copies = new() { Min = 1, Max = 5 }, Duplex = [false, true], Color = [true, false],
+                    Copies = new() { Min = 1, Max = letter ? 1 : 5 }, Duplex = letter ? [false] : [false, true], Color = letter ? [false] : [true, false],
                 },
             });
         }

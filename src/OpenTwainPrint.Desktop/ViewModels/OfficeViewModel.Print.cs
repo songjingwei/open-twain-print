@@ -337,7 +337,6 @@ public sealed partial class OfficeViewModel
         catch (OperationCanceledException) when (_disposed) { }
     }
 
-    partial void OnCopiesChanged(int value) => SyncBindables();
     partial void OnDuplexChanged(bool value) => SyncBindables();
     partial void OnColorChanged(bool value) => SyncBindables();
     partial void OnCustomPageRangeChanged(string value) { if (ShowCustomRange) QueuePrintPreview(); }

@@ -79,7 +79,19 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
     [ObservableProperty] private ChoiceOption? _selectedNUp;
     [ObservableProperty] private string _customPageRange = "";
     [ObservableProperty] private bool _showCustomRange;
-    [ObservableProperty] private int _copies = 1;
+    private int _copies = 1;
+    public int Copies
+    {
+        get => _copies;
+        set
+        {
+            var min = Math.Max(1, CopiesMin);
+            var max = Math.Max(min, CopiesMax);
+            var next = value < min ? min : Math.Min(value, max);
+            if (SetProperty(ref _copies, next))
+                SyncBindables();
+        }
+    }
     [ObservableProperty] private bool _duplex;
     [ObservableProperty] private bool _color = true;
     [ObservableProperty] private string _pdfName = "未选择文件";
@@ -470,8 +482,16 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
         ShowCustomRange = SelectedPageRange?.Value == "custom";
         NextStep = UiText.NextStep(Tab, SelectedDevice?.Device, HasPdf, CapabilitiesReady, ScanBlockReason, PrintBlockReason);
         PrintSummary = BuildPrintSummary();
+        OnPropertyChanged(nameof(CanChangeCopies));
+        OnPropertyChanged(nameof(CopiesHint));
         NotifySubmitState();
     }
+
+    public bool CanChangeCopies => CapabilitiesReady && CopiesMax > CopiesMin;
+
+    public string? CopiesHint => CapabilitiesReady && CopiesMax <= CopiesMin
+        ? "当前打印机仅支持 1 份（驱动上限），无法增减"
+        : null;
 
     private async Task LoadCapabilitiesAsync()
     {
@@ -486,13 +506,22 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
         TrayChoices.Clear();
         ScanSizeChoices.Clear();
         PrintSizeChoices.Clear();
+        SelectedDpi = null;
+        SelectedColor = null;
+        SelectedSource = null;
+        SelectedScanSize = null;
+        SelectedTray = null;
         SelectedPrintSize = null;
         CanToggleDuplex = false;
         CanToggleColor = false;
-        CopiesMin = 1;
-        CopiesMax = 1;
         ScanBlockReason = null;
         PrintBlockReason = null;
+        if (device is null)
+        {
+            CopiesMin = 1;
+            CopiesMax = 1;
+            Copies = 1;
+        }
         SyncBindables();
         if (device is null)
             return;
@@ -526,6 +555,9 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
                 SelectedDevice?.DeviceId != device.DeviceId)
                 return;
             CapabilitiesReady = false;
+            CopiesMin = 1;
+            CopiesMax = 1;
+            Copies = 1;
             ScanBlockReason = FormatError(ex);
             PrintBlockReason = ScanBlockReason;
             Error = ScanBlockReason;
