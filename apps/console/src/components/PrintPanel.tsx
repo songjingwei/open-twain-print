@@ -18,6 +18,9 @@ export type PrintFormState = {
   offsetX: number;
   offsetY: number;
   paperTray?: string;
+  copies?: number;
+  duplex?: boolean;
+  color?: boolean;
   mockScenario: MockPrintScenario | "";
 };
 
@@ -66,6 +69,22 @@ function selectedPaperTray(
   return resolvedPrintPaperTray(caps);
 }
 
+function clampCopies(raw: number | undefined, range?: { min: number; max: number }): number {
+  const min = range && Number.isFinite(range.min) ? Math.max(1, Math.floor(range.min)) : 1;
+  const max = range && Number.isFinite(range.max) ? Math.max(min, Math.floor(range.max)) : 99;
+  const n = Number.isFinite(raw) ? Math.floor(raw as number) : min;
+  return Math.min(max, Math.max(min, n));
+}
+
+function pickBoolean(preferred: boolean | undefined, allowed: boolean[] | undefined, fallback: boolean): boolean {
+  if (allowed && allowed.length) {
+    if (preferred !== undefined && allowed.includes(preferred)) return preferred;
+    if (allowed.includes(fallback)) return fallback;
+    return allowed[0]!;
+  }
+  return preferred ?? fallback;
+}
+
 export function printOptionsFromForm(
   form: PrintFormState,
   ctx?: {
@@ -74,14 +93,15 @@ export function printOptionsFromForm(
     caps: import("../hooks/useConsole").Capabilities | null;
   },
 ): ConsolePrintOptions {
+  const printCaps = ctx?.caps?.printOptions;
   const base: ConsolePrintOptions = {
     paperTray: selectedPaperTray(form, ctx?.caps ?? null),
     mediaSize: { ...A4 },
     scaling: "none",
     offsetMm: printOffsetFromForm(form),
-    copies: 1,
-    duplex: false,
-    color: ctx?.caps?.printOptions?.color.includes(true) ?? true,
+    copies: clampCopies(form.copies, printCaps?.copies),
+    duplex: pickBoolean(form.duplex, printCaps?.duplex, false),
+    color: pickBoolean(form.color, printCaps?.color, printCaps?.color?.includes(true) ?? true),
   };
   if (!ctx?.mockDevice) return base;
   const scenarios = declaredMockScenarios(ctx.mockPrintScenarios);
@@ -94,6 +114,7 @@ export function printOptionsFromForm(
 
 export const PrintPanel: Component<{
   c: ConsoleStore;
+  office?: boolean;
   pdf: File | null;
   onPdf: (file: File | null) => void;
   disabled: boolean;
@@ -113,9 +134,21 @@ export const PrintPanel: Component<{
   const trayLabel = () => formatTray(trayId());
 
   const scenarioChoices = () =>
-    props.c.device()?.mock === true
+    !props.office && props.c.device()?.mock === true
       ? declaredMockScenarios(props.c.capabilities()?.mockPrintScenarios)
       : null;
+
+  const printCaps = () => props.c.capabilities()?.printOptions;
+  const copyRange = () => printCaps()?.copies;
+  const showCopies = () => {
+    const range = copyRange();
+    return !!range && range.max > range.min;
+  };
+  const duplexChoices = () => printCaps()?.duplex ?? [];
+  const colorChoices = () => printCaps()?.color ?? [];
+  const copiesValue = () => clampCopies(props.form.copies, copyRange());
+  const duplexValue = () => pickBoolean(props.form.duplex, duplexChoices(), false);
+  const colorValue = () => pickBoolean(props.form.color, colorChoices(), true);
 
   createEffect(() => {
     const trays = trayChoices();
@@ -215,9 +248,21 @@ export const PrintPanel: Component<{
   return (
     <div class="ctl-print">
       <p class="ctl-hint">
-        A4 原尺寸、单面{props.c.capabilities()?.printOptions?.color.includes(true) === false ? "黑白" : "彩色"}，纸盒 {trayLabel()}。偏移 ±10 mm。
+        <Show
+          when={props.office}
+          fallback={
+            <>
+              A4 原尺寸、单面{colorChoices().includes(true) === false ? "黑白" : "彩色"}，纸盒 {trayLabel()}。偏移 ±10 mm。
+            </>
+          }
+        >
+          A4 原尺寸。按打印机能力选择份数、色彩、单双面和纸盒。不会自动提交。
+          <Show when={props.c.device()?.mock}>
+            {" "}当前为模拟打印，不会实际出纸。
+          </Show>
+        </Show>
         <Show when={props.c.device()?.mock === false && !props.c.device()?.discoveryOnly}>
-          仅支持 1–50 页竖版 A4。任务完成表示 Windows 已接收，请核对实际出纸。
+          {" "}仅支持 1–50 页竖版 A4。任务完成表示系统已接收，请核对实际出纸。
         </Show>
       </p>
 
@@ -277,7 +322,7 @@ export const PrintPanel: Component<{
         </Show>
       </div>
 
-      <Show when={props.c.device()?.mock && !props.pdf}>
+      <Show when={!props.office && props.c.device()?.mock && !props.pdf}>
         <button
           type="button"
           class="ctl-opt ctl-sample"
@@ -336,6 +381,91 @@ export const PrintPanel: Component<{
         </Show>
       </Show>
 
+      <Show when={showCopies()}>
+        <div class="ctl-row">
+          <label class="ctl-row-label" for="ctl-print-copies">
+            份数
+          </label>
+          <div class="ctl-row-ctrl ctl-row-ctrl--wide">
+            <div class="ctl-stepper">
+              <button
+                type="button"
+                class="ctl-stepper-btn"
+                disabled={props.disabled || copiesValue() <= (copyRange()?.min ?? 1)}
+                aria-label="减少份数"
+                onClick={() => props.onChange({ copies: copiesValue() - 1 })}
+              >
+                −
+              </button>
+              <input
+                id="ctl-print-copies"
+                class="ctl-stepper-input"
+                type="number"
+                min={copyRange()?.min ?? 1}
+                max={copyRange()?.max ?? 99}
+                disabled={props.disabled}
+                value={copiesValue()}
+                onInput={(e) => props.onChange({ copies: clampCopies(Number(e.currentTarget.value), copyRange()) })}
+                onBlur={(e) => props.onChange({ copies: clampCopies(Number(e.currentTarget.value), copyRange()) })}
+              />
+              <button
+                type="button"
+                class="ctl-stepper-btn"
+                disabled={props.disabled || copiesValue() >= (copyRange()?.max ?? 99)}
+                aria-label="增加份数"
+                onClick={() => props.onChange({ copies: copiesValue() + 1 })}
+              >
+                +
+              </button>
+            </div>
+          </div>
+        </div>
+      </Show>
+
+      <Show when={colorChoices().length > 1}>
+        <div class="ctl-row">
+          <span class="ctl-row-label" id="ctl-print-color-label">色彩</span>
+          <div class="ctl-row-ctrl" role="radiogroup" aria-labelledby="ctl-print-color-label">
+            <For each={colorChoices()}>
+              {(value) => (
+                <button
+                  type="button"
+                  class={`ctl-opt ${colorValue() === value ? "ctl-opt--on" : ""}`}
+                  disabled={props.disabled}
+                  role="radio"
+                  aria-checked={colorValue() === value}
+                  onClick={() => props.onChange({ color: value })}
+                >
+                  {value ? "彩色" : "黑白"}
+                </button>
+              )}
+            </For>
+          </div>
+        </div>
+      </Show>
+
+      <Show when={duplexChoices().length > 1}>
+        <div class="ctl-row">
+          <span class="ctl-row-label" id="ctl-print-duplex-label">单双面</span>
+          <div class="ctl-row-ctrl" role="radiogroup" aria-labelledby="ctl-print-duplex-label">
+            <For each={duplexChoices()}>
+              {(value) => (
+                <button
+                  type="button"
+                  class={`ctl-opt ${duplexValue() === value ? "ctl-opt--on" : ""}`}
+                  disabled={props.disabled}
+                  role="radio"
+                  aria-checked={duplexValue() === value}
+                  onClick={() => props.onChange({ duplex: value })}
+                >
+                  {value ? "双面" : "单面"}
+                </button>
+              )}
+            </For>
+          </div>
+        </div>
+      </Show>
+
       <Show when={trayChoices().length > 1}>
         <div class="ctl-field">
           <label class="ctl-label" for="ctl-print-tray">
@@ -356,6 +486,7 @@ export const PrintPanel: Component<{
         </div>
       </Show>
 
+      <Show when={!props.office}>
       <div class="ctl-field">
         <span class="ctl-label">套印偏移 (mm)</span>
         <div class="ctl-offset-row">
@@ -397,6 +528,7 @@ export const PrintPanel: Component<{
           </div>
         </div>
       </div>
+      </Show>
     </div>
   );
 };

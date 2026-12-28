@@ -16,6 +16,8 @@ export interface PagePreviewProps {
   mode: "scan" | "print";
   pdf: File | null;
   offsetMm: PrintOffsetMm;
+  /** Office home: no overlay; scan save/export. Defaults to debug-console overlay. */
+  office?: boolean;
 }
 
 function IconChevronLeft() {
@@ -162,13 +164,23 @@ function PrintEmptyArt() {
   );
 }
 
+function exportErrorMessage(error: unknown): string {
+  if (error instanceof Error && error.message) return error.message;
+  return "合并扫描页失败，请稍后重试。";
+}
+
 export const PagePreview: Component<PagePreviewProps> = (props) => {
+  const office = () => props.office === true;
   const [pageIndex, setPageIndex] = createSignal(0);
   const [pdfUrl, setPdfUrl] = createSignal<string | null>(null);
   const [pdfRejected, setPdfRejected] = createSignal(false);
   const [preferOverlay, setPreferOverlay] = createSignal(true);
+  const [exportBusy, setExportBusy] = createSignal(false);
+  const [exportError, setExportError] = createSignal<string | null>(null);
+  let exportGen = 0;
+
   const overlayCandidate = () => {
-    if (props.mode !== "print" || !props.c.selectedScanJobId()) return null;
+    if (office() || props.mode !== "print" || !props.c.selectedScanJobId()) return null;
     return props.pdf?.type === "application/pdf" ? props.pdf : null;
   };
   const overlayFile = () => preferOverlay() ? overlayCandidate() : null;
@@ -185,9 +197,29 @@ export const PagePreview: Component<PagePreviewProps> = (props) => {
     return p ? props.c.previewUrls()[p.pageId] : undefined;
   };
 
+  const pagesIncomplete = () => {
+    const job = selectedJob();
+    if (!job) return totalPages() === 0;
+    const urls = props.c.previewUrls();
+    const listed = sortedPages();
+    if (listed.length < job.pageCount) return true;
+    return listed.some((p) => !urls[p.pageId]);
+  };
+
+  const canMergePdf = () =>
+    office() &&
+    props.mode === "scan" &&
+    totalPages() > 0 &&
+    !pagesIncomplete() &&
+    selectedJob()?.status === "completed" &&
+    !exportBusy();
+
   createEffect(() => {
     props.c.selectedScanJobId();
     setPageIndex(0);
+    exportGen += 1;
+    setExportBusy(false);
+    setExportError(null);
   });
 
   createEffect(() => {
@@ -267,13 +299,79 @@ export const PagePreview: Component<PagePreviewProps> = (props) => {
     if (!url || !p) return;
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${p.pageId}.jpg`;
+    a.download = office()
+      ? `扫描第${p.sequence}页.jpg`
+      : `${p.pageId}.jpg`;
     a.rel = "noopener";
     a.click();
   };
 
+  const downloadMergedPdf = () => {
+    if (!canMergePdf()) return;
+    const gen = ++exportGen;
+    const jobId = props.c.selectedScanJobId();
+    const pages = sortedPages();
+    const urls = { ...props.c.previewUrls() };
+    setExportError(null);
+    setExportBusy(true);
+    void (async () => {
+      try {
+        const { bytesFromUrl, mergeScanPagesToPdf, downloadBlob } = await import("../lib/scanExport");
+        if (gen !== exportGen) return;
+        const buffers: Uint8Array[] = [];
+        for (const page of pages) {
+          const url = urls[page.pageId];
+          if (!url) throw new Error("扫描页尚未全部就绪，无法合并 PDF。");
+          buffers.push(await bytesFromUrl(url));
+          if (gen !== exportGen) return;
+        }
+        const pdfBytes = await mergeScanPagesToPdf(buffers);
+        if (gen !== exportGen) return;
+        const copy = new Uint8Array(pdfBytes.byteLength);
+        copy.set(pdfBytes);
+        downloadBlob(
+          new Blob([copy], { type: "application/pdf" }),
+          `${jobId ?? "scan"}.pdf`,
+        );
+      } catch (error) {
+        if (gen === exportGen) setExportError(exportErrorMessage(error));
+      } finally {
+        if (gen === exportGen) setExportBusy(false);
+      }
+    })();
+  };
+
+  const scanStatus = () => {
+    if (props.mode !== "scan" || !office()) return null;
+    const job = selectedJob();
+    if (exportBusy()) return { kind: "busy" as const, text: "正在生成多页 PDF…" };
+    if (job?.status === "failed") {
+      return { kind: "error" as const, text: "扫描失败。已出的页仍可保存为 JPG，但无法按顺序合并全部页。" };
+    }
+    if (job?.status === "cancelled") {
+      return { kind: "error" as const, text: "扫描已取消。已出的页仍可保存为 JPG。" };
+    }
+    if (exportError()) return { kind: "error" as const, text: exportError()! };
+    if (!job && totalPages() === 0) return null;
+    if (pagesIncomplete()) {
+      const expected = job?.pageCount ?? totalPages();
+      const ready = sortedPages().filter((p) => props.c.previewUrls()[p.pageId]).length;
+      if (props.c.busy() === "pages" || job?.status === "running" || job?.status === "accepted") {
+        return {
+          kind: "busy" as const,
+          text: `扫描页尚未齐（${ready}/${expected}），生成完成后可合并下载 PDF。`,
+        };
+      }
+      return {
+        kind: "warn" as const,
+        text: `扫描页尚未齐（${ready}/${expected}），请稍候或重新选择任务。`,
+      };
+    }
+    return null;
+  };
+
   return (
-    <section class="pp-card" aria-labelledby="pp-heading">
+    <section class="pp-card" classList={{ "pp-card--office": office() }} aria-labelledby="pp-heading">
       <header class="pp-head">
         <h2 id="pp-heading" class="pp-title">
           {title()}
@@ -301,26 +399,48 @@ export const PagePreview: Component<PagePreviewProps> = (props) => {
             >
               <IconChevronRight />
             </button>
-            <button
-              type="button"
-              class="pp-icon-btn"
-              disabled={!currentUrl()}
-              onClick={openOriginal}
-              aria-label="扩展查看原图"
-              title="扩展查看原图"
-            >
-              <IconExpand />
-            </button>
-            <button
-              type="button"
-              class="pp-icon-btn"
-              disabled={!currentUrl()}
-              onClick={downloadPage}
-              aria-label="下载当前页"
-              title="下载"
-            >
-              <IconDownload />
-            </button>
+            <Show when={!office()}>
+              <button
+                type="button"
+                class="pp-icon-btn"
+                disabled={!currentUrl()}
+                onClick={openOriginal}
+                aria-label="扩展查看原图"
+                title="扩展查看原图"
+              >
+                <IconExpand />
+              </button>
+              <button
+                type="button"
+                class="pp-icon-btn"
+                disabled={!currentUrl()}
+                onClick={downloadPage}
+                aria-label="下载当前页"
+                title="下载"
+              >
+                <IconDownload />
+              </button>
+            </Show>
+            <Show when={office()}>
+              <button
+                type="button"
+                class="pp-text-btn"
+                disabled={!currentUrl()}
+                onClick={downloadPage}
+                aria-label="保存当前 JPG"
+              >
+                保存当前 JPG
+              </button>
+              <button
+                type="button"
+                class="pp-text-btn"
+                disabled={!canMergePdf()}
+                onClick={downloadMergedPdf}
+                aria-label="按顺序合并全部扫描页下载多页 PDF"
+              >
+                {exportBusy() ? "生成中…" : "下载多页 PDF"}
+              </button>
+            </Show>
           </div>
         </Show>
         <Show when={overlayCandidate()}>
@@ -331,7 +451,19 @@ export const PagePreview: Component<PagePreviewProps> = (props) => {
         </Show>
       </header>
 
-      <Show when={pdfUrl() && !props.c.selectedScanJobId()}>
+      <Show when={scanStatus()}>
+        {(status) => (
+          <p
+            class={`pp-overlay-status ${status().kind === "error" ? "pp-warn" : status().kind === "warn" ? "pp-warn" : "pp-loading"}`}
+            role={status().kind === "error" || status().kind === "warn" ? "alert" : "status"}
+            aria-live="polite"
+          >
+            {status().text}
+          </p>
+        )}
+      </Show>
+
+      <Show when={!office() && pdfUrl() && !props.c.selectedScanJobId()}>
         <p class="pp-overlay-status pp-loading">在任务记录中查看扫描原卷，再返回打印即可叠加预览。</p>
       </Show>
       <Show when={!overlayFile()}>

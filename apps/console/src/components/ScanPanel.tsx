@@ -29,6 +29,7 @@ export type ScanFormState = {
 
 export const ScanPanel: Component<{
   c: ConsoleStore;
+  office?: boolean;
   disabled: boolean;
   form: ScanFormState;
   onChange: (patch: Partial<ScanFormState>) => void;
@@ -44,7 +45,8 @@ export const ScanPanel: Component<{
     const available = choices();
     return available && selectedScanFields(props.form, available);
   });
-  const scenarioChoices = () => isMockDevice() ? declaredMockScenarios(caps()?.mockScanScenarios) : null;
+  const scenarioChoices = () =>
+    !props.office && isMockDevice() ? declaredMockScenarios(caps()?.mockScanScenarios) : null;
 
   createEffect(on([caps, () => props.c.device(), () => props.c.mode()], () => {
     if (!caps() || !isMockDevice() || props.c.mode() !== "scan") return;

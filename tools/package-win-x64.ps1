@@ -33,12 +33,26 @@ if (Test-Path -LiteralPath $publishDir) {
 }
 New-Item -ItemType Directory -Force -Path $publishDir | Out-Null
 
-Write-Host "Publishing OpenTwainPrint.Agent (win-x64, self-contained)..."
+Write-Host "Publishing OpenTwainPrint.Agent (net10.0, win-x64, self-contained)..."
 dotnet publish (Join-Path $repoRoot "src\OpenTwainPrint.Agent") `
     -c Release `
+    -f net10.0 `
     -r win-x64 `
     --self-contained `
     -o $publishDir
+
+if ($LASTEXITCODE -ne 0) {
+    throw "dotnet publish Agent failed with exit code $LASTEXITCODE"
+}
+
+$desktopDir = Join-Path $publishDir "desktop"
+Write-Host "Publishing OpenTwainPrint.Desktop beside Agent ($desktopDir)..."
+dotnet publish (Join-Path $repoRoot "src\OpenTwainPrint.Desktop") `
+    -c Release `
+    -f net10.0 `
+    -r win-x64 `
+    --self-contained `
+    -o $desktopDir
 
 if ($LASTEXITCODE -ne 0) {
     throw "dotnet publish failed with exit code $LASTEXITCODE"
@@ -59,6 +73,7 @@ foreach ($extra in $extraFiles) {
 
 $requiredFiles = @(
     (Join-Path $publishDir "OpenTwainPrint.Agent.exe"),
+    (Join-Path $publishDir "desktop\OpenTwainPrint.Desktop.exe"),
     (Join-Path $publishDir "wwwroot\index.html"),
     (Join-Path $publishDir "NAPS2.Worker.exe"),
     (Join-Path $publishDir "THIRD-PARTY-NOTICES.md"),
@@ -81,7 +96,7 @@ if (-not $pdfium) {
     exit 1
 }
 
-Write-Host "Verified: OpenTwainPrint.Agent.exe, wwwroot/index.html, NAPS2.Worker.exe, $($pdfium.FullName)"
+Write-Host "Verified: OpenTwainPrint.Agent.exe, desktop/OpenTwainPrint.Desktop.exe, wwwroot/index.html, NAPS2.Worker.exe, $($pdfium.FullName)"
 
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 Compress-Archive -Path (Join-Path $publishDir "*") -DestinationPath $zipPath -Force

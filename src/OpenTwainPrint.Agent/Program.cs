@@ -47,7 +47,19 @@ builder.Services.AddWebSockets(_ => { });
 
 var app = builder.Build();
 var catalog = app.Services.GetRequiredService<DeviceCatalog>();
-app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(catalog.Discover));
+// UI starts only after listen (IServerAddressesFeature is populated). Closing the window must not stop the host.
+app.Lifetime.ApplicationStarted.Register(() =>
+{
+    _ = Task.Run(catalog.Discover);
+    try
+    {
+        DesktopShell.TryStart(app);
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogError(ex, "Desktop shell failed to start; Agent continues without a window");
+    }
+});
 
 app.UseRouting();
 app.UseWebSockets();

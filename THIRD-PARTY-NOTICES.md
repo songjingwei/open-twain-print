@@ -19,7 +19,11 @@ OpenTwainPrint 分发包（包括 `OpenTwainPrint-win-x64.zip` 与内嵌前端�
 | Microsoft.Data.Sqlite | 10.0.13 | MIT | https://github.com/dotnet/efcore |
 | System.Drawing.Common | 10.0.13 | MIT | https://github.com/dotnet/winforms |
 | .NET / ASP.NET Core Runtime | 10.0 | MIT | https://github.com/dotnet/runtime |
+| Avalonia / Avalonia.Desktop / Avalonia.Themes.Fluent / Avalonia.Fonts.Inter | 11.3.24 | MIT | https://github.com/AvaloniaUI/Avalonia |
+| CommunityToolkit.Mvvm | 8.4.0 | MIT | https://github.com/CommunityToolkit/dotnet |
+| Tmds.DBus.Protocol（Avalonia.X11 传递依赖，已钉补丁线） | 0.21.3 | MIT | https://github.com/tmds/Tmds.DBus |
 | solid-js（前端静态资源） | 1.9.5 | MIT | https://github.com/solidjs/solid |
 | pdfjs-dist（前端静态资源） | 5.7.284 | Apache-2.0 | https://github.com/mozilla/pdf.js |
+| pdf-lib（前端静态资源，按需加载） | 1.17.1 | MIT | https://github.com/Hopding/pdf-lib |
 
 > 说明：如本发行包用于商业或校园规模分发，请在正式发版前由法务或合规负责人再次核对所有传递依赖的完整许可证文本。

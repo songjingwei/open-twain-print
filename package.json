@@ -8,6 +8,8 @@
     "package:mac": "bash tools/package-mac.sh --rid all --auto-sign",
     "package:mac-arm64": "bash tools/package-mac.sh --rid osx-arm64 --auto-sign",
     "package:mac-x64": "bash tools/package-mac.sh --rid osx-x64 --auto-sign",
+    "package:linux": "bash tools/package-linux.sh --rid all",
+    "package:linux-x64": "bash tools/package-linux.sh --rid linux-x64",
     "test": "pnpm -r --filter @open-twain-print/sdk --filter @open-twain-print/console test",
     "test:e2e": "pnpm --filter @open-twain-print/sdk build && node --test tests/e2e/reliability.test.mjs",
     "typecheck": "pnpm -r --filter @open-twain-print/sdk --filter @open-twain-print/console run typecheck"

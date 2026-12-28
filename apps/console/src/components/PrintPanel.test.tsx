@@ -78,3 +78,51 @@ it("allows selecting a declared printer paper tray and falls back to default", (
     { mockDevice: false, caps },
   ).paperTray).toBe("default");
 });
+
+it("exposes copies, color and duplex only when the printer advertises a choice", () => {
+  const caps = {
+    dpi: [], colorModes: [], paperSources: [], pageSizes: [], formats: [],
+    paperTrays: ["default"], maxPages: 50,
+    printOptions: {
+      mediaSizes: [{ widthMm: 210, heightMm: 297 }],
+      scalingModes: ["none"],
+      copies: { min: 1, max: 5 },
+      duplex: [false, true],
+      color: [true, false],
+      offsetMm: { min: -10, max: 10 },
+    },
+  };
+  const onChange = vi.fn();
+  const c = {
+    device: () => ({ mock: true }),
+    capabilities: () => caps,
+    scanJobs: () => [],
+    selectedScanJobId: () => null,
+    mockMarksPdf: vi.fn(),
+  } as unknown as ConsoleStore;
+  const dispose = render(() => (
+    <PrintPanel office c={c} pdf={null} onPdf={vi.fn()} disabled={false}
+      form={{ offsetX: 0, offsetY: 0, copies: 2, duplex: true, color: false, mockScenario: "busy" }} onChange={onChange}
+      fileError={null} onFileError={vi.fn()} validating={false} onValidating={vi.fn()} />
+  ), document.body);
+  try {
+    expect(document.querySelector(".ctl-sample")).toBeNull();
+    expect(document.querySelector("#ctl-off-x")).toBeNull();
+    expect(document.querySelector("#ctl-print-scenario-label")).toBeNull();
+    expect(document.querySelector<HTMLInputElement>("#ctl-print-copies")!.value).toBe("2");
+    expect(document.body.textContent).toContain("彩色");
+    expect(document.body.textContent).toContain("双面");
+  } finally {
+    dispose();
+  }
+
+  expect(printOptionsFromForm(
+    { offsetX: 0, offsetY: 0, copies: 4, duplex: true, color: false, mockScenario: "" },
+    { mockDevice: false, caps },
+  )).toMatchObject({ copies: 4, duplex: true, color: false });
+
+  expect(printOptionsFromForm(
+    { offsetX: 0, offsetY: 0, copies: 99, mockScenario: "" },
+    { mockDevice: false, caps },
+  ).copies).toBe(5);
+});

@@ -11,10 +11,24 @@
 ```bash
 mise exec -- pnpm install
 mise exec -- pnpm build
-mise exec -- dotnet run --project src/OpenTwainPrint.Agent
+mise exec -- dotnet run --project src/OpenTwainPrint.Agent   # HTTP/WS；旁路有 desktop/ 时拉起 Avalonia
+OTP_HEADLESS=1 mise exec -- dotnet run --project src/OpenTwainPrint.Agent
+# 开发时另窗口跑桌面（把 Agent 的 PID 和实际 URL 填进去）：
+# mise exec -- dotnet run --project src/OpenTwainPrint.Desktop -- --agent-url http://127.0.0.1:19876 --parent-pid <pid>
 ```
 
-启动后访问 **http://127.0.0.1:19876/** 即可使用内置控制台。
+启动后打开 **http://127.0.0.1:19876/**（`/`）。默认是办公界面；调试控制台在 **http://127.0.0.1:19876/#console**。浏览器始终可用。若发行目录旁有 `desktop/OpenTwainPrint.Desktop[.exe]` 且非无界面会话，Agent 会用**实际绑定**的 loopback `--agent-url` 与 `--parent-pid` 拉起独立 Avalonia 进程；桌面业务**只走 HTTP 与 WebSocket**（`OpenTwainPrint.Client`）。没有桌面文件、`OTP_HEADLESS=1` 或非交互会话时 Agent 仍只当本机服务。关掉桌面窗口不停 Agent。数据目录默认是系统应用数据下的 `OpenTwainPrint`（`OTP_DATA_DIR`）；终态任务默认保留 7 天（`OTP_RETENTION_DAYS`，`0` 关闭）。
+
+办公界面用法（简短）：
+
+- **设备**：列表里「模拟设备」只联调、不出纸也不走真实扫描头；「设备」才是本机/网络扫描仪与打印队列（真实扫描会操作硬件，真实打印会出纸）；「发现的队列（仅查看）」不能提交。纸张就位后再点开始。
+- **扫描**：可翻页预览；**保存当前 JPG** 只下当前页；页齐且任务完成后可 **下载多页 PDF**（按扫描顺序合成竖版 A4，图像等比居中、不裁切）。页未齐或生成中会提示，请等完成或换任务后再合并。
+- **打印**：只接受 PDF（最大 10 MB）；真实打印机仅 **1–50 页竖版 A4**。办公页不做套印叠加。任务完成表示系统已接收，请核对实际出纸。
+
+浏览器仍可打开 http://127.0.0.1:19876/ 。关桌面窗口 ≠ 停 Agent 任务。`dotnet run` 的 Agent 输出目录默认**没有** `desktop/`，因此开发直跑通常只有服务；要连调 GUI 请自己 `dotnet run` Desktop，或先打 zip。
+
+- **Linux**：可打 Agent + 桌面 zip，只有 Mock / HTTP API；不带 TWAIN/WIA/CUPS 真机路径。
+
 数据默认保存在系统应用数据目录下的 `OpenTwainPrint`（可通过 `OTP_DATA_DIR` 覆盖）。已完成/已取消/失败的历史任务文件默认保留 7 天并自动清理（可通过 `OTP_RETENTION_DAYS` 调整，`0` 表示禁用）。
 
 ## SDK 使用

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>OpenTwainPrint.Client</RootNamespace>
+    <Description>Loopback HTTP + WebSocket client for the OpenTwainPrint Agent. No Core or Agent references.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="OpenTwainPrint.Client.Tests" />
+  </ItemGroup>
+</Project>

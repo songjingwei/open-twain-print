@@ -9,6 +9,7 @@
 - **HTTP** `/api/v1`：发现设备、提交/查询/取消任务、下载扫描页（权威状态）
 - **WebSocket** `/api/v1/events`：任务变更通知（不执行任务）
 - **内置控制台**：同源静态页，默认 [http://127.0.0.1:19876/](http://127.0.0.1:19876/)
+- **Avalonia 桌面**：独立进程 `desktop/OpenTwainPrint.Desktop`，只通过 HTTP/WebSocket（`OpenTwainPrint.Client`）访问 Agent。Agent 启动后用实际 loopback `--agent-url` 与 `--parent-pid` 拉起；无桌面文件、`OTP_HEADLESS=1`、非交互或 Linux 无 `DISPLAY` 时只提供服务。关桌面窗口**不**停 Agent 任务。浏览器控制台仍可用。
 - **纯 TS SDK** `@open-twain-print/sdk`：给业务站点用，不含 Mock 调试接口
 
 默认只监听环回 `http://127.0.0.1:19876`。浏览器关控制台后，已提交任务仍由本机进程执行。
@@ -21,7 +22,7 @@
 | --- | --- | --- | --- |
 | Windows x64 | NAPS2：TWAIN / WIA / eSCL | 系统队列 PDF 静默打印（PDFium 300 DPI），真实纸盒 | 产品路径；学校签收仍须 Win10 x64 真机 |
 | macOS arm64 / x64 | NAPS2：eSCL（AirScan） | CUPS `lp` 静默下发 PDF，解析 InputSlot 等 | 产品路径；不能替代 Win10 签收 |
-| Linux | 扫描后端抛 `PlatformNotSupportedException` | 无产品打印适配 | 非范围 |
+| Linux | 扫描后端抛 `PlatformNotSupportedException` | 无产品打印适配 | 可打 Agent+桌面 zip（仅 Mock / HTTP）；真机驱动非范围 |
 | 任意（含无硬件） | Mock：`mock-01` / `mock-scanner` / `mock-printer` | 同上 | 联调，不可当签收 |
 
 Windows 虚拟队列（`FILE:`、OneNote 等）`discoveryOnly: true`，只能看纸型，不能提交打印。打印 `completed` 表示已进入系统队列或 `lp` 成功，**不保证已经出纸**。

@@ -1,4 +1,4 @@
-import { createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import type { Component } from "solid-js";
 import type { Device } from "@open-twain-print/sdk";
 import { useConsole, type ConsoleStore } from "./hooks/useConsole";
@@ -6,6 +6,7 @@ import { StatusBar } from "./components/StatusBar";
 import { ControlPanel } from "./components/ControlPanel";
 import { PagePreview } from "./components/PagePreview";
 import { JobHistory } from "./components/JobHistory";
+import { Office } from "./components/Office";
 import { printOffsetFromForm, type PrintFormState } from "./components/PrintPanel";
 import { requiresExplicitScannerSelection } from "./lib/deviceOptions";
 import { connectionTypeLabel, protocolLabel } from "./lib/labels";
@@ -117,6 +118,11 @@ function RefreshGlyph() {
   );
 }
 
+export function isDebugConsole(): boolean {
+  if (typeof location === "undefined") return false;
+  return location.hash.replace(/^#\/?/, "") === "console";
+}
+
 const AppShell: Component<{ c: ConsoleStore }> = (props) => {
   const { mode, setMode } = props.c;
   const [pdf, setPdf] = createSignal<File | null>(null);
@@ -167,6 +173,9 @@ const AppShell: Component<{ c: ConsoleStore }> = (props) => {
               onRefreshAll={() => void refreshConsoleAll()}
               refreshBusy={devicesBusy()}
             />
+            <a class="otp-officeLink" href="#">
+              办公客户端
+            </a>
           </div>
         </header>
       </div>
@@ -314,5 +323,17 @@ const AppShell: Component<{ c: ConsoleStore }> = (props) => {
 
 export const App: Component = () => {
   const c = useConsole();
-  return <AppShell c={c} />;
+  const [debug, setDebug] = createSignal(isDebugConsole());
+
+  createEffect(() => {
+    const onHash = () => setDebug(isDebugConsole());
+    window.addEventListener("hashchange", onHash);
+    onCleanup(() => window.removeEventListener("hashchange", onHash));
+  });
+
+  return (
+    <Show when={debug()} fallback={<Office c={c} />}>
+      <AppShell c={c} />
+    </Show>
+  );
 };

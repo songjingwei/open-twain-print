@@ -1,4 +1,4 @@
-import { createSignal, type Component } from "solid-js";
+import { createSignal, Show, type JSX, type Component } from "solid-js";
 import type { ConsoleStore } from "../hooks/useConsole";
 import {
   ScanPanel,
@@ -89,6 +89,8 @@ function IconPlay(props: { class?: string }) {
 export const ControlPanel: Component<{
   c: ConsoleStore;
   mode: ControlMode;
+  office?: boolean;
+  children?: JSX.Element;
   onMode: (m: ControlMode) => void;
   pdf: File | null;
   onPdf: (file: File | null) => void;
@@ -104,7 +106,7 @@ export const ControlPanel: Component<{
 
   const scanBusy = () => props.c.busy() === "scan";
   const printBusy = () => props.c.busy() === "print";
-  const jobUnavailable = () => !props.c.device() || props.c.device()?.discoveryOnly === true;
+  const jobUnavailable = () => (props.office && (props.c.serviceOk() !== true || props.c.device()?.status === "offline")) || !props.c.device() || props.c.device()?.discoveryOnly === true;
 
   const isMockDevice = () => props.c.device()?.mock === true;
   const canSubmitScan = () => !props.c.refreshingDevices() &&
@@ -124,9 +126,11 @@ export const ControlPanel: Component<{
     if (props.mode === "scan") {
       const dev = props.c.device();
       if (scanBusy()) return "扫描中…";
+      if (props.office) return isMockDevice() ? "模拟扫描" : "开始扫描";
       return dev && requiresExplicitScannerSelection(dev) ? "开始真实扫描" : "开始扫描";
     }
     if (printBusy()) return "提交中…";
+    if (props.office) return isMockDevice() ? "模拟打印" : props.c.capabilities() && !supportsA4() ? "需要支持 A4 的打印机" : "开始打印";
     if (jobUnavailable()) return "提交打印";
     return isMockDevice() ? "提交模拟打印" : !supportsA4() ? "需要支持 A4 的设备" : "提交真实打印";
   };
@@ -158,11 +162,20 @@ export const ControlPanel: Component<{
     const file = props.pdf;
     if (!file) return;
     const options = printOptionsFromForm(props.printForm, ctx);
+    if (!ctx.mockDevice) {
+      const copies = options.copies ?? 1;
+      const ok = window.confirm(
+        `将在 ${props.c.device()?.name ?? "所选打印机"} 打印 ${file.name}，共 ${copies} 份。确认后会实际出纸。`,
+      );
+      if (!ok) return;
+    }
     void props.c.submitPrint(file, options);
   };
 
   return (
     <section class="ctl-root" aria-label="扫描与打印操作">
+      {props.children}
+      <Show when={!props.office}>
       <div class="ctl-seg" role="tablist" aria-label="操作模式">
         <button
           type="button"
@@ -190,6 +203,7 @@ export const ControlPanel: Component<{
         </button>
       </div>
 
+      </Show>
       <div class="ctl-body">
         <div
           id="ctl-panel-scan"
@@ -199,6 +213,7 @@ export const ControlPanel: Component<{
           hidden={props.mode !== "scan"}
         >
           <ScanPanel
+            office={props.office}
             c={props.c}
             disabled={scanBusy() || jobUnavailable() || props.c.refreshingDevices()}
             form={scanForm()}
@@ -213,10 +228,11 @@ export const ControlPanel: Component<{
           hidden={props.mode !== "print"}
         >
           <PrintPanel
+            office={props.office}
             c={props.c}
             pdf={props.pdf}
             onPdf={props.onPdf}
-            disabled={printBusy() || jobUnavailable()}
+            disabled={printBusy() || (!props.office && jobUnavailable())}
             form={props.printForm}
             onChange={props.onPrintChange}
             fileError={fileError()}

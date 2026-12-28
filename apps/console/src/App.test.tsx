@@ -1,7 +1,7 @@
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import type { Device, Job } from "@open-twain-print/sdk";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { useConsole, type Capabilities, type ConsoleStore } from "./hooks/useConsole";
 
@@ -9,7 +9,17 @@ vi.mock("./hooks/useConsole", () => ({ useConsole: vi.fn() }));
 vi.mock("./lib/pdfFile", () => ({ validatePdfFile: async () => null }));
 vi.mock("./lib/overlayPdf", () => ({ openOverlayPdf: vi.fn() }));
 
+function enterDebug() {
+  window.location.hash = "#console";
+}
+
+afterEach(() => {
+  window.location.hash = "";
+  document.body.replaceChildren();
+});
+
 it("opens history originals from print mode even with no PDF or when a sample is cleared", async () => {
+  enterDebug();
   const [mode, setMode] = createSignal<"scan" | "print">("print");
   const [selectedScanJobId, selectScanJob] = createSignal<string | null>(null);
   const device = { deviceId: "mock", name: "Mock", status: "online", mock: true };
@@ -29,6 +39,7 @@ it("opens history originals from print mode even with no PDF or when a sample is
   } as unknown as ConsoleStore);
 
   const dispose = render(() => <App />, document.body);
+  expect(document.querySelector(".otp-officeLink")?.textContent).toBe("办公客户端");
   const heading = () => document.querySelector("#pp-heading")?.textContent;
   const history = () => document.querySelectorAll<HTMLButtonElement>(".jh-link");
   const source = () => document.querySelector<HTMLImageElement>(".pp-image")?.getAttribute("src");
@@ -57,6 +68,7 @@ it("opens history originals from print mode even with no PDF or when a sample is
 });
 
 it("refreshes and displays a Windows queue while retaining Mock printing", async () => {
+  enterDebug();
   const mock: Device = { deviceId: "mock-01", name: "Mock", status: "online", mock: true };
   const queue: Device = {
     deviceId: "windows-1", name: "Office printer", status: "offline", discoveryOnly: true,
@@ -114,6 +126,7 @@ it("refreshes and displays a Windows queue while retaining Mock printing", async
 });
 
 it("requires selection and uses only the reported controls for a real scanner", () => {
+  enterDebug();
   const scanner: Device = {
     deviceId: "naps2-scanner", name: "Office scanner", status: "online", protocol: "escl",
     canScan: true, canPrint: false, mock: false,
@@ -169,6 +182,67 @@ it("requires selection and uses only the reported controls for a real scanner", 
     setCaps((previous) => ({ ...previous, scanSources: [] }));
     expect(scan.querySelector('[role="alert"]')?.textContent).toContain("进纸方式");
     expect(primary().disabled).toBe(true);
+  } finally {
+    dispose();
+  }
+});
+
+it("defaults to the office home and keeps print form mounted when opening jobs", async () => {
+  window.location.hash = "";
+  const [mode, setMode] = createSignal<"scan" | "print">("scan");
+  const mock = { deviceId: "mock-printer", name: "Mock printer", status: "online", mock: true, canPrint: true };
+  const real = { deviceId: "real-1", name: "Office printer", status: "online", mock: false, canPrint: true };
+  const submitPrint = vi.fn();
+  const [jobs, setJobs] = createSignal<Job[]>([]);
+  vi.mocked(useConsole).mockReturnValue({
+    mode, setMode,
+    device: () => mock, devices: () => [mock, real], availableDevices: () => [mock, real],
+    selectDevice: vi.fn(), refreshingDevices: () => false,
+    serviceOk: () => true, serviceMode: () => "mock", wsState: () => "connected",
+    busy: () => null, error: () => null, lastRefreshAt: () => null,
+    capabilities: () => ({
+      dpi: [], colorModes: [], paperSources: [], pageSizes: [], formats: [], paperTrays: ["default", "Tray 1"],
+      maxPages: 50,
+      printOptions: { mediaSizes: [{ widthMm: 210, heightMm: 297 }], scalingModes: ["none"], copies: { min: 1, max: 9 }, duplex: [false, true], color: [true, false], offsetMm: { min: -10, max: 10 } },
+    }),
+    scanJobs: () => [], printJobs: jobs, selectedScanJobId: () => null,
+    pages: () => [], previewUrls: () => ({}), submitPrint,
+    mockMarksPdf: async () => new Blob(["%PDF-1.4"], { type: "application/pdf" }),
+  } as unknown as ConsoleStore);
+
+  const dispose = render(() => <App />, document.body);
+  try {
+    expect(document.querySelector(".ofc-app")).not.toBeNull();
+    expect(document.querySelector("#ctl-tab-scan")).toBeNull();
+    expect(document.body.textContent).toContain("办公客户端");
+    expect(document.body.textContent).toMatch(/模拟设备，不会实际扫描或打印/);
+    expect(document.body.textContent).toMatch(/请手选真机/);
+    expect(document.body.textContent).not.toContain("协议");
+    expect(document.body.textContent).not.toContain("套印偏移");
+    expect(document.body.textContent).not.toContain("模拟场景");
+
+    document.querySelectorAll<HTMLButtonElement>(".ofc-navBtn")[1]!.click();
+    expect(mode()).toBe("print");
+    expect(document.querySelector("#ctl-print-copies")).not.toBeNull();
+    expect(document.querySelector("#ctl-print-tray")).not.toBeNull();
+    expect(document.getElementById("ctl-print-color-label")).not.toBeNull();
+    expect(document.getElementById("ctl-print-duplex-label")).not.toBeNull();
+
+    document.querySelectorAll<HTMLButtonElement>(".ofc-navBtn")[2]!.click();
+    expect(mode()).toBe("print");
+    expect(document.querySelector(".ofc-workspace")?.hasAttribute("hidden")).toBe(true);
+    expect(document.querySelector("#ctl-print-copies")).not.toBeNull();
+
+    document.querySelectorAll<HTMLButtonElement>(".ofc-navBtn")[1]!.click();
+    expect(mode()).toBe("print");
+    expect(document.querySelector(".ofc-workspace")?.hasAttribute("hidden")).toBe(false);
+    expect(document.querySelector("#ctl-print-file")).not.toBeNull();
+
+    setJobs([{
+      jobId: "p1", kind: "print", deviceId: mock.deviceId, status: "running", pageCount: 2,
+      revision: 1, createdAt: "2026-01-02T00:00:00Z",
+    }]);
+    expect(document.querySelector(".ofc-progress")?.textContent).toMatch(/打印执行中.*已处理 2 页/);
   } finally {
     dispose();
   }

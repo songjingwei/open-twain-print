@@ -5,8 +5,14 @@ import type { Page } from "@open-twain-print/sdk";
 import type { ConsoleStore } from "../hooks/useConsole";
 import { PagePreview } from "./PagePreview";
 import { openOverlayPdf } from "../lib/overlayPdf";
+import { bytesFromUrl, downloadBlob, mergeScanPagesToPdf } from "../lib/scanExport";
 
 vi.mock("../lib/overlayPdf", () => ({ openOverlayPdf: vi.fn() }));
+vi.mock("../lib/scanExport", () => ({
+  bytesFromUrl: vi.fn(async (url: string) => new Uint8Array([url.length])),
+  mergeScanPagesToPdf: vi.fn(async (pages: Uint8Array[]) => new Uint8Array([pages.length, 9])),
+  downloadBlob: vi.fn(),
+}));
 
 function localPdf() {
   const file = new File(["%PDF-1"], "marks.pdf", { type: "application/pdf" });
@@ -28,6 +34,8 @@ function createMockConsole(opts?: {
   jobId?: string | null;
   pages?: Page[];
   previewUrls?: Record<string, string>;
+  pageCount?: number;
+  status?: string;
 }) {
   const [selectedScanJobId, setSelectedScanJobId] = createSignal<string | null>(
     opts?.jobId === undefined ? "job-1" : opts.jobId,
@@ -45,10 +53,16 @@ function createMockConsole(opts?: {
     },
   );
   const [busy, setBusy] = createSignal<string | null>(null);
+  const [status, setStatus] = createSignal(opts?.status ?? "completed");
+  const [pageCount, setPageCount] = createSignal(opts?.pageCount);
 
   const c = {
     selectedScanJobId,
-    scanJobs: () => [{ jobId: selectedScanJobId(), status: "completed", pageCount: pages().length }],
+    scanJobs: () => selectedScanJobId() ? [{
+      jobId: selectedScanJobId(),
+      status: status(),
+      pageCount: pageCount() ?? pages().length,
+    }] : [],
     pages,
     previewUrls,
     busy,
@@ -60,6 +74,8 @@ function createMockConsole(opts?: {
     setPages,
     setPreviewUrls,
     setBusy,
+    setStatus,
+    setPageCount,
   };
 }
 
@@ -249,5 +265,106 @@ describe("PagePreview", () => {
     setPdf(null);
     await tick();
     expect(revoke).toHaveBeenCalledWith("blob:pdf-test");
+  });
+
+  it("office print always uses ordinary PDF preview without overlay copy", async () => {
+    const { c } = createMockConsole();
+    const file = localPdf();
+    dispose = render(
+      () => <PagePreview office c={c} mode="print" pdf={file} offsetMm={{ x: 0, y: 0 }} />,
+      document.body,
+    );
+    await tick();
+    expect(document.querySelector("#pp-heading")?.textContent).toBe("普通 PDF 预览");
+    expect(document.querySelector("object[type=\"application/pdf\"]")).toBeTruthy();
+    expect(document.querySelector(".pp-view-toggle")).toBeNull();
+    expect(document.body.textContent).not.toContain("扫描原卷");
+    expect(document.body.textContent).not.toContain("套印");
+    expect(openOverlayPdf).not.toHaveBeenCalled();
+  });
+
+  it("office scan pages, saves current JPG, and merges a multi-page PDF in order", async () => {
+    const { c, setBusy, setPageCount, setPreviewUrls, setSelectedScanJobId, setPages, setStatus } =
+      createMockConsole({ pageCount: 3 });
+    dispose = render(
+      () => <PagePreview office c={c} mode="scan" pdf={null} offsetMm={{ x: 0, y: 0 }} />,
+      document.body,
+    );
+
+    expect(pageLabel()).toBe("1 / 2");
+    document.querySelector<HTMLButtonElement>('[aria-label="下一页"]')!.click();
+    expect(pageLabel()).toBe("2 / 2");
+    expect(document.querySelector("[role=\"alert\"]")?.textContent).toContain("尚未齐");
+    expect(document.querySelector<HTMLButtonElement>('[aria-label="按顺序合并全部扫描页下载多页 PDF"]')?.disabled).toBe(true);
+
+    setBusy("pages");
+    await tick();
+    expect(document.querySelector("[role=\"status\"]")?.textContent).toContain("尚未齐");
+
+    setBusy(null);
+    setPages([
+      { pageId: "page-1", sequence: 1 },
+      { pageId: "page-2", sequence: 2 },
+      { pageId: "page-3", sequence: 3 },
+    ]);
+    setPreviewUrls({
+      "page-1": "blob:preview-1",
+      "page-2": "blob:preview-2",
+      "page-3": "blob:preview-3",
+    });
+    setPageCount(3);
+    await tick();
+    expect(pageLabel()).toBe("2 / 3");
+    expect(document.querySelector("[role=\"alert\"]")).toBeNull();
+
+    const saveJpg = document.querySelector<HTMLButtonElement>('[aria-label="保存当前 JPG"]')!;
+    const click = vi.fn();
+    const a = { click, rel: "", href: "", download: "" } as unknown as HTMLAnchorElement;
+    const createEl = vi.spyOn(document, "createElement").mockImplementation((tag) => {
+      if (tag === "a") return a;
+      return HTMLElement.prototype.constructor.call(document, tag);
+    });
+    saveJpg.click();
+    expect(a.download).toBe("扫描第2页.jpg");
+    expect(a.href).toBe("blob:preview-2");
+    expect(click).toHaveBeenCalled();
+    createEl.mockRestore();
+
+    document.querySelector<HTMLButtonElement>('[aria-label="按顺序合并全部扫描页下载多页 PDF"]')!.click();
+    expect(document.querySelector("[role=\"status\"]")?.textContent).toContain("正在生成多页 PDF");
+    await vi.waitFor(() => expect(downloadBlob).toHaveBeenCalled());
+    expect(bytesFromUrl).toHaveBeenNthCalledWith(1, "blob:preview-1");
+    expect(bytesFromUrl).toHaveBeenNthCalledWith(2, "blob:preview-2");
+    expect(bytesFromUrl).toHaveBeenNthCalledWith(3, "blob:preview-3");
+    expect(mergeScanPagesToPdf).toHaveBeenCalledTimes(1);
+    const blob = vi.mocked(downloadBlob).mock.calls[0]![0] as Blob;
+    expect(blob.type).toBe("application/pdf");
+    expect(vi.mocked(downloadBlob).mock.calls[0]![1]).toBe("job-1.pdf");
+
+    vi.mocked(mergeScanPagesToPdf).mockReset();
+    vi.mocked(mergeScanPagesToPdf).mockImplementation(() => new Promise(() => {}));
+    document.querySelector<HTMLButtonElement>('[aria-label="按顺序合并全部扫描页下载多页 PDF"]')!.click();
+    await tick();
+    expect(document.querySelector("[role=\"status\"]")?.textContent).toContain("正在生成多页 PDF");
+    setSelectedScanJobId("job-2");
+    setPages([{ pageId: "page-9", sequence: 1 }]);
+    setPreviewUrls({ "page-9": "blob:preview-9" });
+    setPageCount(1);
+    await tick();
+    expect(pageLabel()).toBe("1 / 1");
+    expect(document.querySelector("[role=\"status\"]")?.textContent ?? "").not.toContain("正在生成");
+
+    vi.mocked(mergeScanPagesToPdf).mockReset();
+    vi.mocked(mergeScanPagesToPdf).mockRejectedValue(new Error("写入失败"));
+    document.querySelector<HTMLButtonElement>('[aria-label="按顺序合并全部扫描页下载多页 PDF"]')!.click();
+    await vi.waitFor(() =>
+      expect(document.querySelector("[role=\"alert\"]")?.textContent ?? "").toContain("写入失败"),
+    );
+
+    setStatus("failed");
+    setPageCount(2);
+    await tick();
+    expect(document.querySelector("[role=\"alert\"]")?.textContent).toContain("扫描失败");
+    expect(document.querySelector<HTMLButtonElement>('[aria-label="按顺序合并全部扫描页下载多页 PDF"]')?.disabled).toBe(true);
   });
 });

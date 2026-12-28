@@ -4,8 +4,20 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <RootNamespace>OpenTwainPrint.Agent</RootNamespace>
+    <!-- Console exe keeps Microsoft.Hosting.Lifetime on stdout for e2e (Now listening on:). -->
+    <OutputType>Exe</OutputType>
+    <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
+    <ApplicationIcon>assets\app.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../OpenTwainPrint.Core/OpenTwainPrint.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Kept on disk as untracked history; not compiled. Desktop is a sibling Avalonia process. -->
+    <Compile Remove="WindowsDesktopHost.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Update="assets\app.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="assets\logo.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

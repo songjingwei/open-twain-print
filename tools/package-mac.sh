@@ -98,8 +98,18 @@ sign_directory() {
     --sign "$SIGN_IDENTITY" \
     "$target_dir/OpenTwainPrint.Agent"
 
+  if [[ ! -f "$target_dir/desktop/OpenTwainPrint.Desktop" ]]; then
+    echo "Missing desktop executable to sign: $target_dir/desktop/OpenTwainPrint.Desktop" >&2
+    exit 1
+  fi
+  codesign --force --options runtime --timestamp \
+    --entitlements "$ENTITLEMENTS" \
+    --sign "$SIGN_IDENTITY" \
+    "$target_dir/desktop/OpenTwainPrint.Desktop"
+
   codesign --verify --deep --strict --verbose=2 "$target_dir/OpenTwainPrint.Agent"
-  echo "Code signature verified."
+  codesign --verify --deep --strict --verbose=2 "$target_dir/desktop/OpenTwainPrint.Desktop"
+  echo "Code signature verified (Agent + Desktop)."
 }
 
 notarize_archive() {
@@ -128,22 +138,33 @@ package_one() {
   rm -rf "$publish_dir"
   mkdir -p "$publish_dir"
 
-  echo "Publishing OpenTwainPrint.Agent ($target_rid, self-contained)..."
+  echo "Publishing OpenTwainPrint.Agent (net10.0, $target_rid, self-contained)..."
   dotnet publish "$REPO_ROOT/src/OpenTwainPrint.Agent" \
     -c Release \
+    -f net10.0 \
     -r "$target_rid" \
     --self-contained \
     -o "$publish_dir"
+
+  echo "Publishing OpenTwainPrint.Desktop beside Agent ($publish_dir/desktop)..."
+  dotnet publish "$REPO_ROOT/src/OpenTwainPrint.Desktop" \
+    -c Release \
+    -f net10.0 \
+    -r "$target_rid" \
+    --self-contained \
+    -o "$publish_dir/desktop"
 
   cp "$REPO_ROOT/THIRD-PARTY-NOTICES.md" "$publish_dir/"
   cp "$REPO_ROOT/tools/install-autostart-mac.sh" "$publish_dir/"
   cp "$REPO_ROOT/tools/uninstall-autostart-mac.sh" "$publish_dir/"
   chmod +x "$publish_dir/OpenTwainPrint.Agent" \
+           "$publish_dir/desktop/OpenTwainPrint.Desktop" \
            "$publish_dir/install-autostart-mac.sh" \
            "$publish_dir/uninstall-autostart-mac.sh"
 
   for required in \
     "$publish_dir/OpenTwainPrint.Agent" \
+    "$publish_dir/desktop/OpenTwainPrint.Desktop" \
     "$publish_dir/wwwroot/index.html" \
     "$publish_dir/THIRD-PARTY-NOTICES.md" \
     "$publish_dir/install-autostart-mac.sh" \

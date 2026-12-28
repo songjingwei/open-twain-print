@@ -82,6 +82,24 @@
   white-space: nowrap;
 }
 
+.otp-officeLink {
+  flex-shrink: 0;
+  margin-left: 4px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.otp-officeLink:hover {
+  color: var(--text);
+  background: var(--bg);
+}
+
 .otp-deviceStrip {
   display: flex;
   align-items: center;

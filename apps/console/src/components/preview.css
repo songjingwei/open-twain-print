@@ -79,6 +79,41 @@
   flex-shrink: 0;
 }
 
+.pp-text-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 8px;
+  background: var(--blue-soft);
+  color: var(--blue);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pp-text-btn:hover:not(:disabled) {
+  filter: brightness(0.97);
+}
+
+.pp-text-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.pp-text-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.pp-card--office .pp-toolbar {
+  gap: 8px;
+}
+
 .pp-body {
   flex: 1 1 auto;
   min-height: 0;
@@ -303,10 +338,19 @@
   .pp-toolbar {
     justify-content: flex-start;
   }
+
+  .pp-card--office .pp-text-btn {
+    flex: 1 1 auto;
+  }
 }
 
 @media (max-width: 360px) {
   .pp-toolbar {
     row-gap: 6px;
+  }
+
+  .pp-card--office .pp-text-btn {
+    white-space: normal;
+    text-align: center;
   }
 }

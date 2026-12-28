@@ -16,6 +16,7 @@ async function startAgent(dir) {
     cwd: dir, stdio: ['ignore', 'pipe', 'inherit'],
     env: {
       ...process.env, OTP_DATA_DIR: join(dir, 'data'),
+      OTP_HEADLESS: '1',
       Kestrel__Endpoints__Test__Url: 'http://127.0.0.1:0',
       Logging__LogLevel__Default: 'Warning',
       'Logging__LogLevel__Microsoft.Hosting.Lifetime': 'Information',
@@ -52,7 +53,7 @@ test('Mock Agent reliability', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'otp-e2e-'));
   let agent, browser;
   try {
-    execFileSync('dotnet', ['build', 'src/OpenTwainPrint.Agent', '-o', dir], { stdio: 'inherit' });
+    execFileSync('dotnet', ['build', 'src/OpenTwainPrint.Agent', '-f', 'net10.0', '-o', dir], { stdio: 'inherit' });
     execFileSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--logLevel', 'warn', '--outDir', join(dir, 'wwwroot')],
       { cwd: 'apps/console', stdio: 'inherit' });
     agent = await startAgent(dir);
@@ -83,7 +84,7 @@ test('Mock Agent reliability', async t => {
       await page.route('**/scan/jobs', route => route.request().method() === 'POST'
         ? route.fulfill({ status: 409, json: { error: { code: 'device.busy', message: 'Busy' } } })
         : route.continue());
-      await page.goto(url);
+      await page.goto(url + '#console');
       await page.getByLabel('选择扫描设备').selectOption(scanner.deviceId);
       const submit = page.getByRole('button', { name: '开始真实扫描', disabled: false });
       await submit.waitFor();
@@ -117,7 +118,7 @@ test('Mock Agent reliability', async t => {
         posts.push(route.request().postDataBuffer().toString());
         return route.fulfill({ status: 409, json: { error: { code: 'device.busy', message: 'Busy' } } });
       });
-      await page.goto(url);
+      await page.goto(url + '#console');
       await page.locator('#ctl-tab-print').click();
       const picker = page.getByLabel('选择打印设备');
       await picker.waitFor();
@@ -153,7 +154,7 @@ test('Mock Agent reliability', async t => {
         const response = await route.fetch();
         await route.fulfill({ response, json: [...await response.json(), queue] });
       });
-      await page.goto(url);
+      await page.goto(url + '#console');
       const scanner = page.getByLabel('选择扫描设备');
       await scanner.selectOption('mock-scanner');
       await page.locator('#ctl-tab-print').click();
@@ -208,7 +209,7 @@ test('Mock Agent reliability', async t => {
       page.on('response', res => {
         if (res.ok() && res.url().includes('/pages/')) downloaded.push(res.url().split('/').at(-1));
       });
-      await page.goto(url);
+      await page.goto(url + '#console');
       await page.getByText('连接正常', { exact: true }).waitFor();
       await page.getByLabel('选择扫描设备').selectOption('mock-scanner');
       await page.locator('#ctl-scan-pages').fill('50');
@@ -251,7 +252,7 @@ test('Mock Agent reliability', async t => {
         await page.locator('input[type=file]').setInputFiles(file);
         await page.getByRole('button', { name: '提交模拟打印' }).click();
       };
-      await page.goto(url);
+      await page.goto(url + '#console');
       await submit();
       await page.getByText(/打印提交结果未确认/).waitFor();
       const [original] = await client.jobs('print');
@@ -276,7 +277,7 @@ test('Mock Agent reliability', async t => {
       page.on('request', r => {
         if (/^https?:/.test(r.url()) && new URL(r.url()).origin !== url) external.push(r.url());
       });
-      await page.goto(url);
+      await page.goto(url + '#console');
       await page.locator('#ctl-scan-pages').fill('2');
       await page.getByRole('button', { name: '开始扫描' }).click();
       await page.getByText('1 / 2', { exact: true }).waitFor();
