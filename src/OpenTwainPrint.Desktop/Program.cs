@@ -4,6 +4,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
@@ -63,6 +64,10 @@ internal sealed class App : Application
                     RegionColor = Colors.White,
                 },
             },
+        });
+        Styles.Add(new StyleInclude(new Uri("avares://OpenTwainPrint.Desktop/"))
+        {
+            Source = new Uri("avares://OpenTwainPrint.Desktop/Views/OfficeStyles.axaml"),
         });
         RequestedThemeVariant = ThemeVariant.Light;
         Resources["SystemAccentColor"] = accent;

@@ -194,5 +194,5 @@ macOS job 只认这些 **GitHub Actions secret 名**（仓库 Settings → Secre
 | `apps/console` | SolidJS 控制台 |
 | `tests/` | Core / Client 单测与 Playwright e2e |
 | `tools/package-win-x64.ps1` / `tools/package-mac.sh` / `tools/package-linux.sh` | 打 zip；Win 另编 Inno 安装包 |
-| `tools/win-installer.iss` / `tools/sign-win.ps1` / `tools/start-agent.vbs` | Windows 向导、可选签名、无窗口启动 |
+| `tools/win-installer.iss` / `tools/ChineseSimplified.isl` / `tools/sign-win.ps1` / `tools/start-agent.vbs` | Windows 向导（含简体中文）、可选签名、无窗口启动 |
 | `tools/install-autostart*.ps1` / `*.sh` | 登录自启（zip / 脚本路径） |

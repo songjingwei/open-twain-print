@@ -24,6 +24,87 @@
     <x:Double x:Key="OtpFontBody">13</x:Double>
     <x:Double x:Key="OtpFontField">12</x:Double>
     <CornerRadius x:Key="OtpRadius">10</CornerRadius>
+
+    <ControlTheme x:Key="OtpPrimaryButtonTheme" TargetType="Button">
+      <Setter Property="Background" Value="{StaticResource OtpAccent}"/>
+      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="16,0"/>
+      <Setter Property="MinHeight" Value="40"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="FontSize" Value="15"/>
+      <Setter Property="HorizontalAlignment" Value="Stretch"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="CornerRadius" Value="{StaticResource OtpRadius}"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}"
+                  CornerRadius="{TemplateBinding CornerRadius}"
+                  Padding="{TemplateBinding Padding}">
+            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                              Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                              RecognizesAccessKey="True"/>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pointerover">
+        <Setter Property="Background" Value="{StaticResource OtpAccentHover}"/>
+        <Setter Property="Foreground" Value="White"/>
+      </Style>
+      <Style Selector="^:pressed">
+        <Setter Property="Background" Value="{StaticResource OtpAccentPress}"/>
+        <Setter Property="Foreground" Value="White"/>
+      </Style>
+      <Style Selector="^:disabled">
+        <Setter Property="Background" Value="#E2E8F0"/>
+        <Setter Property="Foreground" Value="#64748B"/>
+      </Style>
+    </ControlTheme>
+
+    <ControlTheme x:Key="OtpGhostButtonTheme" TargetType="Button">
+      <Setter Property="Background" Value="White"/>
+      <Setter Property="Foreground" Value="{StaticResource OtpInkMuted}"/>
+      <Setter Property="BorderBrush" Value="{StaticResource OtpLine}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="12,0"/>
+      <Setter Property="MinHeight" Value="{StaticResource OtpControlHeight}"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="CornerRadius" Value="{StaticResource OtpRadius}"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}"
+                  CornerRadius="{TemplateBinding CornerRadius}"
+                  Padding="{TemplateBinding Padding}">
+            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                              Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                              RecognizesAccessKey="True"/>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pointerover">
+        <Setter Property="Background" Value="{StaticResource OtpAccentSoft}"/>
+        <Setter Property="BorderBrush" Value="{StaticResource OtpAccent}"/>
+        <Setter Property="Foreground" Value="{StaticResource OtpAccentDeep}"/>
+      </Style>
+      <Style Selector="^:pressed">
+        <Setter Property="Background" Value="#D5F5F0"/>
+      </Style>
+      <Style Selector="^:disabled">
+        <Setter Property="Background" Value="#F8FAFC"/>
+        <Setter Property="Foreground" Value="#64748B"/>
+        <Setter Property="BorderBrush" Value="#E2E8F0"/>
+      </Style>
+    </ControlTheme>
   </Styles.Resources>
 
   <Style Selector="Window.office">
@@ -198,6 +279,7 @@
   </Style>
 
   <Style Selector="Button.ghost">
+    <Setter Property="Theme" Value="{StaticResource OtpGhostButtonTheme}"/>
     <Setter Property="Background" Value="White"/>
     <Setter Property="BorderBrush" Value="{StaticResource OtpLine}"/>
     <Setter Property="BorderThickness" Value="1"/>
@@ -218,7 +300,15 @@
     <Setter Property="Opacity" Value="1"/>
   </Style>
 
+  <Style Selector="Button.dialog">
+    <Setter Property="HorizontalAlignment" Value="Right"/>
+    <Setter Property="MinHeight" Value="36"/>
+    <Setter Property="FontSize" Value="14"/>
+    <Setter Property="Padding" Value="16,0"/>
+  </Style>
+
   <Style Selector="Button.primary">
+    <Setter Property="Theme" Value="{StaticResource OtpPrimaryButtonTheme}"/>
     <Setter Property="Background" Value="{StaticResource OtpAccent}"/>
     <Setter Property="Foreground" Value="White"/>
     <Setter Property="BorderThickness" Value="0"/>
@@ -235,10 +325,20 @@
   <Style Selector="Button.primary:pressed /template/ ContentPresenter">
     <Setter Property="Background" Value="{StaticResource OtpAccentPress}"/>
   </Style>
+  <Style Selector="Button.primary:disabled">
+    <Setter Property="Background" Value="#E2E8F0"/>
+    <Setter Property="Foreground" Value="#64748B"/>
+    <Setter Property="BorderThickness" Value="0"/>
+  </Style>
   <Style Selector="Button.primary:disabled /template/ ContentPresenter">
-    <Setter Property="Background" Value="{StaticResource OtpAccentMuted}"/>
-    <Setter Property="Foreground" Value="{StaticResource OtpAccentDeep}"/>
+    <Setter Property="Background" Value="#E2E8F0"/>
+    <Setter Property="Foreground" Value="#64748B"/>
     <Setter Property="Opacity" Value="1"/>
+  </Style>
+  <Style Selector="Button.primary.dialog">
+    <Setter Property="HorizontalAlignment" Value="Right"/>
+    <Setter Property="MinHeight" Value="36"/>
+    <Setter Property="FontSize" Value="14"/>
   </Style>
 
   <Style Selector="Button.save">
@@ -257,9 +357,13 @@
   <Style Selector="Button.save:pressed /template/ ContentPresenter">
     <Setter Property="Background" Value="{StaticResource OtpAccentPress}"/>
   </Style>
+  <Style Selector="Button.save:disabled">
+    <Setter Property="Background" Value="#E2E8F0"/>
+    <Setter Property="Foreground" Value="#64748B"/>
+  </Style>
   <Style Selector="Button.save:disabled /template/ ContentPresenter">
-    <Setter Property="Background" Value="{StaticResource OtpAccentMuted}"/>
-    <Setter Property="Foreground" Value="{StaticResource OtpAccentDeep}"/>
+    <Setter Property="Background" Value="#E2E8F0"/>
+    <Setter Property="Foreground" Value="#64748B"/>
     <Setter Property="Opacity" Value="1"/>
   </Style>
 

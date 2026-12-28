@@ -62,7 +62,14 @@ public partial class DocumentViewer : UserControl
         if (Model is not { HasPage: true } model || TopLevel.GetTopLevel(this) is not Window owner)
             return;
         var viewer = new DocumentViewer { DataContext = model, Margin = new Thickness(16) };
-        var fullscreen = new Window { Title = "文档预览", WindowState = WindowState.FullScreen, Content = viewer };
+        var fullscreen = new Window
+        {
+            Title = "文档预览",
+            WindowState = WindowState.FullScreen,
+            Background = OfficeTheme.Canvas,
+            Content = viewer,
+        };
+        OfficeTheme.Apply(fullscreen);
         viewer._fullscreenWindow = fullscreen;
         viewer.FullscreenButton.Content = "退出全屏";
         fullscreen.Opened += (_, _) => viewer.Focus();
