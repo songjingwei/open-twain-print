@@ -52,7 +52,7 @@ HTTPS 页面默认不能打 `http://127.0.0.1`。通常要让本机 Agent 也提
 
 ## 套印对不齐怎么办？
 
-先打 [calibration-a4.pdf](calibration-a4.pdf) 看机械/驱动偏移，再在打印参数里用 `offsetMm`（硬边距约 ±10 mm）和 `scaling`。随机歪斜和 ADF 走纸误差软件消不掉。样机验收前不要把像素级套准写进合同。
+先按原尺寸打印 [A4 校准页](calibration-a4.pdf)，量两条 100 mm 标尺，再比较四角和中心。若各点在多张纸上都向同一方向偏移相近距离，可用 `offsetMm` 反向补偿。若每张偏差不同，先检查走纸稳定性。详见[试卷二次套印精度与偏移标定](overprint-calibration.md)。
 
 ## 同一请求提交两次会打两份吗？
 

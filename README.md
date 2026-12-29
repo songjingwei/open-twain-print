@@ -171,6 +171,7 @@ npx skills add songjingwei/open-twain-print --skill open-twain-print
 | [docs/example/](docs/example/) | 最小浏览器示例 |
 | [docs/building.md](docs/building.md) | 构建、打包、自启、CI Secrets **名**、e2e |
 | [docs/faq.md](docs/faq.md) | 环回、出纸、unknown 禁止重印、Linux、Mock、HTTPS、幂等、数据目录 |
+| [试卷二次套印精度与偏移标定](docs/overprint-calibration.md) | 偏差诊断、补偿计算、原卷回印验收 |
 | [docs/calibration-a4.pdf](docs/calibration-a4.pdf) | A4 套印校准页 |
 | [docs/technical-design.md](docs/technical-design.md) | 早期评审稿（档案；以 overview 与 README 为准） |
 | [SECURITY.md](SECURITY.md) | 漏洞私下报告 |
@@ -199,7 +200,7 @@ npx skills add songjingwei/open-twain-print --skill open-twain-print
 - **Windows x64**：NAPS2.Sdk 发现 TWAIN、WIA、eSCL；发布包请保留 `NAPS2.Worker.exe`。发现 USB / 网络打印队列与驱动纸盒（`paperTray`），PDFium 300 DPI 静默打印，支持 A4/A3/A5/Letter、双面、色彩与 ±10 mm 硬边距偏移。虚拟队列（`FILE:`、OneNote 等）为 `discoveryOnly: true`。
 - **macOS**：NAPS2.Sdk 发现局域网 eSCL；CUPS 发现 USB / 网络队列，解析 `InputSlot`、纸型、双面与色彩，用 `lp` 静默下发 PDF。
 - **Linux**：可打 Agent + 桌面 zip，只有 Mock / HTTP API；不带 TWAIN/WIA/CUPS 真机路径。
-- **套印校准**：`docs/calibration-a4.pdf`（`tools/Calibration.cs` 生成）。
+- **套印校准**可按[标定指南](docs/overprint-calibration.md)打印 [A4 校准页](docs/calibration-a4.pdf)，测量四角和中心的偏差。
 
 打印 `completed` 表示已进入系统队列或 `lp` 成功，**不保证已经出纸**。真实扫描/打印驱动仍是 Windows 与 macOS。
 
