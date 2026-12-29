@@ -182,6 +182,7 @@ public sealed class DeviceChoicesTests
         });
         Assert.True(row.IsUnknown);
         Assert.False(row.CanCancel);
+        Assert.False(row.CanDelete);
         Assert.Contains("未知", row.StatusLabel);
     }
 

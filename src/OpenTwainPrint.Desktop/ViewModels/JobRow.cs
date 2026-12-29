@@ -14,6 +14,7 @@ public sealed class JobRow
         PageLabel = job.PageCount > 0 ? $"{job.PageCount} 页" : "—";
         ErrorLabel = string.IsNullOrEmpty(job.ErrorCode) ? "" : job.ErrorCode;
         CanCancel = UiText.IsActive(job.Status);
+        CanDelete = UiText.IsTerminal(job.Status);
         CanResume = job.Kind == JobKinds.Print && job.Status == JobStatuses.Paused;
         IsUnknown = job.Status == JobStatuses.Unknown;
     }
@@ -26,6 +27,7 @@ public sealed class JobRow
     public string PageLabel { get; }
     public string ErrorLabel { get; }
     public bool CanCancel { get; }
+    public bool CanDelete { get; }
     public bool CanResume { get; }
     public bool IsUnknown { get; }
     public string Summary => $"{KindLabel} {StatusLabel} · {CreatedLabel}";

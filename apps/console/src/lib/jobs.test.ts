@@ -3,7 +3,9 @@ import type { Job, JobEvent } from "@open-twain-print/sdk";
 import {
   formatJobStatus,
   isActiveStatus,
+  isTerminalStatus,
   mergeJobList,
+  reconcileJobList,
   shouldRefreshJob,
   sortJobs,
 } from "./jobs";
@@ -74,12 +76,31 @@ describe("sortJobs", () => {
   });
 });
 
+describe("reconcileJobList", () => {
+  it("drops jobs missing from a full snapshot", () => {
+    const kept = base({ jobId: "keep", revision: 2, status: "completed" });
+    const gone = base({ jobId: "gone", revision: 1, status: "completed" });
+    const snapshot = [base({ jobId: "keep", revision: 2, status: "completed" })];
+    const next = reconcileJobList([kept, gone], snapshot);
+    expect(next.map((j) => j.jobId)).toEqual(["keep"]);
+  });
+});
+
 describe("isActiveStatus", () => {
   it("marks accepted, running and paused as active", () => {
     expect(isActiveStatus("accepted")).toBe(true);
     expect(isActiveStatus("running")).toBe(true);
     expect(isActiveStatus("paused")).toBe(true);
     expect(isActiveStatus("completed")).toBe(false);
+  });
+});
+
+describe("isTerminalStatus", () => {
+  it("marks completed, cancelled and failed as terminal", () => {
+    expect(isTerminalStatus("completed")).toBe(true);
+    expect(isTerminalStatus("cancelled")).toBe(true);
+    expect(isTerminalStatus("failed")).toBe(true);
+    expect(isTerminalStatus("running")).toBe(false);
   });
 });
 

@@ -259,6 +259,46 @@ public sealed class JobService
         return cancelledJob;
     }
 
+    public void DeleteTerminal(string kind, string jobId, string subject = "")
+    {
+        lock (_gate)
+        {
+            EnsureKind(kind);
+            EnsureOwner(jobId, subject);
+            var existing = _repository.GetJob(kind, jobId)
+                ?? throw new JobException(404, "job.notFound", "Job was not found.");
+            if (existing.Status is not (JobStatuses.Completed or JobStatuses.Cancelled or JobStatuses.Failed))
+            {
+                throw new JobException(409, "job.notDeletable",
+                    $"Job is in status '{existing.Status}' and cannot be deleted.");
+            }
+
+            if (!_repository.TryDeleteTerminal(kind, jobId))
+            {
+                throw new JobException(409, "job.notDeletable",
+                    $"Job is in status '{existing.Status}' and cannot be deleted.");
+            }
+
+            try
+            {
+                var jobDir = SafePaths.JobDirectory(_dataDirectory, jobId);
+                if (Directory.Exists(jobDir))
+                    Directory.Delete(jobDir, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
+
+        var eventType = kind == JobKinds.Scan
+            ? EventTypes.ScanJobDeleted
+            : EventTypes.PrintJobDeleted;
+        RaiseChanged(new JobEvent(eventType, jobId, 0));
+    }
+
     public Page[] Pages(string jobId, string subject = "")
     {
         lock (_gate)

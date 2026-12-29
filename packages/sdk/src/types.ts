@@ -29,7 +29,9 @@ export interface Page {
 export type JobEventType =
   | "scan.pageCompleted"
   | "scan.jobStatusChanged"
-  | "print.jobStatusChanged";
+  | "print.jobStatusChanged"
+  | "scan.jobDeleted"
+  | "print.jobDeleted";
 
 export interface JobEvent {
   type: JobEventType;

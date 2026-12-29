@@ -28,6 +28,15 @@ public sealed class PreviewSession
         return Interlocked.Increment(ref _generation);
     }
 
+    public int Invalidate()
+    {
+        _jobId = null;
+        _pageId = null;
+        _sequence = 0;
+        _jpeg = null;
+        return Interlocked.Increment(ref _generation);
+    }
+
     public int BeginPage(string jobId, string pageId, int sequence)
     {
         ArgumentException.ThrowIfNullOrEmpty(jobId);

@@ -7,7 +7,7 @@ import {
 } from "solid-js";
 import type { Job, Kind } from "@open-twain-print/sdk";
 import type { ConsoleStore } from "../hooks/useConsole";
-import { formatJobStatus, isActiveStatus } from "../lib/jobs";
+import { formatJobStatus, isActiveStatus, isTerminalStatus } from "../lib/jobs";
 import { jobStatusDetail } from "../lib/mockScenarios";
 import "./history.css";
 
@@ -117,9 +117,11 @@ const HistoryRowItem: Component<{
     kind() === "scan" && props.c.selectedScanJobId() === job().jobId;
 
   const cancelBusy = () => props.c.busy() === `cancel-${job().jobId}`;
+  const deleteBusy = () => props.c.busy() === `delete-${job().jobId}`;
   const resumeBusy = () => props.c.busy() === `resume-${job().jobId}`;
 
   const active = () => isActiveStatus(job().status);
+  const terminal = () => isTerminalStatus(job().status);
   const pausedPrint = () =>
     kind() === "print" && job().status === "paused";
   const statusNote = () =>
@@ -206,6 +208,16 @@ const HistoryRowItem: Component<{
             onClick={() => void props.c.cancelJob(kind(), job().jobId)}
           >
             {cancelBusy() ? "取消中…" : "取消"}
+          </button>
+        </Show>
+        <Show when={terminal()}>
+          <button
+            type="button"
+            class="jh-link jh-link--danger"
+            disabled={deleteBusy()}
+            onClick={() => void props.c.deleteJob(kind(), job().jobId)}
+          >
+            {deleteBusy() ? "删除中…" : "删除"}
           </button>
         </Show>
       </div>

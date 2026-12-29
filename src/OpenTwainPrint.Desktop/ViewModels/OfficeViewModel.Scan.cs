@@ -11,6 +11,16 @@ public sealed partial class OfficeViewModel
 {
     [ObservableProperty] private bool _canSaveScanPdf;
 
+    private void ClearScanPreview()
+    {
+        _previewSession.Invalidate();
+        _previewJobId = null;
+        _pages = [];
+        CanSaveJpeg = false;
+        CanSaveScanPdf = false;
+        ScanViewer.Reset();
+    }
+
     private async Task ShowScanJobAsync(JobDto job, CancellationToken ct)
     {
         var changed = _previewJobId != job.JobId;

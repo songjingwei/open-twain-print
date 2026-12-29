@@ -89,6 +89,9 @@ public sealed class AgentClient : IAgentClient, IDisposable
     public Task<JobDto> CancelAsync(JobKind kind, string jobId, CancellationToken cancellationToken = default) =>
         _http.CancelAsync(kind, jobId, cancellationToken);
 
+    public Task DeleteJobAsync(JobKind kind, string jobId, CancellationToken cancellationToken = default) =>
+        _http.DeleteJobAsync(kind, jobId, cancellationToken);
+
     public Task<JobDto> ResumePrintAsync(string jobId, CancellationToken cancellationToken = default) =>
         _http.ResumePrintAsync(jobId, cancellationToken);
 

@@ -141,6 +141,8 @@ foreach (var (group, kind) in new[] { (scan, "scan"), (print, "print") })
         SafeJobResult(() => jobs.Get(kind, jobId)));
     group.MapDelete("/{jobId}", (string jobId, JobService jobs) =>
         SafeJobResult(() => jobs.Cancel(kind, jobId)));
+    group.MapPost("/{jobId}/purge", (string jobId, JobService jobs) =>
+        SafeEmptyResult(() => jobs.DeleteTerminal(kind, jobId)));
 }
 scan.MapGet("/{jobId}/pages", (string jobId, JobService jobs) =>
     SafePagesResult(jobId, jobs));
@@ -183,6 +185,19 @@ static IResult SafeJobResult(Func<Job> action)
     try
     {
         return Results.Json(action(), OtpJsonContext.Default.Job);
+    }
+    catch (JobException ex)
+    {
+        return HttpErrors.FromException(ex);
+    }
+}
+
+static IResult SafeEmptyResult(Action action)
+{
+    try
+    {
+        action();
+        return Results.NoContent();
     }
     catch (JobException ex)
     {

@@ -25,4 +25,6 @@ internal static class EventTypes
     public const string ScanPageCompleted = "scan.pageCompleted";
     public const string ScanJobStatusChanged = "scan.jobStatusChanged";
     public const string PrintJobStatusChanged = "print.jobStatusChanged";
+    public const string ScanJobDeleted = "scan.jobDeleted";
+    public const string PrintJobDeleted = "print.jobDeleted";
 }

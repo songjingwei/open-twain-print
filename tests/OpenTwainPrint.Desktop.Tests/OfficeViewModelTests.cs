@@ -321,6 +321,7 @@ public sealed class OfficeViewModelTests
         }
         public Task<JobDto> PrintAsync(ReadOnlyMemory<byte> pdf, PrintOptions options, string? idempotencyKey, string fileName, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<JobDto> CancelAsync(JobKind kind, string jobId, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task DeleteJobAsync(JobKind kind, string jobId, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<JobDto> ResumePrintAsync(string jobId, CancellationToken cancellationToken) => throw new NotSupportedException();
         public IDisposable Watch(Action<JobEvent> onEvent, Action<WatchState> onState) => throw new NotSupportedException();
     }

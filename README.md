@@ -189,7 +189,7 @@ npx skills add songjingwei/open-twain-print --skill open-twain-print
 - `GET /api/v1/devices/{deviceId}/capabilities` / `GET /api/v1/devices/{deviceId}/status`
 - `POST /api/v1/scan/jobs`（JSON，`Idempotency-Key` 头）
 - `POST /api/v1/print/jobs`（`multipart/form-data`：`metadata` + `pdf`，上限 10 MiB，`Idempotency-Key` 头）
-- `GET /api/v1/{scan|print}/jobs` / `GET /api/v1/{scan|print}/jobs/{jobId}` / `DELETE /api/v1/{scan|print}/jobs/{jobId}`
+- `GET /api/v1/{scan|print}/jobs` / `GET /api/v1/{scan|print}/jobs/{jobId}` / `DELETE /api/v1/{scan|print}/jobs/{jobId}`（取消） / `POST /api/v1/{scan|print}/jobs/{jobId}/purge`（删除终态记录）
 - `GET /api/v1/scan/jobs/{jobId}/pages` / `GET /api/v1/scan/jobs/{jobId}/pages/{pageId}`
 - `POST /api/v1/print/jobs/{jobId}/resume`
 - `WS /api/v1/events`（连接后立即 `{"type":"ready"}`，支持 `ping` / `pong`）

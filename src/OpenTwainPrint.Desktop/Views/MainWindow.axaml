@@ -344,7 +344,11 @@
                       <Button Classes="row ghost" Content="取消"
                               Command="{Binding #Root.((vm:OfficeViewModel)DataContext).CancelJobCommand}"
                               CommandParameter="{Binding}"
-                              IsEnabled="{Binding CanCancel}"/>
+                              IsVisible="{Binding CanCancel}"/>
+                      <Button Classes="row ghost" Content="删除"
+                              Command="{Binding #Root.((vm:OfficeViewModel)DataContext).DeleteJobCommand}"
+                              CommandParameter="{Binding}"
+                              IsVisible="{Binding CanDelete}"/>
                       <Button Classes="row ghost" Content="恢复打印"
                               Command="{Binding #Root.((vm:OfficeViewModel)DataContext).ResumeJobCommand}"
                               CommandParameter="{Binding}"

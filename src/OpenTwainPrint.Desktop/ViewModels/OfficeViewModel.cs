@@ -355,6 +355,29 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
     }
 
     [RelayCommand]
+    private async Task DeleteJobAsync(JobRow? row)
+    {
+        row ??= SelectedJob;
+        if (row is null || !row.CanDelete)
+            return;
+        var kindLabel = row.Job.Kind == JobKinds.Print ? "打印" : "扫描";
+        var ok = await _dialogs.ConfirmAsync(
+            "删除任务记录",
+            $"将从本机删除这条{kindLabel}记录及其扫描页/打印文件，无法恢复。是否删除？").ConfigureAwait(true);
+        if (!ok || !row.CanDelete)
+            return;
+        var kind = row.Job.Kind == JobKinds.Print ? JobKind.Print : JobKind.Scan;
+        var jobId = row.JobId;
+        await RunAsync("正在删除…", async ct =>
+        {
+            await _client.DeleteJobAsync(kind, jobId, ct).ConfigureAwait(true);
+            if (_previewJobId == jobId)
+                ClearScanPreview();
+            await ReloadJobsAsync(ct).ConfigureAwait(true);
+        }).ConfigureAwait(true);
+    }
+
+    [RelayCommand]
     private async Task ResumeJobAsync(JobRow? row)
     {
         row ??= SelectedJob;
@@ -412,6 +435,11 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
                 if (_previewJobId == job.JobId)
                     await ShowScanJobAsync(job, _cts.Token).ConfigureAwait(true);
             }
+            catch (OtpException ex) when (ex.Code == "job.notFound")
+            {
+                if (_previewJobId == jobId)
+                    ClearScanPreview();
+            }
             catch (Exception ex)
             {
                 Error = FormatError(ex);
@@ -423,6 +451,9 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
     {
         try
         {
+            if (evt.Type is JobEventTypes.ScanJobDeleted or JobEventTypes.PrintJobDeleted &&
+                _previewJobId == evt.JobId)
+                ClearScanPreview();
             await ReloadJobsAsync(_cts.Token).ConfigureAwait(true);
             if (evt.Type is JobEventTypes.ScanPageCompleted or JobEventTypes.ScanJobStatusChanged &&
                 _previewJobId is not null && evt.JobId == _previewJobId)

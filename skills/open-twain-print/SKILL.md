@@ -92,6 +92,7 @@ WS 连上先 `ready`，业务事件：`scan.pageCompleted`、`scan.jobStatusChan
 任务状态：`accepted` → `running` → `completed` | `cancelled` | `failed`；打印可 `paused`；崩溃或结果不明为 `unknown`。
 
 取消：`cancel('scan'|'print', jobId)`。纸路已交出时可能 `job.notCancellable`（去系统打印队列看）。
+删除终态记录：`deleteJob('scan'|'print', jobId)`，对应 `POST .../jobs/{jobId}/purge`；进行中任务返回 `job.notDeletable`。
 
 ## 不用 SDK 时的 HTTP / WS
 
@@ -102,7 +103,8 @@ WS 连上先 `ready`，业务事件：`scan.pageCompleted`、`scan.jobStatusChan
 - `GET /devices/{deviceId}/capabilities` `GET /devices/{deviceId}/status`
 - `POST /scan/jobs` JSON → 202 `{ jobId, status, revision }`
 - `POST /print/jobs` multipart 字段 `metadata`（JSON）+ `pdf`
-- `GET|DELETE /{scan|print}/jobs` `/.../{jobId}`
+- `GET|DELETE /{scan|print}/jobs` `/.../{jobId}`（DELETE 为取消）
+- `POST /{scan|print}/jobs/{jobId}/purge`（删除已完成/已取消/失败记录）
 - `GET /scan/jobs/{jobId}/pages` `/.../pages/{pageId}`（JPEG）
 - `POST /print/jobs/{jobId}/resume`
 - `WS /api/v1/events`（http→ws，https→wss）
@@ -111,7 +113,7 @@ WS 连上先 `ready`，业务事件：`scan.pageCompleted`、`scan.jobStatusChan
 
 不要调用 `/api/v1/mock/*`（控制台调试，不是业务 API）。
 
-常见错误：`403 auth.forbidden`（非环回或 Host 不对）、`device.notFound` / `device.capabilityMismatch` / `device.discoveryOnly`、`idempotency.conflict`、`print.pageSizeMismatch`、`job.notResumable` / `job.notCancellable`。用 `OtpError.code` 展示给人，不要吞掉后自动重试打印。
+常见错误：`403 auth.forbidden`（非环回或 Host 不对）、`device.notFound` / `device.capabilityMismatch` / `device.discoveryOnly`、`idempotency.conflict`、`print.pageSizeMismatch`、`job.notResumable` / `job.notCancellable` / `job.notDeletable`。用 `OtpError.code` 展示给人，不要吞掉后自动重试打印。
 
 ## 业务编排（agent 必须做）
 

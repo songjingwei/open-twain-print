@@ -11,6 +11,10 @@ export function isActiveStatus(status: Job["status"]): boolean {
   );
 }
 
+export function isTerminalStatus(status: Job["status"]): boolean {
+  return status === "completed" || status === "cancelled" || status === "failed";
+}
+
 export function sortJobs(jobs: Job[]): Job[] {
   return [...jobs].sort(
     (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
@@ -31,6 +35,26 @@ export function mergeJobList(existing: Job[], incoming: Job[]): Job[] {
   return changed ? sortJobs([...map.values()]) : existing;
 }
 
+/** Full GET snapshot: keep newer local revisions, drop jobs the Agent no longer lists. */
+export function reconcileJobList(existing: Job[], snapshot: Job[]): Job[] {
+  const existingMap = new Map(existing.map((j) => [j.jobId, j] as const));
+  const next = snapshot.map((job) => {
+    const prev = existingMap.get(job.jobId);
+    return prev && prev.revision > job.revision ? prev : job;
+  });
+  return sameJobList(existing, next) ? existing : sortJobs(next);
+}
+
+function sameJobList(a: Job[], b: Job[]): boolean {
+  if (a.length !== b.length) return false;
+  const map = new Map(a.map((j) => [j.jobId, j] as const));
+  for (const job of b) {
+    const prev = map.get(job.jobId);
+    if (!prev || (prev !== job && prev.revision !== job.revision)) return false;
+  }
+  return true;
+}
+
 /** Apply WS event hint: returns job to refetch when event may be newer than local state. */
 export function shouldRefreshJob(
   jobs: Job[],
@@ -47,6 +71,9 @@ export function shouldRefreshJob(
     event.type === "print.jobStatusChanged"
   ) {
     if (job && event.revision <= job.revision) return null;
+    return { kind, jobId: event.jobId };
+  }
+  if (event.type === "scan.jobDeleted" || event.type === "print.jobDeleted") {
     return { kind, jobId: event.jobId };
   }
   return null;

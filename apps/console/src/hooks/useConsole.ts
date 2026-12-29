@@ -11,6 +11,7 @@ import { PreviewStore } from "../lib/preview";
 import {
   isActiveStatus,
   mergeJobList,
+  reconcileJobList,
   shouldRefreshJob,
   type WsState,
 } from "../lib/jobs";
@@ -288,14 +289,26 @@ export function useConsole() {
         client.jobs("print"),
       ]);
       if (gen !== jobsOpGen) return;
-      setScanJobs((list) => mergeJobList(list, scan));
-      setPrintJobs((list) => mergeJobList(list, print));
-      if (!selectedScanJobId() && !disposed) {
+      setScanJobs((list) => reconcileJobList(list, scan));
+      setPrintJobs((list) => reconcileJobList(list, print));
+      const selected = selectedScanJobId();
+      if (selected && !scan.some((job) => job.jobId === selected))
+        selectScanJob(null);
+      else if (!selected && !disposed) {
         const saved = sessionStorage.getItem(SELECTED_SCAN);
         if (saved && scan.some((job) => job.jobId === saved)) selectScanJob(saved);
       }
     } catch (e) {
       if (gen === jobsOpGen) setUserError(e);
+    }
+  }
+
+  function dropJob(kind: "scan" | "print", jobId: string) {
+    if (kind === "scan") {
+      setScanJobs((list) => list.filter((j) => j.jobId !== jobId));
+      if (selectedScanJobId() === jobId) selectScanJob(null);
+    } else {
+      setPrintJobs((list) => list.filter((j) => j.jobId !== jobId));
     }
   }
 
@@ -309,6 +322,10 @@ export function useConsole() {
       }
       return job;
     } catch (e) {
+      if (e instanceof OtpError && e.status === 404 && e.code === "job.notFound") {
+        dropJob(kind, jobId);
+        return undefined;
+      }
       setUserError(e);
       return undefined;
     }
@@ -350,6 +367,10 @@ export function useConsole() {
   }
 
   async function onWsEvent(event: JobEvent) {
+    if (event.type === "scan.jobDeleted" || event.type === "print.jobDeleted") {
+      dropJob(event.type.startsWith("print") ? "print" : "scan", event.jobId);
+      return;
+    }
     const allJobs = [...scanJobs(), ...printJobs()];
     const hint = shouldRefreshJob(allJobs, event);
     let updatedJob: Job | undefined;
@@ -488,6 +509,24 @@ export function useConsole() {
     }
   }
 
+  async function deleteJob(kind: "scan" | "print", jobId: string) {
+    const token = `delete-${jobId}`;
+    if (busy() === token) return;
+    const label = kind === "print" ? "打印" : "扫描";
+    if (!window.confirm(`将从本机删除这条${label}记录及其扫描页/打印文件，无法恢复。是否删除？`))
+      return;
+    setBusy(token);
+    clearError();
+    try {
+      await client.deleteJob(kind, jobId);
+      dropJob(kind, jobId);
+    } catch (e) {
+      setUserError(e);
+    } finally {
+      setBusy((b) => releaseBusy(b, token));
+    }
+  }
+
   async function resumePrint(jobId: string) {
     const token = `resume-${jobId}`;
     if (busy() === token) return;
@@ -545,6 +584,7 @@ export function useConsole() {
     submitScan,
     submitPrint,
     cancelJob,
+    deleteJob,
     resumePrint,
     selectScanJob,
   };

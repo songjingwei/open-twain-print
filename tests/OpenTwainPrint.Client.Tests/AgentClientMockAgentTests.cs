@@ -45,6 +45,7 @@ public sealed class AgentClientMockAgentTests
 
         var cancelled = await client.CancelAsync(JobKind.Scan, "scan-1");
         Assert.Equal("cancelled", cancelled.Status);
+        await client.DeleteJobAsync(JobKind.Scan, "scan-1");
 
         var pdf = "%PDF-1.4 mock"u8.ToArray();
         var printed = await client.PrintAsync(pdf, new PrintOptions(), "print-key");

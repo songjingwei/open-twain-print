@@ -111,6 +111,15 @@ internal sealed class AgentHttp(HttpClient http)
         return WithKind(row, wire);
     }
 
+    public async Task DeleteJobAsync(JobKind kind, string jobId, CancellationToken token)
+    {
+        var wire = JobKinds.ToWire(kind);
+        using var response = await SendAsync(new HttpRequestMessage(
+            HttpMethod.Post,
+            Loopback.ApiPrefix + "/" + wire + "/jobs/" + Uri.EscapeDataString(jobId) + "/purge"), token).ConfigureAwait(false);
+        await EnsureSuccessAsync(response, token).ConfigureAwait(false);
+    }
+
     private static JobDto WithKind(JobDto row, string kind) =>
         string.IsNullOrEmpty(row.Kind) ? Clone(row, kind) : row;
 

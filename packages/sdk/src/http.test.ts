@@ -261,6 +261,20 @@ describe("http client", () => {
     expect(job.errorCode).toBeNull();
   });
 
+  it("posts purge to delete a finished job", async () => {
+    const fetchImpl = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
+      expect(String(input)).toMatch(/\/api\/v1\/scan\/jobs\/scan-1\/purge$/);
+      expect(init?.method).toBe("POST");
+      return new Response(null, { status: 204 });
+    });
+    const http = createHttp({
+      baseUrl: "http://127.0.0.1:19876",
+      fetchImpl: fetchImpl as typeof fetch,
+    });
+    await http.deleteJob("scan", "scan-1");
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
   it("calls health with no-store and omit credentials", async () => {
     const fetchImpl = vi.fn(async () => {
       return new Response(JSON.stringify({ status: "ok", mode: "mock" }), {

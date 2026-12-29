@@ -69,6 +69,24 @@ public sealed class JobCleanupTests : IDisposable
         Assert.True(Directory.Exists(SafePaths.JobDirectory(_dataDir, jobId)));
     }
 
+    [Fact]
+    public void DeleteTerminal_RemovesCompletedJobAndDirectory()
+    {
+        var completed = Seed("scan-done", JobStatuses.Completed, _now, pages: true);
+        var running = Seed("scan-running", JobStatuses.Running, _now);
+
+        _service.DeleteTerminal(JobKinds.Scan, completed);
+
+        Assert.Null(_repository.GetJobById(completed));
+        Assert.False(Directory.Exists(SafePaths.JobDirectory(_dataDir, completed)));
+        Assert.Equal(0, CountRows("pages", completed));
+        Assert.Equal(0, CountRows("idempotency", completed));
+        Assert.NotNull(_repository.GetJobById(running));
+
+        var error = Assert.Throws<JobException>(() => _service.DeleteTerminal(JobKinds.Scan, running));
+        Assert.Equal("job.notDeletable", error.Code);
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]

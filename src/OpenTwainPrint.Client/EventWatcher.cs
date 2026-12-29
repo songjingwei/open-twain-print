@@ -166,7 +166,9 @@ internal sealed class EventWatcher : IDisposable
 
             if (session.IsReady && type is JobEventTypes.ScanPageCompleted
                 or JobEventTypes.ScanJobStatusChanged
-                or JobEventTypes.PrintJobStatusChanged)
+                or JobEventTypes.PrintJobStatusChanged
+                or JobEventTypes.ScanJobDeleted
+                or JobEventTypes.PrintJobDeleted)
             {
                 var evt = JsonSerializer.Deserialize<JobEvent>(raw, ClientJson.Options);
                 if (evt is not null)

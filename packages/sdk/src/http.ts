@@ -228,6 +228,17 @@ export function createHttp(runtime: HttpRuntime) {
       return jobFromWire(kind, row);
     },
 
+    async deleteJob(kind: Kind, jobId: string): Promise<void> {
+      const response = await request(
+        joinUrl(
+          runtime.baseUrl,
+          `${API_PREFIX}/${kind}/jobs/${encodeURIComponent(jobId)}/purge`,
+        ),
+        { method: "POST" },
+      );
+      await readJson<void>(response);
+    },
+
     async probeHealth(): Promise<boolean> {
       try {
         await this.health();

@@ -22,7 +22,9 @@ export function isJobEvent(message: WireServerMessage): message is JobEvent {
   return (
     message.type === "scan.pageCompleted" ||
     message.type === "scan.jobStatusChanged" ||
-    message.type === "print.jobStatusChanged"
+    message.type === "print.jobStatusChanged" ||
+    message.type === "scan.jobDeleted" ||
+    message.type === "print.jobDeleted"
   );
 }
 

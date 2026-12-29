@@ -17,6 +17,7 @@ public interface IAgentClient : IAsyncDisposable
     Task<JobDto> PrintAsync(Stream pdf, PrintOptions options, string? idempotencyKey = null, string fileName = "document.pdf", CancellationToken cancellationToken = default);
     Task<JobDto> PrintAsync(ReadOnlyMemory<byte> pdf, PrintOptions options, string? idempotencyKey = null, string fileName = "document.pdf", CancellationToken cancellationToken = default);
     Task<JobDto> CancelAsync(JobKind kind, string jobId, CancellationToken cancellationToken = default);
+    Task DeleteJobAsync(JobKind kind, string jobId, CancellationToken cancellationToken = default);
     Task<JobDto> ResumePrintAsync(string jobId, CancellationToken cancellationToken = default);
 
     /// <summary>

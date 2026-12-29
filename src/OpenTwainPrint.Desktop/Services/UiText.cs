@@ -77,6 +77,9 @@ public static class UiText
     public static bool IsActive(string? status) =>
         status is JobStatuses.Accepted or JobStatuses.Running or JobStatuses.Paused;
 
+    public static bool IsTerminal(string? status) =>
+        status is JobStatuses.Completed or JobStatuses.Cancelled or JobStatuses.Failed;
+
     public static bool CanSubmitScan(DeviceDto? device) =>
         IsAvailable(device) && device!.CanScan != false;
 
@@ -120,7 +123,7 @@ public static class UiText
         string? printBlock)
     {
         if (tab == "jobs")
-            return "可取消进行中的任务；打开扫描任务可预览并保存";
+            return "可取消进行中的任务，或删除已结束的记录；打开扫描任务可预览并保存";
         if (tab == "print")
         {
             if (!hasPdf)

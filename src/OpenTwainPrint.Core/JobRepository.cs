@@ -516,43 +516,55 @@ internal sealed class JobRepository
         foreach (var jobId in jobIds)
         {
             using var transaction = connection.BeginTransaction();
-            using (var pages = connection.CreateCommand())
-            {
-                pages.Transaction = transaction;
-                pages.CommandText = "DELETE FROM pages WHERE job_id = $jobId;";
-                pages.Parameters.AddWithValue("$jobId", jobId);
-                pages.ExecuteNonQuery();
-            }
-
-            using (var keys = connection.CreateCommand())
-            {
-                keys.Transaction = transaction;
-                keys.CommandText = "DELETE FROM idempotency WHERE job_id = $jobId;";
-                keys.Parameters.AddWithValue("$jobId", jobId);
-                keys.ExecuteNonQuery();
-            }
-
-            using (var jobs = connection.CreateCommand())
-            {
-                jobs.Transaction = transaction;
-                jobs.CommandText = """
-                    DELETE FROM jobs
-                    WHERE job_id = $jobId AND status IN ($completed, $cancelled, $failed);
-                    """;
-                jobs.Parameters.AddWithValue("$jobId", jobId);
-                jobs.Parameters.AddWithValue("$completed", JobStatuses.Completed);
-                jobs.Parameters.AddWithValue("$cancelled", JobStatuses.Cancelled);
-                jobs.Parameters.AddWithValue("$failed", JobStatuses.Failed);
-                if (jobs.ExecuteNonQuery() > 0)
-                {
-                    deleted.Add(jobId);
-                }
-            }
-
+            if (TryDeleteTerminalJob(connection, transaction, jobId))
+                deleted.Add(jobId);
             transaction.Commit();
         }
 
         return deleted;
+    }
+
+    public bool TryDeleteTerminal(string kind, string jobId)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        var deleted = TryDeleteTerminalJob(connection, transaction, jobId, kind);
+        transaction.Commit();
+        return deleted;
+    }
+
+    private static bool TryDeleteTerminalJob(
+        SqliteConnection connection, SqliteTransaction transaction, string jobId, string? kind = null)
+    {
+        using (var pages = connection.CreateCommand())
+        {
+            pages.Transaction = transaction;
+            pages.CommandText = "DELETE FROM pages WHERE job_id = $jobId;";
+            pages.Parameters.AddWithValue("$jobId", jobId);
+            pages.ExecuteNonQuery();
+        }
+
+        using (var keys = connection.CreateCommand())
+        {
+            keys.Transaction = transaction;
+            keys.CommandText = "DELETE FROM idempotency WHERE job_id = $jobId;";
+            keys.Parameters.AddWithValue("$jobId", jobId);
+            keys.ExecuteNonQuery();
+        }
+
+        using var jobs = connection.CreateCommand();
+        jobs.Transaction = transaction;
+        jobs.CommandText = """
+            DELETE FROM jobs
+            WHERE job_id = $jobId AND status IN ($completed, $cancelled, $failed)
+        """ + (kind is null ? ";" : " AND kind = $kind;");
+        jobs.Parameters.AddWithValue("$jobId", jobId);
+        jobs.Parameters.AddWithValue("$completed", JobStatuses.Completed);
+        jobs.Parameters.AddWithValue("$cancelled", JobStatuses.Cancelled);
+        jobs.Parameters.AddWithValue("$failed", JobStatuses.Failed);
+        if (kind is not null)
+            jobs.Parameters.AddWithValue("$kind", kind);
+        return jobs.ExecuteNonQuery() > 0;
     }
 
     public bool TryCancel(string kind, string jobId, out Job? job)

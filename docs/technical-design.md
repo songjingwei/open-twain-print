@@ -79,6 +79,7 @@ Windows 10 x64 为产品首版兼容目标，与微软操作系统生命周期�
 | GET | `/{kind}/jobs` | 任务列表 |
 | GET | `/{kind}/jobs/{jobId}` | 任务快照含 `revision` |
 | DELETE | `/{kind}/jobs/{jobId}` | 请求取消 |
+| POST | `/{kind}/jobs/{jobId}/purge` | 删除已完成/已取消/失败记录及本地页文件，`204` |
 | GET | `/scan/jobs/{jobId}/pages` | 页清单 |
 | GET | `/scan/jobs/{jobId}/pages/{pageId}` | 页图像二进制 |
 

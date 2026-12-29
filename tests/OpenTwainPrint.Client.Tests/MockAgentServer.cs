@@ -128,6 +128,13 @@ internal sealed class MockAgentServer : IAsyncDisposable
                 return;
             }
 
+            if (path == "/api/v1/scan/jobs/scan-1/purge" && method == "POST")
+            {
+                ctx.Response.StatusCode = 204;
+                ctx.Response.Close();
+                return;
+            }
+
             if (path == "/api/v1/scan/jobs/scan-1/pages" && method == "GET")
             {
                 await WriteJson(ctx, 200, """[{"pageId":"scan-1-page-0001","sequence":1}]""");

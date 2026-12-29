@@ -36,12 +36,14 @@ it("opens history originals from print mode even with no PDF or when a sample is
     pages: () => selectedScanJobId() ? [{ pageId: selectedScanJobId(), sequence: 1 }] : [],
     previewUrls: () => ({ new: "blob:new", old: "blob:old" }),
     mockMarksPdf: async () => new Blob(["%PDF-1.4"], { type: "application/pdf" }),
+    deleteJob: vi.fn(),
   } as unknown as ConsoleStore);
 
   const dispose = render(() => <App />, document.body);
   expect(document.querySelector(".otp-officeLink")?.textContent).toBe("办公客户端");
   const heading = () => document.querySelector("#pp-heading")?.textContent;
-  const history = () => document.querySelectorAll<HTMLButtonElement>(".jh-link");
+  const history = () => [...document.querySelectorAll<HTMLButtonElement>(".jh-link")]
+    .filter((button) => button.textContent?.includes("预览"));
   const source = () => document.querySelector<HTMLImageElement>(".pp-image")?.getAttribute("src");
   const enterPrint = () => document.querySelector<HTMLButtonElement>("#ctl-tab-print")!.click();
   document.querySelector<HTMLDivElement>(".otp-previewAnchor")!.scrollIntoView = vi.fn();
