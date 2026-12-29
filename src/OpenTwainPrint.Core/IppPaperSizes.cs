@@ -98,7 +98,7 @@ internal static class IppPaperSizes
         return null; // truncated response
     }
 
-    private static bool ReadField(ref ReadOnlySpan<byte> bytes, out ReadOnlySpan<byte> field)
+    internal static bool ReadField(ref ReadOnlySpan<byte> bytes, out ReadOnlySpan<byte> field)
     {
         field = default;
         if (bytes.Length < 2) return false;

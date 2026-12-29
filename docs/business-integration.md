@@ -47,6 +47,14 @@ export async function connect(show: (message: string) => void) {
 
 Windows 扫描仪的 `protocol` 可为 `twain`、`wia` 或 `escl`，同一台设备可能按协议分别列出；请始终使用返回的 `deviceId`，不要用 IP、驱动名或硬件编号代替。Windows 非虚拟打印队列默认开放 PDF 静默打印，支持查询并选择驱动纸盒（`paperTrays`）。Windows 打印 PDF 限制为不超过 10 MiB、1–50 页。`scaling: "none"` 要求每页与所选竖向 `mediaSize` 在两轴上均相差不超过 0.5 mm。`fit` 将每页等比居中到纸张，边缘仍可能受不可打印区域影响。Windows 300 DPI 渲染的纸型上限为宽 450 mm、高 600 mm，驱动未应用请求尺寸时会在送印前返回 `device.capabilityMismatch`。进入 Windows 打印队列后请在系统队列管理作业，`completed` 表示系统已接收，仍需核对实际出纸。
 
+#### 自动选纸与独立纸盒
+
+用 `paperTrays` 的原始值提交。驱动报告自动选纸时只列一个自动项，未报告时 `default` 表示跟随驱动设置。手动送纸是独立纸路。旧版保存的 `default` 预设若无法匹配，请重新选择纸盒并保存，原有偏移不会自动转给另一条纸路。
+
+Windows 队列只提供自动或手送时，Agent 会尝试从队列绑定的 IPP、IPPS 或 WSD 设备查询编号纸盒。`ipp:tray-1` 等值表示 **IPP 直印**，界面应明确提示用户该选项绕过 Windows 队列及其计费、安全打印等规则。普通 IPP 含 WSD 推导出的 IPP 连接使用未加密的局域网传输。需要队列管控时请安装可直接选纸盒的厂商驱动。不能把直印作为默认纸盒。
+
+使用直印前请重新读取当前设备能力。Agent 在发送 PDF 前核对设备标识、纸盒和 `Validate-Job` 结果，失败时不自动改选其他纸盒。`completed` 只表示打印机接受了任务，请在设备上检查出纸。结果未知时不要自动重印。
+
 下面的 `ui` 代表业务项目的选择框和数字输入控件，完整浏览器实现见 [business.js](example/business.js)。切换设备时清空旧设置并丢弃迟到的能力响应；切换纸源时重新加载该源的 DPI、色彩和纸型；切换纸型或范围时清空自定义宽高。
 
 #### 读取纸型与自定义范围

@@ -13,7 +13,7 @@ export function requiresExplicitScannerSelection(device: Device): boolean {
 
 export function pickPaperTray(trays: string[] | undefined): string {
   if (!trays?.length) return "byPassTray";
-  return trays.includes("byPassTray") ? "byPassTray" : trays[0]!;
+  return trays[0]!;
 }
 
 export function pickPaperSource(sources: string[]): string {

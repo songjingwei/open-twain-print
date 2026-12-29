@@ -13,6 +13,7 @@ import {
 import { requiresExplicitScannerSelection, scanSubmitBlockedReason } from "../lib/deviceOptions";
 import "./controls.css";
 import "./paper-settings.css";
+import { paperTrayLabel } from "../lib/labels";
 
 export type ControlMode = "scan" | "print";
 
@@ -173,7 +174,7 @@ export const ControlPanel: Component<{
     if (!ctx.mockDevice) {
       const copies = options.copies ?? 1;
       const ok = window.confirm(
-        `将在 ${props.c.device()?.name ?? "所选打印机"} 打印 ${file.name}，共 ${copies} 份。\n${options.mediaSize?.widthMm} × ${options.mediaSize?.heightMm} mm · ${options.duplex ? (options.duplexEdge === "shortEdge" ? "双面短边" : "双面长边") : "单面"} · 偏移 ${options.offsetMm?.x} / ${options.offsetMm?.y} mm。确认后会实际出纸。`,
+        `将在 ${props.c.device()?.name ?? "所选打印机"} 打印 ${file.name}，共 ${copies} 份。\n${paperTrayLabel(options.paperTray!)}${options.paperTray?.startsWith("ipp:") ? " · IPP 直印，绕过 Windows 队列，局域网传输可能未加密" : ""}\n${options.mediaSize?.widthMm} × ${options.mediaSize?.heightMm} mm · ${options.duplex ? (options.duplexEdge === "shortEdge" ? "双面短边" : "双面长边") : "单面"} · 偏移 ${options.offsetMm?.x} / ${options.offsetMm?.y} mm。确认后会实际出纸。`,
       );
       if (!ok) return;
     }

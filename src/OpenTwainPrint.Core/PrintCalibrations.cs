@@ -54,7 +54,9 @@ public sealed class PrintCalibrations(string directory)
             JobRequestFields.RequireString(request, "deviceId") != device.DeviceId)
             throw new JobException(400, "device.capabilityMismatch", "Select a printable queue.");
         device.Printer.Validate(request);
-        var p = RequestValidation.GetPrintOptions(request, device.Capabilities);
+        var capabilities = OperatingSystem.IsWindows() && device.Printer is WindowsPdfPrinter printer
+            ? printer.CurrentCapabilities : device.Capabilities;
+        var p = RequestValidation.GetPrintOptions(request, capabilities);
         if (p.Scaling != "none" || p.MockScenario != "normal")
             throw JobRequestFields.Invalid("Calibration requires actual size and normal printing.");
         var key = new PaperPath(device.DeviceId, p.PaperTray, p.MediaSize,

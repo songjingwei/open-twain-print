@@ -55,8 +55,14 @@ public static class UiText
     {
         if (string.IsNullOrEmpty(value))
             return "";
-        if (string.Equals(value, "default", StringComparison.OrdinalIgnoreCase))
-            return "驱动默认";
+        if (value.StartsWith("ipp:tray-", StringComparison.Ordinal)) return $"纸盒 {value[9..]}";
+        if (value.ToLowerInvariant().Replace(" ", "").Replace("-", "").Replace("_", "") is
+            "auto" or "autoselect" or "automaticallyselect" or "automatic" or "automaticselection" or "自动选择" or "自动选纸" or "自动选择纸盒" or "自動選擇") return "自动";
+        if (value.Equals("default", StringComparison.OrdinalIgnoreCase)) return "自动（跟随驱动）";
+        if (value is "Manual Paper Feed" or "Manual" or "ManualFeed") return "手动送纸";
+        if (value == "BypassTray") return "手送纸盒";
+        var number = System.Text.RegularExpressions.Regex.Match(value, @"^(?:tray|drawer)[ -]?(\d+)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (number.Success) return $"纸盒 {number.Groups[1].Value}";
         return Protocol(value) == value ? value : Protocol(value);
     }
 

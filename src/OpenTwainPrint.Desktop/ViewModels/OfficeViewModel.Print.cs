@@ -274,7 +274,9 @@ public sealed partial class OfficeViewModel
             $" · 选中 {_renderedPages.Count}/{SourcePageCount} 页 · 共 {((Duplex ? (_renderedSides + 1) / 2 : _renderedSides) * (long)Copies)} 张";
         var orientation = SelectedOrientation?.Label ?? "纵向";
         var fit = SelectedScaling?.Label ?? "适合纸张";
-        var tray = SelectedTray?.Label ?? "默认纸盒";
+        var tray = SelectedTray?.Label ?? "自动";
+        if (PaperTray?.StartsWith("ipp:", StringComparison.Ordinal) == true)
+            tray += " · IPP 直印（绕过 Windows 队列，局域网传输可能未加密）";
         return $"{device} · {paper} · {Copies} 份 · {sides} · {ink}{counts}\n{orientation} · {fit} · {SelectedNUp?.Label} · {tray}\n套印偏移 X {OffsetX} / Y {OffsetY} mm";
     }
 

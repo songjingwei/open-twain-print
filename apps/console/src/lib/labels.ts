@@ -33,6 +33,15 @@ const PROTO_LABELS: Record<string, string> = {
   hybrid: "支持真实扫描与模拟设备",
 };
 
+export function paperTrayLabel(id: string): string {
+  if (id === "default") return "自动（跟随驱动）";
+  if (/^(auto|autoselect|automaticallyselect|automatic|automaticselection|自动选择|自动选纸|自动选择纸盒|自動選擇)$/i.test(id.replace(/[ _-]/g, ""))) return "自动";
+  if (/^manual( paper feed|feed)?$/i.test(id)) return "手动送纸";
+  if (/^bypasstray$/i.test(id)) return "手送纸盒";
+  const match = /^(?:ipp:)?(?:tray|drawer)[ -]?(\d+)$/i.exec(id);
+  return match ? `纸盒 ${match[1]}` : protocolLabel(id);
+}
+
 export function protocolLabel(value: string): string {
   return Object.hasOwn(PROTO_LABELS, value) ? PROTO_LABELS[value]! : value;
 }

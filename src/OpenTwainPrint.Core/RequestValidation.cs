@@ -74,7 +74,9 @@ internal static class RequestValidation
             options.TryGetProperty("duplexEdge", out _) ? RequireString(options, "duplexEdge") : "longEdge");
 
         var print = caps.PrintOptions!;
-        RequireSupported(caps.PaperTrays.Contains(settings.PaperTray), "paperTray");
+        // Older clients used the synthetic default even when an explicit auto source exists.
+        RequireSupported(caps.PaperTrays.Contains(settings.PaperTray) ||
+            (settings.PaperTray == "default" && caps.MockPrintScenarios == null && caps.PaperTrays.Any(PaperTrays.IsAuto)), "paperTray");
         RequireSupported(print.MediaSizes.Contains(settings.MediaSize) || FitsCustomRange(settings.MediaSize, caps.PrintPaperSizes!), "mediaSize");
         RequireSupported(print.ScalingModes.Contains(settings.Scaling), "scaling");
         RequireSupported(print.OffsetMm.Contains(settings.OffsetMm.X) && print.OffsetMm.Contains(settings.OffsetMm.Y), "offsetMm");

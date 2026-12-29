@@ -268,7 +268,7 @@ public sealed class MacPrintQueueProvider : IDeviceProvider
         return new CupsPrinterOptions(
             mediaTokens.Values.Select(v => v.Info).ToArray(),
             mediaTokens.ToDictionary(kv => kv.Key, kv => kv.Value.CupsToken, StringComparer.OrdinalIgnoreCase),
-            trays.ToArray(),
+            PaperTrays.Normalize(trays),
             trayTokenMap,
             edges.Count > 0,
             colorModes,

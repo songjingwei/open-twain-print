@@ -1,11 +1,12 @@
 using System.Drawing.Printing;
+using SkiaSharp;
 using System.Runtime.Versioning;
 using System.Text.Json;
 
 namespace OpenTwainPrint.Core;
 
 [SupportedOSPlatform("windows")]
-internal sealed class WindowsPdfPrinter(string name, string status, DeviceCapabilities caps) : IPrinterAdapter
+internal sealed class WindowsPdfPrinter(string name, string status, DeviceCapabilities caps, string? port = null) : IPrinterAdapter
 {
     private const string DefaultTray = "default";
     internal const int CopiesMaxCeiling = short.MaxValue;
@@ -23,17 +24,24 @@ internal sealed class WindowsPdfPrinter(string name, string status, DeviceCapabi
         Supported.FirstOrDefault(s => s.Kind == paper.Kind).Size ??
         new(paper.PaperName, Math.Round(paper.Width * 0.254, 2), Math.Round(paper.Height * 0.254, 2));
 
-    internal static string[] NormalizePaperTrays(IEnumerable<string?> sourceNames)
+    internal static string[] NormalizePaperTrays(IEnumerable<string?> sourceNames) => PaperTrays.Normalize(sourceNames);
+
+    private volatile IppTrays? _ipp;
+    public DeviceCapabilities CurrentCapabilities => _ipp is { } ipp ? caps with
     {
-        var trays = new List<string> { DefaultTray };
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { DefaultTray };
-        foreach (var raw in sourceNames)
+        PaperTrays = [caps.PaperTrays[0], .. ipp.Sources.Select(s => "ipp:" + s), .. caps.PaperTrays.Skip(1)]
+    } : caps;
+
+    internal async Task<DeviceCapabilities> LoadTraysAsync(CancellationToken token)
+    {
+        // Prefer native control when the queue already exposes physical drawers.
+        if (caps.PaperTrays.Skip(1).All(PaperTrays.IsManual))
         {
-            var trimmed = raw?.Trim();
-            if (!string.IsNullOrEmpty(trimmed) && seen.Add(trimmed))
-                trays.Add(trimmed);
+            var discovered = await IppTrays.DiscoverAsync(port, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            _ipp = discovered;
         }
-        return trays.ToArray();
+        return CurrentCapabilities;
     }
 
     internal static DeviceAdapter Enable(DeviceAdapter queue)
@@ -50,7 +58,9 @@ internal sealed class WindowsPdfPrinter(string name, string status, DeviceCapabi
                 MaxWidthMm = Math.Min(r.MaxWidthMm, MaxWidthMm), MaxHeightMm = Math.Min(r.MaxHeightMm, MaxHeightMm)
             }).Where(r => r.MinWidthMm <= r.MaxWidthMm && r.MinHeightMm <= r.MaxHeightMm).ToArray();
             if (sizes.Length == 0 && ranges.Length == 0) return queue;
-            var trays = NormalizePaperTrays(printer.PaperSources.Cast<PaperSource>().Select(s => s.SourceName));
+            var sources = printer.PaperSources.Cast<PaperSource>().ToArray();
+            var auto = sources.FirstOrDefault(s => s.RawKind == 7) ?? sources.FirstOrDefault(s => s.RawKind == 15);
+            var trays = PaperTrays.Normalize(sources.Select(s => s.SourceName), auto?.SourceName?.Trim());
             var caps = queue.Capabilities with
             {
                 PaperTrays = trays,
@@ -60,14 +70,14 @@ internal sealed class WindowsPdfPrinter(string name, string status, DeviceCapabi
                     printer.SupportsColor ? [true, false] : [false], new(-10, 10),
                     printer.CanDuplex ? ["longEdge", "shortEdge"] : [])
             };
-            return queue with { DiscoveryOnly = false, Capabilities = caps, Printer = new WindowsPdfPrinter(queue.Name, queue.Status, caps) };
+            return queue with { DiscoveryOnly = false, Capabilities = caps, Printer = new WindowsPdfPrinter(queue.Name, queue.Status, caps, queue.QueuePort) };
         }
         catch (Exception) { return queue; } // A driver failure must not hide the other queues.
     }
 
     public void Validate(JsonElement request)
     {
-        var media = RequestValidation.GetPrintOptions(request, caps).MediaSize;
+        var media = RequestValidation.GetPrintOptions(request, CurrentCapabilities).MediaSize;
         if (media.WidthMm > media.HeightMm) throw JobRequestFields.Invalid("Use portrait paper dimensions.");
     }
 
@@ -106,12 +116,44 @@ internal sealed class WindowsPdfPrinter(string name, string status, DeviceCapabi
 
     public Task PrintAsync(JsonElement request, string pdfPath, Func<string, Task> pauseAsync, CancellationToken cancellationToken)
     {
-        var options = RequestValidation.GetPrintOptions(request, caps);
+        var ipp = _ipp;
+        var options = RequestValidation.GetPrintOptions(request, CurrentCapabilities);
         if (status is "offline" or "error" or "paused")
             throw new JobException(409, status == "offline" ? JobErrorCodes.DeviceOffline : "print.queueUnavailable", "Check the Windows print queue.");
-        using var pdf = new PdfPrintPages(File.ReadAllBytes(pdfPath), options.MediaSize, options.Scaling == "fit");
+        var data = File.ReadAllBytes(pdfPath);
+        using var pdf = new PdfPrintPages(data, options.MediaSize, options.Scaling == "fit");
+        if (options.PaperTray.StartsWith("ipp:", StringComparison.Ordinal))
+        {
+            if (ipp == null || !ipp.Sources.Contains(options.PaperTray[4..]))
+                throw new JobException(409, "device.capabilityMismatch", "Refresh printer trays.");
+            if (options.Scaling == "fit" || options.OffsetMm != (0, 0)) data = RenderForIpp(pdf, options, cancellationToken);
+            return ipp.SubmitAsync(port, options, data, cancellationToken);
+        }
         using var output = new WindowsPrintContext(Settings(name, options));
         output.Submit(pdf, options, cancellationToken);
         return Task.CompletedTask;
+    }
+
+    internal static byte[] RenderForIpp(PdfPrintPages pdf, PrintRequest options, CancellationToken token)
+    {
+        const float points = 72f / 25.4f;
+        var width = (float)options.MediaSize.WidthMm * points;
+        var height = (float)options.MediaSize.HeightMm * points;
+        using var buffer = new MemoryStream();
+        using var document = SKDocument.CreatePdf(buffer);
+        for (var i = 0; i < pdf.Count; i++)
+        {
+            token.ThrowIfCancellationRequested();
+            var canvas = document.BeginPage(width, height);
+            pdf.Render(i, pixels =>
+            {
+                var info = new SKImageInfo(pdf.Width, pdf.Height, SKColorType.Bgra8888, SKAlphaType.Opaque);
+                using var image = SKImage.FromPixelCopy(info, pixels, info.RowBytes);
+                canvas.DrawImage(image, SKRect.Create((float)options.OffsetMm.X * points, (float)options.OffsetMm.Y * points, width, height), SKSamplingOptions.Default);
+            });
+            document.EndPage();
+        }
+        document.Close();
+        return buffer.ToArray();
     }
 }

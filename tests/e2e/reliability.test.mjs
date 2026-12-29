@@ -188,7 +188,7 @@ test('Mock Agent reliability', async t => {
         await route.fulfill({ response, json: [queue, ...await response.json()] });
       });
       await page.route('**/devices/test-real/capabilities', route => route.fulfill({ json: {
-        paperTrays: ['default'], printOptions: { mediaSizes: [{ widthMm: 210, heightMm: 297 }, { widthMm: 297, heightMm: 420 }],
+        paperTrays: ['自动选择','ipp:tray-1','ipp:tray-2','ipp:tray-3','ipp:tray-4','手动送纸'], printOptions: { mediaSizes: [{ widthMm: 210, heightMm: 297 }, { widthMm: 297, heightMm: 420 }],
           duplex: [false,true], duplexEdges: ['longEdge','shortEdge'], color: [false] },
       } }));
       const posts = [];
@@ -209,6 +209,8 @@ test('Mock Agent reliability', async t => {
       const submit = page.getByRole('button', { name: '提交真实打印', disabled: false });
       await page.locator('.ctl-print').getByRole('radio', {name:'双面', exact:true}).click();
       await page.getByLabel('双面翻转').selectOption('shortEdge');
+      assert.deepEqual(await page.locator('#ctl-print-tray option').allTextContents(), ['自动','纸盒 1','纸盒 2','纸盒 3','纸盒 4','手动送纸']);
+      await page.locator('#ctl-print-tray').selectOption('ipp:tray-3');
       await page.locator('.ctl-print').getByLabel('纸张大小').selectOption('297×420');
       let message;
       page.once('dialog', dialog => { message = dialog.message(); return dialog.dismiss(); });
@@ -220,7 +222,8 @@ test('Mock Agent reliability', async t => {
       await submit.click();
       await response;
       assert.equal(posts.length, 1);
-      assert.match(posts[0], /"paperTray":"default"/);
+      assert.match(message, /纸盒 3 · IPP 直印/);
+      assert.match(posts[0], /"paperTray":"ipp:tray-3"/);
       assert.match(posts[0], /"color":false/);
       assert.match(posts[0], /"duplexEdge":"shortEdge"/);
       assert.match(posts[0], /"widthMm":297/);

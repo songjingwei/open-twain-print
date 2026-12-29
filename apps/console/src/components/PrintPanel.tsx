@@ -2,7 +2,7 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, type 
 import type { PrintOffsetMm } from "@open-twain-print/sdk";
 import type { ConsoleStore } from "../hooks/useConsole";
 import { fitsRange, resolvedPrintPaperTray } from "../lib/deviceOptions";
-import { protocolLabel } from "../lib/labels";
+import { paperTrayLabel as formatTray } from "../lib/labels";
 import {
   declaredMockScenarios,
   mockPrintScenarioHint,
@@ -159,7 +159,6 @@ export const PrintPanel: Component<{
 
   const trayChoices = () => props.c.capabilities()?.paperTrays ?? [];
   const trayId = () => selectedPaperTray(props.form, props.c.capabilities() ?? null);
-  const formatTray = (id: string) => id === "default" ? "驱动默认" : protocolLabel(id);
   const trayLabel = () => formatTray(trayId());
 
   const scenarioChoices = () =>
@@ -227,7 +226,7 @@ export const PrintPanel: Component<{
     const caps = props.c.capabilities();
     if (!device || !caps || saving() || !actualSize() || !validMedia(props.form, caps)) return;
     const options = printOptionsFromForm(props.form, {caps, mockDevice:false});
-    const path = `${device.name} · ${options.paperTray} · ${mediaKey(options.mediaSize!)} mm · ${options.duplex ? (options.duplexEdge === "shortEdge" ? "双面短边" : "双面长边") : "单面"}`;
+    const path = `${device.name} · ${formatTray(options.paperTray!)} · ${mediaKey(options.mediaSize!)} mm · ${options.duplex ? (options.duplexEdge === "shortEdge" ? "双面短边" : "双面长边") : "单面"}`;
     const change = action === "save" ? `保存并覆盖偏移 X ${options.offsetMm!.x} / Y ${options.offsetMm!.y} mm` : "删除已保存的偏移";
     if (action !== "read" && !window.confirm(`${path}\n确认${change}？`)) return;
     const start = revision;
@@ -597,7 +596,7 @@ export const PrintPanel: Component<{
           </select></label>
         </Show>
       </fieldset>
-      <Show when={trayChoices().length > 1}>
+      <Show when={trayChoices().length > 0}>
         <div class="ctl-field">
           <label class="ctl-label" for="ctl-print-tray">
             纸盒
@@ -614,6 +613,9 @@ export const PrintPanel: Component<{
               {(id) => <option value={id}>{formatTray(id)}</option>}
             </For>
           </select>
+          <Show when={trayId().startsWith("ipp:")}>
+            <p class="ctl-hint">IPP 直印将绕过 Windows 队列，局域网传输可能未加密。请在打印机上核对任务。</p>
+          </Show>
         </div>
       </Show>
 

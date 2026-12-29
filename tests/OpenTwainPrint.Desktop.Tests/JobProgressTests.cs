@@ -55,6 +55,9 @@ public sealed class JobProgressTests
         Assert.Equal("灰度", UiText.Protocol("grayscale"));
         Assert.Equal("自动进纸", UiText.Protocol("feeder"));
         Assert.Equal("手送纸盒", UiText.Tray("byPassTray"));
+        Assert.Equal("自动", UiText.Tray("自动选择"));
+        Assert.Equal("纸盒 4", UiText.Tray("ipp:tray-4"));
+        Assert.Equal("纸盒 2", UiText.Tray("Drawer 2"));
         Assert.Equal("300 DPI", UiText.Dpi(300));
         var color = new ChoiceOption("grayscale", UiText.Protocol("grayscale"));
         Assert.Equal("grayscale", color.Value);

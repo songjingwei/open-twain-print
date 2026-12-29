@@ -56,7 +56,7 @@ public sealed class MacDevicesTests
         var parsed = MacPrintQueueProvider.ParseLpoptions(output);
 
         Assert.Equal(["A4", "Letter", "A3"], parsed.Sizes.Select(s => s.Name).ToArray());
-        Assert.Equal(["default", "Auto", "Tray1", "Tray2", "BypassTray"], parsed.PaperTrays);
+        Assert.Equal(["Auto", "Tray1", "Tray2", "BypassTray"], parsed.PaperTrays);
         Assert.True(parsed.CanDuplex);
         Assert.Equal(new[] { "longEdge", "shortEdge" }, parsed.DuplexEdges);
         Assert.Equal([true, false], parsed.ColorModes);

@@ -70,7 +70,7 @@ public class WindowsPrintingTests(ITestOutputHelper output)
     {
         Assert.Equal(["default"], WindowsPdfPrinter.NormalizePaperTrays([]));
         Assert.Equal(
-            ["default", "Tray 1", "Bypass Tray", "纸盒 2"],
+            ["default", "Tray 1", "纸盒 2", "Bypass Tray"],
             WindowsPdfPrinter.NormalizePaperTrays([null, "", "  ", "Default", " Tray 1 ", "tray 1", "Bypass Tray", "纸盒 2"]));
     }
 
@@ -245,6 +245,9 @@ public class WindowsPrintingTests(ITestOutputHelper output)
             fitted.Render(0, ptr => Assert.NotEqual(IntPtr.Zero, ptr));
         }
         using var pdf = new PdfPrintPages(bytes, A4);
+        var shifted = WindowsPdfPrinter.RenderForIpp(pdf, Options with { OffsetMm = (1, -1) }, CancellationToken.None);
+        using var roundTrip = new PdfPrintPages(shifted, A4);
+        Assert.Equal(2, roundTrip.Count);
         Assert.Equal(2, pdf.Count);
         Assert.Equal(2480, pdf.Width);
         for (int i = 0; i < pdf.Count; i++)

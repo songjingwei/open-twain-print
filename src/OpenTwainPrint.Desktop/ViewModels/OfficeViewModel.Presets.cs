@@ -113,7 +113,7 @@ public sealed partial class OfficeViewModel
             if (action != "read")
             {
                 var operation = action == "save" ? $"保存并覆盖偏移 X {x} / Y {y} mm" : "删除已保存的偏移";
-                var path = $"{device.DisplayName} · {PaperTray} · {paper.WidthMm} × {paper.HeightMm} mm · {(Duplex ? SelectedEdge?.Label ?? "双面" : "单面")}";
+                var path = $"{device.DisplayName} · {UiText.Tray(PaperTray)} · {paper.WidthMm} × {paper.HeightMm} mm · {(Duplex ? SelectedEdge?.Label ?? "双面" : "单面")}";
                 if (!await _dialogs.ConfirmAsync("套印校准", $"{path}\n确认{operation}？") || !Current()) return;
             }
             var result = await client.CalibrationAsync(action, options, _cts.Token);

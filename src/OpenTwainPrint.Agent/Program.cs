@@ -100,7 +100,7 @@ deviceApi.MapGet("/{deviceId}/capabilities", async (string deviceId, DeviceCatal
             OtpJsonContext.Default.ErrorEnvelope,
             statusCode: StatusCodes.Status404NotFound);
 
-    var caps = device.Capabilities;
+    var caps = await PaperTrays.ForDeviceAsync(device, ctx.RequestAborted);
     if (device.IsPrintQueue && caps.PrintPaperSizes is null)
         caps = caps with { PrintPaperSizes = await queueSizes.QueryAsync(device, ctx.RequestAborted) };
     return Results.Json(DeviceMapping.ToCapabilities(caps), OtpJsonContext.Default.CapabilitiesDto);
