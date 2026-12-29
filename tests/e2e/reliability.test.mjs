@@ -541,11 +541,45 @@ test('Mock Agent reliability', async t => {
       await waitStatus(client, await client.scan({ deviceId: 'mock-scanner', mockPages: 1 }), 'completed');
     });
 
+    await t.test('tracking is read-only, job-specific and never assumes uncertain output succeeded', async () => {
+      const options = {deviceId: 'mock-printer'};
+      const a = await waitStatus(client, await client.print(pdf, options, 'track-first'), 'completed');
+      const b = await waitStatus(client, await client.print(pdf, options, 'track-second'), 'completed');
+      const jobs = await client.jobs('print');
+      const results = await Promise.all([a,b,a,b].map(job => client.printTracking(job.jobId)));
+      for (const [index, result] of results.entries()) {
+        assert.equal(result.jobId, index % 2 ? b.jobId : a.jobId);
+        assert.equal(result.source, 'mock');
+        assert.equal(result.state, 'completed');
+        assert.ok(result.externalJobId);
+        assert.ok(Number.isFinite(Date.parse(result.observedAt)));
+        assert.ok(Array.isArray(result.reasons));
+      }
+      assert.notEqual(results[0].externalJobId, results[1].externalJobId);
+      assert.equal(results[0].externalJobId, results[2].externalJobId);
+      assert.equal((await client.print(pdf, options, 'track-first')).jobId, a.jobId);
+      assert.equal((await client.jobs('print')).length, jobs.length);
+      assert.equal((await client.job('print', a.jobId)).status, 'completed');
+      await client.deleteJob('print', b.jobId);
+      await assert.rejects(client.printTracking(b.jobId), {status:404});
+      const scan = await waitStatus(client, await client.scan({deviceId:'mock-scanner', mockPages:1}), 'completed');
+      await assert.rejects(client.printTracking(scan.jobId), {status:404});
+      const unknown = await waitStatus(client, await client.print(pdf, {...options, mockScenario:'unknown'}), 'unknown');
+      assert.ok(['unknown', 'unavailable'].includes((await client.printTracking(unknown.jobId)).state));
+      assert.equal((await client.job('print', unknown.jobId)).status, 'unknown');
+    });
+
     await t.test('kill Agent during paused print and verify no replay after restart', async () => {
+      const finished = await waitStatus(client, await client.print(pdf, {deviceId:'mock-printer'}), 'completed');
+      const before = await client.printTracking(finished.jobId);
       const paused = await waitStatus(client, await client.print(pdf, print, 'restart'), 'paused');
+      assert.notEqual((await client.printTracking(paused.jobId)).state, 'completed');
       const count = (await client.jobs('print')).length;
       await agent.stop();
       agent = await startAgent(dir);
+      const after = await agent.client.printTracking(finished.jobId);
+      assert.equal(after.externalJobId, before.externalJobId);
+      assert.equal(after.state, 'completed');
       const replay = await agent.client.print(pdf, print, 'restart');
       assert.equal(replay.jobId, paused.jobId);
       assert.equal(replay.status, 'unknown');

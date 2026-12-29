@@ -17,6 +17,7 @@ once a `v*` GitHub Release exists. Until then, treat `main` as unreleased.
 - Production Agent hides mock devices (`OTP_MOCK=1` or Development to list them).
 - Docs: README, overview, building, FAQ treat GUI and headless as equal run modes of `OpenTwainPrint.Agent` (browser console always available; closing the window does not stop jobs; headless is not a Windows service).
 - Delete finished job history: `POST /api/v1/{scan|print}/jobs/{jobId}/purge`; desktop and console show **删除** on completed / cancelled / failed rows.
+- Device-level print tracking: `GET /api/v1/print/jobs/{jobId}/tracking`, TS `printTracking`, .NET `GetPrintTrackingAsync`; Web/Desktop **跟踪出纸** on the selected print job only.
 
 ### Changed
 

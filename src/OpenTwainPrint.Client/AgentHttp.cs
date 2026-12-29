@@ -143,6 +143,11 @@ internal sealed class AgentHttp(HttpClient http)
         return await ReadAsync<CalibrationDto>(request, token).ConfigureAwait(false);
     }
 
+    public Task<PrintTrackingDto> PrintTrackingAsync(string jobId, CancellationToken token) =>
+        ReadAsync<PrintTrackingDto>(new HttpRequestMessage(
+            HttpMethod.Get,
+            Loopback.ApiPrefix + "/print/jobs/" + Uri.EscapeDataString(jobId) + "/tracking"), token);
+
     public async Task<JobDto> ResumePrintAsync(string jobId, CancellationToken token)
     {
         var row = await ReadAsync<JobDto>(new HttpRequestMessage(

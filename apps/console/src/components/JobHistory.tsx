@@ -10,6 +10,12 @@ import type { ConsoleStore } from "../hooks/useConsole";
 import { formatJobStatus, isActiveStatus, isTerminalStatus } from "../lib/jobs";
 import { jobProgressLine } from "../lib/deviceStatus";
 import { jobStatusDetail } from "../lib/mockScenarios";
+import {
+  isPrintTrackingFault,
+  printJobStatusLabel,
+  printTrackingDetails,
+  printTrackingSummary,
+} from "../lib/printTracking";
 import "./history.css";
 
 const PAGE_SIZE = 5;
@@ -115,7 +121,8 @@ const HistoryRowItem: Component<{
   const job = () => props.row.job;
 
   const selected = () =>
-    kind() === "scan" && props.c.selectedScanJobId() === job().jobId;
+    (kind() === "scan" && props.c.selectedScanJobId() === job().jobId) ||
+    (kind() === "print" && props.c.selectedPrintJobId?.() === job().jobId);
 
   const cancelBusy = () => props.c.busy() === `cancel-${job().jobId}`;
   const deleteBusy = () => props.c.busy() === `delete-${job().jobId}`;
@@ -134,12 +141,20 @@ const HistoryRowItem: Component<{
 
   const canPreview = () => kind() === "scan" && job().pageCount > 0;
   const progressLabel = () => jobProgressLine(job());
+  const trackingOpen = () =>
+    kind() === "print" && selected() && !props.c.printTrackingCollapsed?.();
+  const tracking = () => (trackingOpen() ? props.c.printTracking?.() ?? null : null);
   const extraNote = () => {
+    if (tracking()) return "";
     const progress = progressLabel();
     const note = statusNote();
     if (progress && note) return `${progress} · ${note}`;
     return progress || note;
   };
+  const statusText = () =>
+    kind() === "print"
+      ? printJobStatusLabel(job().status, tracking())
+      : formatJobStatus(job().status);
 
   const detailLabel = () => {
     if (kind() === "print") return "PDF";
@@ -180,7 +195,7 @@ const HistoryRowItem: Component<{
             aria-hidden="true"
           />
           <span class="jh-status-text">
-            <span>{formatJobStatus(job().status)}</span>
+            <span>{statusText()}</span>
             <Show when={extraNote()}>
               {(note) => <span class="jh-status-note">· {note()}</span>}
             </Show>
@@ -196,6 +211,15 @@ const HistoryRowItem: Component<{
           >
             <span class="jh-link-long">查看预览</span>
             <span class="jh-link-short">预览</span>
+          </button>
+        </Show>
+        <Show when={kind() === "print"}>
+          <button
+            type="button"
+            class="jh-link"
+            onClick={() => props.c.selectPrintJob?.(job().jobId)}
+          >
+            跟踪出纸
           </button>
         </Show>
         <Show when={pausedPrint()}>
@@ -229,6 +253,38 @@ const HistoryRowItem: Component<{
           </button>
         </Show>
       </div>
+      <Show when={tracking()}>
+        {(snapshot) => (
+          <div
+            class="jh-tracking"
+            classList={{ "jh-tracking--fault": isPrintTrackingFault(snapshot()) }}
+            role="status"
+          >
+            <div class="jh-tracking-summary">{printTrackingSummary(snapshot())}</div>
+            <ul class="jh-tracking-list">
+              <For each={printTrackingDetails(snapshot())}>
+                {(line) => <li>{line}</li>}
+              </For>
+            </ul>
+            <div class="jh-tracking-actions">
+              <button
+                type="button"
+                class="jh-link"
+                onClick={() => void props.c.refreshPrintTracking?.()}
+              >
+                刷新出纸
+              </button>
+              <button
+                type="button"
+                class="jh-link"
+                onClick={() => props.c.collapsePrintTracking?.()}
+              >
+                收起
+              </button>
+            </div>
+          </div>
+        )}
+      </Show>
     </li>
   );
 };

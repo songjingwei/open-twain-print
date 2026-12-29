@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace OpenTwainPrint.Core;
 
 internal sealed class MacPdfPrinter(string queueName, string status, DeviceCapabilities caps, CupsPrinterOptions cupsOptions)
-    : IPrinterAdapter
+    : ITrackedPrinterAdapter
 {
     private const string DefaultTray = "default";
 
@@ -31,7 +31,8 @@ internal sealed class MacPdfPrinter(string queueName, string status, DeviceCapab
         {
             DiscoveryOnly = false,
             Capabilities = caps,
-            Printer = new MacPdfPrinter(queue.Name, queue.Status, caps, cupsOptions)
+            Printer = new MacPdfPrinter(queue.Name, queue.Status, caps, cupsOptions),
+            PrintTracker = PrintJobTrackerRouter.Cups
         };
     }
 
@@ -41,13 +42,19 @@ internal sealed class MacPdfPrinter(string queueName, string status, DeviceCapab
         string queueName,
         PrintRequest options,
         CupsPrinterOptions cupsOptions,
-        string pdfPath)
+        string pdfPath,
+        string? title = null)
     {
         var args = new List<string>
         {
             "-d", queueName,
             "-n", options.Copies.ToString(CultureInfo.InvariantCulture)
         };
+        if (!string.IsNullOrEmpty(title))
+        {
+            args.Add("-t");
+            args.Add(title);
+        }
 
         var sizeKey = $"{options.MediaSize.WidthMm.ToString(CultureInfo.InvariantCulture)}x{options.MediaSize.HeightMm.ToString(CultureInfo.InvariantCulture)}";
         if (cupsOptions.MediaTokenBySizeKey.TryGetValue(sizeKey, out var mediaToken))
@@ -115,12 +122,30 @@ internal sealed class MacPdfPrinter(string queueName, string status, DeviceCapab
     public Task PrintAsync(JsonElement request, string pdfPath, Func<string, Task> pauseAsync, CancellationToken cancellationToken) =>
         PrintAsync(request, pdfPath, pauseAsync, NullProgress.Instance, cancellationToken);
 
-    public async Task PrintAsync(
+    public Task PrintAsync(
         JsonElement request,
         string pdfPath,
         Func<string, Task> pauseAsync,
         IProgress<JobProgress> progress,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) =>
+        PrintCoreAsync(request, pdfPath, pauseAsync, progress, cancellationToken, null);
+
+    public Task PrintAsync(
+        JsonElement request,
+        string pdfPath,
+        Func<string, Task> pauseAsync,
+        IProgress<JobProgress> progress,
+        CancellationToken cancellationToken,
+        PrintExecutionContext tracking) =>
+        PrintCoreAsync(request, pdfPath, pauseAsync, progress, cancellationToken, tracking);
+
+    private async Task PrintCoreAsync(
+        JsonElement request,
+        string pdfPath,
+        Func<string, Task> pauseAsync,
+        IProgress<JobProgress> progress,
+        CancellationToken cancellationToken,
+        PrintExecutionContext? tracking)
     {
         var options = RequestValidation.GetPrintOptions(request, caps);
         if (status is "offline" or "error" or "paused")
@@ -134,7 +159,8 @@ internal sealed class MacPdfPrinter(string queueName, string status, DeviceCapab
         ValidatePdfHeader(pdfPath);
         progress.Report(new(JobProgressStages.Submitting, 0, null));
 
-        var lpArgs = BuildLpArguments(queueName, options, cupsOptions, pdfPath);
+        var title = tracking is null ? null : PrintJobIdentity.DocumentName(tracking.JobId);
+        var lpArgs = BuildLpArguments(queueName, options, cupsOptions, pdfPath, title);
         var startInfo = new ProcessStartInfo("lp")
         {
             RedirectStandardOutput = true,
@@ -164,7 +190,7 @@ internal sealed class MacPdfPrinter(string queueName, string status, DeviceCapab
         }
 
         var stderr = (await stderrTask.ConfigureAwait(false)).Trim();
-        _ = await stdoutTask.ConfigureAwait(false);
+        var stdout = await stdoutTask.ConfigureAwait(false);
 
         if (process.ExitCode != 0)
         {
@@ -176,6 +202,12 @@ internal sealed class MacPdfPrinter(string queueName, string status, DeviceCapab
                 409,
                 code,
                 string.IsNullOrEmpty(stderr) ? "macOS CUPS lp command failed." : $"CUPS print failed: {stderr}");
+        }
+        if (tracking is not null && PrintJobIdentity.ParseLpJobId(stdout) is { } cupsId)
+        {
+            tracking.Observation = new NativeJobObservation(
+                PrintJobSources.Cups, cupsId, title!, PrintTrackingStates.Pending,
+                ["submitted"], null, null, null, null, DateTimeOffset.UtcNow, Live: false);
         }
         progress.Report(new(JobProgressStages.Submitted, 0, null));
     }

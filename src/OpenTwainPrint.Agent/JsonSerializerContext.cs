@@ -13,6 +13,7 @@ namespace OpenTwainPrint.Agent;
 [JsonSerializable(typeof(DeviceTrayTelemetry))]
 [JsonSerializable(typeof(DeviceSupplyTelemetry))]
 [JsonSerializable(typeof(JobProgress))]
+[JsonSerializable(typeof(PrintJobTracking))]
 [JsonSerializable(typeof(CapabilitiesDto))]
 [JsonSerializable(typeof(HealthDto))]
 [JsonSerializable(typeof(VersionDto))]

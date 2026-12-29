@@ -101,6 +101,46 @@ public sealed class DeviceSupplyTelemetryDto
     public double? Percent { get; init; }
 }
 
+public static class PrintTrackingSources
+{
+    public const string Windows = "windows";
+    public const string Ipp = "ipp";
+    public const string Cups = "cups";
+    public const string Mock = "mock";
+    public const string None = "none";
+}
+
+public static class PrintTrackingStates
+{
+    public const string Pending = "pending";
+    public const string Processing = "processing";
+    public const string Stopped = "stopped";
+    public const string Completed = "completed";
+    public const string Cancelled = "cancelled";
+    public const string Aborted = "aborted";
+    public const string Unknown = "unknown";
+    public const string Unavailable = "unavailable";
+}
+
+public sealed class PrintTrackingDto
+{
+    public required string JobId { get; init; }
+    public required string Source { get; init; }
+    public string? ExternalJobId { get; init; }
+    public required string State { get; init; }
+    public string[] Reasons { get; init; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public int? ImpressionsCompleted { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public int? ImpressionsTotal { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public int? SheetsCompleted { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public int? SheetsTotal { get; init; }
+    public DateTimeOffset ObservedAt { get; init; }
+    public bool Live { get; init; }
+}
+
 public sealed class DeviceTelemetryDto
 {
     public DateTimeOffset ObservedAt { get; init; }

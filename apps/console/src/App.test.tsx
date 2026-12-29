@@ -299,11 +299,62 @@ it("keeps job progress next to jam, out-of-paper and resume actions", () => {
     expect(print?.textContent).toContain("缺纸");
     const resume = [...print!.querySelectorAll("button")].find((button) => button.textContent?.includes("补纸继续"));
     expect(resume).toBeDefined();
+    expect([...print!.querySelectorAll("button")].some((button) => button.textContent === "跟踪出纸")).toBe(true);
+    expect(print?.querySelector(".jh-tracking")).toBeNull();
     resume!.click();
     expect(resumePrint).toHaveBeenCalledExactlyOnceWith(paused.jobId);
     const unknownRow = rows.find((row) => row.textContent?.includes("正在提交（页数未知）"));
     expect(unknownRow?.textContent).toContain("请勿重复提交");
     expect(unknownRow?.textContent).not.toContain("补纸继续");
+  } finally {
+    dispose();
+  }
+});
+
+it("puts print tracking on a full-width row and labels agent completion as submitted", () => {
+  window.location.hash = "";
+  const mock = { deviceId: "mock-printer", name: "Mock printer", status: "online", mock: true, canPrint: true };
+  const job: Job = {
+    jobId: "p1", kind: "print", deviceId: mock.deviceId, status: "completed", pageCount: 0,
+    revision: 4, createdAt: "2026-01-02T00:00:00Z",
+    progress: { stage: "submitted", current: 3, total: null },
+  };
+  const tracking = {
+    jobId: "p1", source: "ipp" as const, externalJobId: "123", state: "stopped" as const,
+    reasons: ["media-jam-error"], impressionsCompleted: 3, impressionsTotal: 7,
+    sheetsCompleted: 1, sheetsTotal: 4, observedAt: "2026-01-02T00:00:01Z", live: true,
+  };
+  const collapsePrintTracking = vi.fn();
+  vi.mocked(useConsole).mockReturnValue({
+    ...updateMocks,
+    mode: () => "print", setMode: vi.fn(),
+    device: () => mock, devices: () => [mock], availableDevices: () => [mock],
+    selectDevice: vi.fn(), refreshingDevices: () => false,
+    serviceOk: () => true, serviceMode: () => "mock", wsState: () => "connected",
+    busy: () => null, error: () => null, lastRefreshAt: () => null,
+    capabilities: () => null, selectedScanJobId: () => null, selectedPrintJobId: () => job.jobId,
+    printTracking: () => tracking, printTrackingCollapsed: () => false,
+    pages: () => [], previewUrls: () => ({}), collapsePrintTracking,
+    refreshPrintTracking: vi.fn(), selectPrintJob: vi.fn(), cancelJob: vi.fn(), deleteJob: vi.fn(),
+    scanJobs: () => [], printJobs: () => [job],
+  } as unknown as ConsoleStore);
+
+  const dispose = render(() => <App />, document.body);
+  try {
+    document.querySelectorAll<HTMLButtonElement>(".ofc-navBtn")[2]!.click();
+    const row = document.querySelector(".jh-row")!;
+    const trackingBox = row.querySelector(".jh-tracking")!;
+    expect(row.textContent).toContain("已提交");
+    expect(row.querySelector(".jh-col-status")?.textContent).not.toContain("已完成");
+    expect(trackingBox.textContent).toContain("已停止");
+    expect(trackingBox.classList.contains("jh-tracking--fault")).toBe(true);
+    expect(getComputedStyle(trackingBox).gridArea === "tracking" || trackingBox.className).toContain("jh-tracking");
+    const collapse = [...trackingBox.querySelectorAll("button")].find((button) => button.textContent === "收起");
+    expect(collapse).toBeDefined();
+    collapse!.click();
+    expect(collapsePrintTracking).toHaveBeenCalledTimes(1);
+    const actions = row.querySelector(".jh-col-actions")!;
+    expect(actions.compareDocumentPosition(trackingBox) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   } finally {
     dispose();
   }

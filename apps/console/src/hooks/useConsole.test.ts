@@ -1,5 +1,5 @@
 import { createRoot } from "solid-js";
-import { OtpError, type Capabilities, type Device } from "@open-twain-print/sdk";
+import { OtpError, type Capabilities, type Device, type Job, type PrintTracking } from "@open-twain-print/sdk";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEVICE_STATUS_POLL_MS, useConsole } from "./useConsole";
 
@@ -7,10 +7,13 @@ const client = vi.hoisted(() => ({
   health: vi.fn(async () => ({ status: "ok", mode: "mock" })),
   version: vi.fn(async () => ({ version: "0.1.0", platform: "win-x64", flavor: "full" })),
   watch: vi.fn(() => () => {}),
-  jobs: vi.fn(async () => []),
+  jobs: vi.fn<(kind: string) => Promise<Job[]>>(async () => []),
   discover: vi.fn<() => Promise<Device[]>>(),
   devices: vi.fn<() => Promise<Device[]>>(),
   deviceStatus: vi.fn(async (id: string): Promise<Device> => ({ deviceId: id, name: id, status: "online" })),
+  printTracking: vi.fn<(id: string) => Promise<PrintTracking>>(async () => {
+    throw new Error("printTracking not stubbed");
+  }),
   scan: vi.fn(),
   print: vi.fn(),
   pages: vi.fn(async () => []),
@@ -280,6 +283,112 @@ describe("device status polling", () => {
       await Promise.resolve();
       await vi.waitFor(() => expect(c.deviceStatus()?.telemetry?.live).toBe(false));
       expect(c.device()?.status).toBe("online");
+    } finally {
+      dispose();
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("print tracking polling", () => {
+  it("polls only the selected print job and ignores late snapshots", async () => {
+    vi.useFakeTimers();
+    client.printTracking.mockImplementation(async (id: string) => ({
+      jobId: id, source: "windows", externalJobId: "1", state: "unavailable",
+      reasons: [], impressionsCompleted: null, impressionsTotal: null,
+      sheetsCompleted: null, sheetsTotal: null,
+      observedAt: "2026-01-01T00:00:02.000Z", live: false,
+    }));
+    const { c, dispose } = createRoot((dispose) => ({ c: useConsole(), dispose }));
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      c.selectPrintJob("p-new");
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(client.printTracking).toHaveBeenCalledWith("p-new");
+      const afterFirst = client.printTracking.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(2499);
+      expect(client.printTracking).toHaveBeenCalledTimes(afterFirst);
+      await vi.advanceTimersByTimeAsync(1);
+      await Promise.resolve();
+      expect(client.printTracking.mock.calls.at(-1)?.[0]).toBe("p-new");
+      c.selectPrintJob("p-other");
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(client.printTracking).toHaveBeenCalledWith("p-other");
+    } finally {
+      dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops after 404 from an old Agent", async () => {
+    vi.useFakeTimers();
+    client.printTracking.mockRejectedValue(new OtpError(404, "http.404", "missing"));
+    const { c, dispose } = createRoot((dispose) => ({ c: useConsole(), dispose }));
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      c.selectPrintJob("legacy-print");
+      await Promise.resolve();
+      await Promise.resolve();
+      await vi.waitFor(() => expect(c.printTracking()?.state).toBe("unavailable"));
+      const after = client.printTracking.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(client.printTracking).toHaveBeenCalledTimes(after);
+    } finally {
+      dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops polling when tracking is collapsed", async () => {
+    vi.useFakeTimers();
+    client.printTracking.mockImplementation(async (id: string) => ({
+      jobId: id, source: "ipp", externalJobId: "123", state: "stopped",
+      reasons: ["media-jam-error"], impressionsCompleted: 3, impressionsTotal: 7,
+      sheetsCompleted: 1, sheetsTotal: 4,
+      observedAt: "2026-01-01T00:00:02.000Z", live: true,
+    }));
+    const { c, dispose } = createRoot((dispose) => ({ c: useConsole(), dispose }));
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      c.selectPrintJob("p-jam");
+      await Promise.resolve();
+      await Promise.resolve();
+      await vi.waitFor(() => expect(c.printTracking()?.state).toBe("stopped"));
+      const after = client.printTracking.mock.calls.length;
+      c.collapsePrintTracking();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(client.printTracking).toHaveBeenCalledTimes(after);
+      expect(c.printTrackingCollapsed()).toBe(true);
+    } finally {
+      dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps polling consecutive unknown snapshots while the agent job is running", async () => {
+    vi.useFakeTimers();
+    client.jobs.mockImplementation(async (kind): Promise<Job[]> => kind === "print"
+      ? [{ jobId: "p-run", kind: "print", deviceId: "legacy", status: "running", revision: 1, pageCount: 0, createdAt: "2026-01-01T00:00:00Z" }]
+      : []);
+    client.printTracking.mockImplementation(async (id: string) => ({
+      jobId: id, source: "ipp", externalJobId: "9", state: "unknown",
+      reasons: [], impressionsCompleted: null, impressionsTotal: null,
+      sheetsCompleted: null, sheetsTotal: null,
+      observedAt: new Date().toISOString(), live: true,
+    }));
+    const { c, dispose } = createRoot((dispose) => ({ c: useConsole(), dispose }));
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      c.selectPrintJob("p-run");
+      await Promise.resolve();
+      await Promise.resolve();
+      await vi.waitFor(() => expect(c.printTracking()?.state).toBe("unknown"));
+      const afterFirst = client.printTracking.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(2500 * 5);
+      await Promise.resolve();
+      expect(client.printTracking.mock.calls.length).toBeGreaterThan(afterFirst + 3);
     } finally {
       dispose();
       vi.useRealTimers();

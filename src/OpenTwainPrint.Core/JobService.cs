@@ -303,6 +303,94 @@ public sealed class JobService
         RaiseChanged(new JobEvent(eventType, jobId, 0));
     }
 
+    public async Task<PrintJobTracking> GetPrintTrackingAsync(
+        string jobId, string subject = "", CancellationToken cancellationToken = default)
+    {
+        Job job;
+        PrintJobBinding? binding;
+        lock (_gate)
+        {
+            EnsureOwner(jobId, subject);
+            job = _repository.GetJob(JobKinds.Print, jobId)
+                ?? throw new JobException(404, "job.notFound", "Job was not found.");
+            binding = _repository.GetPrintBinding(jobId);
+        }
+
+        NativeJobObservation? live = null;
+        if (binding is not null)
+        {
+            try
+            {
+                var device = _devices.Find(job.DeviceId);
+                if (device?.PrintTracker is { } tracker)
+                    live = await tracker.QueryAsync(binding, device, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                live = null;
+            }
+        }
+
+        lock (_gate)
+        {
+            if (_repository.GetJob(JobKinds.Print, jobId) is null)
+                throw new JobException(404, "job.notFound", "Job was not found.");
+            var current = _repository.GetPrintBinding(jobId);
+            var snapshot = _repository.GetPrintSnapshot(jobId);
+            if (live is not null && current is not null && current == binding &&
+                live.Source == current.Source && live.ExternalJobId == current.ExternalJobId &&
+                live.Binding == current.Binding)
+            {
+                var persisted = _repository.TryPersistPrintObservation(jobId, live, current);
+                snapshot = _repository.GetPrintSnapshot(jobId);
+                if (snapshot is not null && snapshot.Source == current.Source &&
+                    snapshot.ExternalJobId == current.ExternalJobId)
+                    return ToTracking(jobId, snapshot, live: persisted && live.Live);
+            }
+
+            if (snapshot is not null && current is not null &&
+                snapshot.Source == current.Source && snapshot.ExternalJobId == current.ExternalJobId)
+            {
+                var cached = ToTracking(jobId, snapshot, live: false);
+                if (PrintTrackingStates.IsTerminal(cached.State)) return cached;
+                return cached with { State = PrintTrackingStates.Unknown, Reasons = ["unverified"] };
+            }
+
+            return new PrintJobTracking(
+                jobId,
+                current?.Source ?? PrintJobSources.None,
+                current?.ExternalJobId,
+                PrintTrackingStates.Unknown,
+                current is null ? ["unbound"] : ["unverified"],
+                null, null, null, null,
+                DateTimeOffset.UtcNow,
+                Live: false);
+        }
+    }
+
+    private void TryStorePrintObservation(string jobId, NativeJobObservation observation)
+    {
+        try
+        {
+            var binding = new PrintJobBinding(
+                jobId, observation.Source, observation.ExternalJobId, observation.Binding, null, observation.ObservedAt);
+            _repository.TryPersistPrintObservation(jobId, observation, writeBinding: binding);
+        }
+        catch (SqliteException)
+        {
+            // Tracking must not change print delivery.
+        }
+    }
+
+    private static PrintJobTracking ToTracking(string jobId, PrintJobSnapshot snapshot, bool live) =>
+        new(jobId, snapshot.Source, snapshot.ExternalJobId, snapshot.State, PrintTrackingJson.Reasons(snapshot.ReasonsJson),
+            snapshot.ImpressionsCompleted, snapshot.ImpressionsTotal,
+            snapshot.SheetsCompleted, snapshot.SheetsTotal, snapshot.ObservedAt, live);
+
     public Page[] Pages(string jobId, string subject = "")
     {
         lock (_gate)
@@ -625,12 +713,29 @@ public sealed class JobService
                 // Progress persistence is best effort and cannot affect the printer handoff.
             }
         });
-        await printer.PrintAsync(
-            request,
-            pdfPath,
-            errorCode => PausePrintAsync(pending.JobId, errorCode, mockTray, token),
-            progress,
-            token).ConfigureAwait(false);
+        var tracking = new PrintExecutionContext(pending.JobId);
+        if (printer is ITrackedPrinterAdapter tracked)
+        {
+            await tracked.PrintAsync(
+                request,
+                pdfPath,
+                errorCode => PausePrintAsync(pending.JobId, errorCode, mockTray, token),
+                progress,
+                token,
+                tracking).ConfigureAwait(false);
+        }
+        else
+        {
+            await printer.PrintAsync(
+                request,
+                pdfPath,
+                errorCode => PausePrintAsync(pending.JobId, errorCode, mockTray, token),
+                progress,
+                token).ConfigureAwait(false);
+        }
+
+        if (tracking.Observation is { } observation)
+            TryStorePrintObservation(pending.JobId, observation);
 
         Job? completed;
         try

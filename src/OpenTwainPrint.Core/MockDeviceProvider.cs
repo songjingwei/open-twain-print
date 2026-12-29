@@ -36,6 +36,7 @@ public sealed class MockDeviceProvider : IDeviceProvider
 
         var scanner = new MockScannerAdapter(capabilities);
         var printer = new MockPrinterAdapter(capabilities);
+        var tracker = printer.Tracker;
 
         _devices = [
             new(DefaultDeviceId, "模拟复合机", "online", true, capabilities,
@@ -43,7 +44,8 @@ public sealed class MockDeviceProvider : IDeviceProvider
             {
                 MockState = new MockDeviceState(FeederHasPaper: true, AcceptingJobs: true,
                     Trays: [new("tray-1", "Tray 1", true, 200, 550), new("byPassTray", "Bypass", true, null, 100)],
-                    Supplies: [new("Black", 80)], QueueDepth: 0)
+                    Supplies: [new("Black", 80)], QueueDepth: 0),
+                PrintTracker = tracker
             },
             new(ScannerId, "模拟 ADF 扫描仪", "online", true,
                 capabilities with { PaperTrays = [], MockPrintScenarios = null, PrintOptions = null, PrintPaperSizes = null },
@@ -60,7 +62,8 @@ public sealed class MockDeviceProvider : IDeviceProvider
                 null, printer, ConnectionType: "virtual")
             {
                 MockState = new MockDeviceState(AcceptingJobs: true,
-                    Trays: [new("tray-1", "Tray 1", true, 100, 550)], Supplies: [new("Cyan", null)], QueueDepth: 0)
+                    Trays: [new("tray-1", "Tray 1", true, 100, 550)], Supplies: [new("Cyan", null)], QueueDepth: 0),
+                PrintTracker = tracker
             },
         ];
     }
@@ -106,19 +109,39 @@ internal sealed class MockScannerAdapter(DeviceCapabilities capabilities) : ISca
     }
 }
 
-internal sealed class MockPrinterAdapter(DeviceCapabilities capabilities) : IPrinterAdapter
+internal sealed class MockPrinterAdapter(DeviceCapabilities capabilities) : ITrackedPrinterAdapter
 {
+    internal MockPrintJobTracker Tracker { get; } = new();
+
     public void Validate(JsonElement request) => _ = RequestValidation.GetPrintOptions(request, capabilities);
 
     public Task PrintAsync(JsonElement request, string pdfPath, Func<string, Task> pauseAsync, CancellationToken cancellationToken) =>
         PrintAsync(request, pdfPath, pauseAsync, NullProgress.Instance, cancellationToken);
 
-    public async Task PrintAsync(
+    public Task PrintAsync(
         JsonElement request,
         string pdfPath,
         Func<string, Task> pauseAsync,
         IProgress<JobProgress> progress,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) =>
+        PrintCoreAsync(request, pdfPath, pauseAsync, progress, cancellationToken, null);
+
+    public Task PrintAsync(
+        JsonElement request,
+        string pdfPath,
+        Func<string, Task> pauseAsync,
+        IProgress<JobProgress> progress,
+        CancellationToken cancellationToken,
+        PrintExecutionContext tracking) =>
+        PrintCoreAsync(request, pdfPath, pauseAsync, progress, cancellationToken, tracking);
+
+    private async Task PrintCoreAsync(
+        JsonElement request,
+        string pdfPath,
+        Func<string, Task> pauseAsync,
+        IProgress<JobProgress> progress,
+        CancellationToken cancellationToken,
+        PrintExecutionContext? tracking)
     {
         _ = pdfPath;
         var options = RequestValidation.GetPrintOptions(request, capabilities);
@@ -138,6 +161,51 @@ internal sealed class MockPrinterAdapter(DeviceCapabilities capabilities) : IPri
         {
             await pauseAsync(JobErrorCodes.DeviceOutOfPaper).ConfigureAwait(false);
         }
+        if (tracking is not null)
+            tracking.Observation = Tracker.Complete(tracking.JobId);
         progress.Report(new(JobProgressStages.Submitted, 0, null));
+    }
+}
+
+internal sealed class MockPrintJobTracker : IPrintJobTracker
+{
+    private readonly object _gate = new();
+    private readonly Dictionary<string, NativeJobObservation> _jobs = new(StringComparer.Ordinal);
+
+    internal NativeJobObservation Complete(string jobId)
+    {
+        NativeJobObservation observation;
+        lock (_gate)
+        {
+            var id = jobId;
+            observation = new NativeJobObservation(
+                PrintJobSources.Mock,
+                id,
+                PrintJobIdentity.DocumentName(jobId),
+                PrintTrackingStates.Completed,
+                [],
+                null,
+                null,
+                null,
+                null,
+                DateTimeOffset.UtcNow,
+                Live: true);
+            _jobs[id] = observation;
+        }
+        return observation;
+    }
+
+    public Task<NativeJobObservation?> QueryAsync(
+        PrintJobBinding binding, DeviceAdapter? device, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (_gate)
+        {
+            if (binding.ExternalJobId is null || !_jobs.TryGetValue(binding.ExternalJobId, out var observation))
+                return Task.FromResult<NativeJobObservation?>(null);
+            if (!string.Equals(observation.Binding, binding.Binding, StringComparison.Ordinal))
+                return Task.FromResult<NativeJobObservation?>(null);
+            return Task.FromResult<NativeJobObservation?>(observation with { ObservedAt = DateTimeOffset.UtcNow, Live = true });
+        }
     }
 }

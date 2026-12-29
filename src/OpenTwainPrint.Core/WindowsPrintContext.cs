@@ -40,16 +40,17 @@ internal sealed class WindowsPrintContext : IDisposable
             (int)Math.Round(options.OffsetMm.Y * y) - GetDeviceCaps(_dc, offsetY), width, height);
     }
 
-    public void Submit(PdfPrintPages pdf, PrintRequest options, CancellationToken token, string? outputFile = null) =>
+    public int Submit(PdfPrintPages pdf, PrintRequest options, CancellationToken token, string? outputFile = null) =>
         Submit(pdf, options, NullProgress.Instance, token, outputFile);
 
-    public void Submit(PdfPrintPages pdf, PrintRequest options, IProgress<JobProgress> progress, CancellationToken token, string? outputFile = null)
+    public int Submit(PdfPrintPages pdf, PrintRequest options, IProgress<JobProgress> progress, CancellationToken token, string? outputFile = null, string? documentName = null)
     {
         var target = Layout(options);
-        var info = new DocInfo { Size = Marshal.SizeOf<DocInfo>(), Name = "OpenTwainPrint", Output = outputFile };
+        var info = new DocInfo { Size = Marshal.SizeOf<DocInfo>(), Name = documentName ?? "OpenTwainPrint", Output = outputFile };
         var header = new BitmapHeader { Size = 40, Width = pdf.Width, Height = -pdf.Height, Planes = 1, Bits = 32 };
         token.ThrowIfCancellationRequested();
-        if (StartDocW(_dc, ref info) <= 0) throw Unavailable();
+        var jobId = StartDocW(_dc, ref info);
+        if (jobId <= 0) throw Unavailable();
         try
         {
             for (var page = 0; page < pdf.Count; page++)
@@ -65,6 +66,12 @@ internal sealed class WindowsPrintContext : IDisposable
                 progress.Report(new(JobProgressStages.Spooling, page + 1, pdf.Count));
             }
             if (EndDoc(_dc) <= 0) throw Unavailable();
+            return jobId;
+        }
+        catch (JobException)
+        {
+            AbortDoc(_dc);
+            throw;
         }
         catch
         {

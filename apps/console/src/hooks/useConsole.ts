@@ -6,6 +6,7 @@ import {
   type Job,
   type JobEvent,
   type Page,
+  type PrintTracking,
 } from "@open-twain-print/sdk";
 import { PreviewStore } from "../lib/preview";
 import {
@@ -23,9 +24,15 @@ import {
   type ConsoleScanOptions,
   type RawCapabilities,
 } from "../lib/mockScenarios";
+import {
+  isNewerPrintTracking,
+  PRINT_TRACKING_POLL_MS,
+  shouldStopPrintTrackingPoll,
+} from "../lib/printTracking";
 
 const POLL_MS = 2500;
 export const DEVICE_STATUS_POLL_MS = 4000;
+export { PRINT_TRACKING_POLL_MS };
 const SELECTED_SCAN = "otp.selectedScan";
 
 /** UI-normalized device capabilities (defaults for optional API fields). */
@@ -147,6 +154,9 @@ export function useConsole() {
   const [scanJobs, setScanJobs] = createSignal<Job[]>([]);
   const [printJobs, setPrintJobs] = createSignal<Job[]>([]);
   const [selectedScanJobId, setSelectedScanJobId] = createSignal<string | null>(null);
+  const [selectedPrintJobId, setSelectedPrintJobId] = createSignal<string | null>(null);
+  const [printTracking, setPrintTracking] = createSignal<PrintTracking | null>(null);
+  const [printTrackingCollapsed, setPrintTrackingCollapsed] = createSignal(false);
   const [pages, setPages] = createSignal<Page[]>([]);
   const [previewUrls, setPreviewUrls] = createSignal<Record<string, string>>({});
   const [busy, setBusy] = createSignal<string | null>(null);
@@ -165,6 +175,11 @@ export function useConsole() {
   let pollTimer: ReturnType<typeof setInterval> | undefined;
   let statusTimer: ReturnType<typeof setTimeout> | undefined;
   let statusGen = 0;
+  let trackingTimer: ReturnType<typeof setTimeout> | undefined;
+  let trackingGen = 0;
+  let trackingInFlight = false;
+  let trackingUnsupported = false;
+  let trackingSoftFailures = 0;
   let unwatch: (() => void) | undefined;
 
   function clearError() {
@@ -430,6 +445,8 @@ export function useConsole() {
         const saved = sessionStorage.getItem(SELECTED_SCAN);
         if (saved && scan.some((job) => job.jobId === saved)) selectScanJob(saved);
       }
+      const tracked = selectedPrintJobId();
+      if (tracked && !print.some((job) => job.jobId === tracked)) selectPrintJob(null);
     } catch (e) {
       if (gen === jobsOpGen) setUserError(e);
     }
@@ -441,6 +458,7 @@ export function useConsole() {
       if (selectedScanJobId() === jobId) selectScanJob(null);
     } else {
       setPrintJobs((list) => list.filter((j) => j.jobId !== jobId));
+      if (selectedPrintJobId() === jobId) selectPrintJob(null);
     }
   }
 
@@ -558,9 +576,14 @@ export function useConsole() {
     unwatch?.();
     stopPolling();
     statusGen += 1;
+    trackingGen += 1;
     if (statusTimer !== undefined) {
       clearTimeout(statusTimer);
       statusTimer = undefined;
+    }
+    if (trackingTimer !== undefined) {
+      clearTimeout(trackingTimer);
+      trackingTimer = undefined;
     }
     previews.clear();
   });
@@ -614,6 +637,7 @@ export function useConsole() {
       const job = await client.print(pdf, request, key);
       sessionStorage.removeItem(pending);
       setPrintJobs((list) => mergeJobList(list, [job]));
+      selectPrintJob(job.jobId);
       startPolling();
     } catch (e) {
       if (submitted && (!(e instanceof OtpError) || e.status >= 500)) {
@@ -672,6 +696,7 @@ export function useConsole() {
     try {
       const job = await client.resumePrint(jobId);
       setPrintJobs((list) => mergeJobList(list, [job]));
+      selectPrintJob(job.jobId);
       startPolling();
     } catch (e) {
       setUserError(e);
@@ -679,6 +704,116 @@ export function useConsole() {
       setBusy((b) => releaseBusy(b, token));
     }
   }
+
+  function markTrackingStale() {
+    setPrintTracking((prev) => {
+      if (!prev || !prev.live) return prev;
+      return { ...prev, live: false };
+    });
+  }
+
+  function resetTrackingSession() {
+    trackingGen += 1;
+    trackingInFlight = false;
+    trackingUnsupported = false;
+    trackingSoftFailures = 0;
+    setPrintTrackingCollapsed(false);
+    if (trackingTimer !== undefined) {
+      clearTimeout(trackingTimer);
+      trackingTimer = undefined;
+    }
+  }
+
+  function selectPrintJob(jobId: string | null) {
+    if (jobId === selectedPrintJobId()) {
+      if (jobId && printTrackingCollapsed()) {
+        setPrintTrackingCollapsed(false);
+        return;
+      }
+      if (jobId) void refreshPrintTracking();
+      return;
+    }
+    resetTrackingSession();
+    setSelectedPrintJobId(jobId);
+    setPrintTracking(null);
+  }
+
+  function collapsePrintTracking() {
+    setPrintTrackingCollapsed(true);
+  }
+
+  async function refreshPrintTracking() {
+    const id = selectedPrintJobId();
+    if (!id || disposed || trackingInFlight || trackingUnsupported) return;
+    trackingInFlight = true;
+    const gen = trackingGen;
+    try {
+      const snapshot = await client.printTracking(id);
+      if (disposed || gen !== trackingGen || selectedPrintJobId() !== id) return;
+      if (snapshot.jobId && snapshot.jobId !== id) return;
+      trackingSoftFailures = snapshot.state === "unknown" ? trackingSoftFailures + 1 : 0;
+      setPrintTracking((prev) => (isNewerPrintTracking(snapshot, prev) ? snapshot : prev));
+    } catch (err) {
+      if (disposed || gen !== trackingGen || selectedPrintJobId() !== id) return;
+      if (err instanceof OtpError && (err.status === 404 || err.status === 405)) {
+        trackingUnsupported = true;
+        setPrintTracking({
+          jobId: id,
+          source: "none",
+          externalJobId: null,
+          state: "unavailable",
+          reasons: [],
+          impressionsCompleted: null,
+          impressionsTotal: null,
+          sheetsCompleted: null,
+          sheetsTotal: null,
+          observedAt: new Date().toISOString(),
+          live: false,
+        });
+        return;
+      }
+      trackingSoftFailures += 1;
+      markTrackingStale();
+    } finally {
+      if (gen === trackingGen) trackingInFlight = false;
+    }
+  }
+
+  createEffect(() => {
+    const id = selectedPrintJobId();
+    const collapsed = printTrackingCollapsed();
+    const gen = ++trackingGen;
+    if (trackingTimer !== undefined) {
+      clearTimeout(trackingTimer);
+      trackingTimer = undefined;
+    }
+    if (!id) {
+      setPrintTracking(null);
+      return;
+    }
+    if (collapsed) return;
+    const tick = async () => {
+      if (disposed || gen !== trackingGen) return;
+      if (!trackingInFlight) await refreshPrintTracking();
+      if (disposed || gen !== trackingGen) return;
+      const current = printTracking();
+      const currentJob = printJobs().find((item) => item.jobId === id);
+      if (shouldStopPrintTrackingPoll(current, currentJob, {
+        unsupported: trackingUnsupported,
+        softFailures: trackingSoftFailures,
+        collapsed: printTrackingCollapsed(),
+      })) return;
+      trackingTimer = setTimeout(() => void tick(), PRINT_TRACKING_POLL_MS);
+    };
+    void tick();
+    onCleanup(() => {
+      if (gen === trackingGen) trackingGen += 1;
+      if (trackingTimer !== undefined) {
+        clearTimeout(trackingTimer);
+        trackingTimer = undefined;
+      }
+    });
+  });
 
   function selectScanJob(jobId: string | null) {
     if (jobId === selectedScanJobId()) return;
@@ -716,6 +851,9 @@ export function useConsole() {
     scanJobs,
     printJobs,
     selectedScanJobId,
+    selectedPrintJobId,
+    printTracking,
+    printTrackingCollapsed,
     pages,
     previewUrls,
     busy: () => printing() ? "print" : busy(),
@@ -731,6 +869,9 @@ export function useConsole() {
     deleteJob,
     resumePrint,
     selectScanJob,
+    selectPrintJob,
+    collapsePrintTracking,
+    refreshPrintTracking,
   };
 }
 

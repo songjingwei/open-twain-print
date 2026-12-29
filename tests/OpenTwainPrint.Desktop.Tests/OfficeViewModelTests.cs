@@ -404,6 +404,21 @@ public sealed class OfficeViewModelTests
         public Task<JobDto> CancelAsync(JobKind kind, string jobId, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task DeleteJobAsync(JobKind kind, string jobId, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<JobDto> ResumePrintAsync(string jobId, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<PrintTrackingDto> GetPrintTrackingAsync(string jobId, CancellationToken cancellationToken) =>
+            Task.FromResult(new PrintTrackingDto
+            {
+                JobId = jobId,
+                Source = PrintTrackingSources.Mock,
+                ExternalJobId = null,
+                State = PrintTrackingStates.Unavailable,
+                Reasons = [],
+                ImpressionsCompleted = null,
+                ImpressionsTotal = null,
+                SheetsCompleted = null,
+                SheetsTotal = null,
+                ObservedAt = DateTimeOffset.UtcNow,
+                Live = false,
+            });
         public IDisposable Watch(Action<JobEvent> onEvent, Action<WatchState> onState) => throw new NotSupportedException();
     }
 }

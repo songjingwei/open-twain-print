@@ -224,6 +224,18 @@ scan.MapGet("/{jobId}/pages/{pageId}", (string jobId, string pageId, JobService 
 
 print.MapPost("/{jobId}/resume", (string jobId, JobService jobs) =>
     SafeJobResult(() => jobs.ResumePrint(jobId)));
+print.MapGet("/{jobId}/tracking", async (string jobId, JobService jobs, CancellationToken token) =>
+{
+    try
+    {
+        var tracking = await jobs.GetPrintTrackingAsync(jobId, cancellationToken: token).ConfigureAwait(false);
+        return Results.Json(tracking, OtpJsonContext.Default.PrintJobTracking);
+    }
+    catch (JobException ex)
+    {
+        return HttpErrors.FromException(ex);
+    }
+});
 
 app.Map("/api/v1/events", async (HttpContext context, EventsHub hub) =>
 {

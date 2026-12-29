@@ -237,6 +237,33 @@ export interface Capabilities {
   scanSources?: ScanSourceCapabilities[];
 }
 
+export type PrintTrackingSource = "windows" | "ipp" | "cups" | "mock" | "none" | (string & {});
+
+export type PrintTrackingState =
+  | "pending"
+  | "processing"
+  | "stopped"
+  | "completed"
+  | "cancelled"
+  | "aborted"
+  | "unknown"
+  | "unavailable";
+
+/** Device-level paper output for one print job. Totals stay JSON `null` when unknown. */
+export interface PrintTracking {
+  jobId: string;
+  source: PrintTrackingSource;
+  externalJobId: string | null;
+  state: PrintTrackingState;
+  reasons: string[];
+  impressionsCompleted: number | null;
+  impressionsTotal: number | null;
+  sheetsCompleted: number | null;
+  sheetsTotal: number | null;
+  observedAt: string;
+  live: boolean;
+}
+
 export type WatchState = "connecting" | "connected" | "degraded" | "disconnected";
 
 export interface ApiErrorBody {

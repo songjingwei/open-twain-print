@@ -48,6 +48,7 @@ export interface OtpClient {
   cancel(kind: Kind, jobId: string): Promise<Job>;
   deleteJob(kind: Kind, jobId: string): Promise<void>;
   resumePrint(jobId: string): Promise<Job>;
+  printTracking(jobId: string): ReturnType<ReturnType<typeof createHttp>["printTracking"]>;
   watch(
     onEvent: (event: JobEvent) => void,
     onState: (state: WatchState) => void,
@@ -99,6 +100,7 @@ export function createClient(options: ClientOptions = {}): OtpClient {
     cancel: (kind, jobId) => http.cancel(kind, jobId),
     deleteJob: (kind, jobId) => http.deleteJob(kind, jobId),
     resumePrint: (jobId) => http.resumePrint(jobId),
+    printTracking: (jobId) => http.printTracking(jobId),
     watch: (onEvent, onState) =>
       createWatcher(
         { baseUrl, WebSocketImpl },

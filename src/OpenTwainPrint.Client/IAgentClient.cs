@@ -24,6 +24,7 @@ public interface IAgentClient : IAsyncDisposable
     Task<JobDto> CancelAsync(JobKind kind, string jobId, CancellationToken cancellationToken = default);
     Task DeleteJobAsync(JobKind kind, string jobId, CancellationToken cancellationToken = default);
     Task<JobDto> ResumePrintAsync(string jobId, CancellationToken cancellationToken = default);
+    Task<PrintTrackingDto> GetPrintTrackingAsync(string jobId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Subscribe to <c>/api/v1/events</c>. Dispose the handle to stop heartbeats and reconnects.

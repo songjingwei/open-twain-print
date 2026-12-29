@@ -61,6 +61,13 @@ public sealed class AgentClientMockAgentTests
         Assert.Equal("print-1", printed.JobId);
         Assert.Contains("metadata", agent.LastPrintMetadata, StringComparison.OrdinalIgnoreCase);
 
+        var tracking = await client.GetPrintTrackingAsync("print-1");
+        Assert.Equal("print-1", tracking.JobId);
+        Assert.Equal("mock", tracking.Source);
+        Assert.Equal("processing", tracking.State);
+        Assert.Null(tracking.ImpressionsTotal);
+        Assert.Equal(1, tracking.ImpressionsCompleted);
+
         var resumed = await client.ResumePrintAsync("print-1");
         Assert.Equal("print", resumed.Kind);
         Assert.Equal("running", resumed.Status);

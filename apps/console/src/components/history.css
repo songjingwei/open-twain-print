@@ -97,7 +97,8 @@
     minmax(72px, 1fr)
     minmax(40px, 0.55fr)
     minmax(72px, 1fr)
-    minmax(64px, auto);
+    minmax(88px, auto);
+  grid-template-areas: "type time detail status actions";
   align-items: center;
   gap: 6px 8px;
   padding: 8px 4px;
@@ -118,6 +119,7 @@
 }
 
 .jh-col-type {
+  grid-area: type;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -156,6 +158,7 @@
 }
 
 .jh-col-time {
+  grid-area: time;
   font-size: 12px;
   color: var(--text);
   white-space: nowrap;
@@ -166,6 +169,7 @@
 }
 
 .jh-col-detail {
+  grid-area: detail;
   font-size: 12px;
   color: var(--muted);
   white-space: nowrap;
@@ -174,6 +178,7 @@
 }
 
 .jh-col-status {
+  grid-area: status;
   display: flex;
   align-items: flex-start;
   gap: 5px;
@@ -194,6 +199,50 @@
 .jh-status-note {
   color: var(--muted);
   font-size: 11px;
+}
+
+.jh-tracking {
+  grid-area: tracking;
+  grid-column: 1 / -1;
+  margin: 4px 0 2px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f4f8f8;
+  border: 1px solid var(--line);
+  min-width: 0;
+}
+
+.jh-row:has(.jh-tracking) {
+  grid-template-areas:
+    "type time detail status actions"
+    "tracking tracking tracking tracking tracking";
+  align-items: start;
+}
+
+.jh-tracking--fault {
+  background: #fff6f4;
+  border-color: #f0c4bc;
+  color: var(--danger);
+}
+
+.jh-tracking-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.jh-tracking-summary {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.jh-tracking-list {
+  margin: 6px 0 4px;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
 }
 
 .jh-status-dot {
@@ -224,6 +273,7 @@
 }
 
 .jh-col-actions {
+  grid-area: actions;
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -344,10 +394,19 @@
   }
 
   .jh-row {
-    grid-template-columns: minmax(56px, auto) minmax(0, 1fr) minmax(52px, auto);
-    grid-template-rows: auto auto;
+    grid-template-columns: minmax(56px, auto) minmax(0, 1fr) minmax(72px, auto);
+    grid-template-areas:
+      "type time actions"
+      "type meta actions";
     gap: 4px 6px;
     padding: 8px 2px;
+  }
+
+  .jh-row:has(.jh-tracking) {
+    grid-template-areas:
+      "type time actions"
+      "type meta actions"
+      "tracking tracking tracking";
   }
 
   .jh-col-meta {
@@ -355,20 +414,17 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    grid-column: 2;
-    grid-row: 2;
+    grid-area: meta;
     min-width: 0;
   }
 
   .jh-col-detail,
   .jh-col-status {
-    grid-column: unset;
-    grid-row: unset;
+    grid-area: unset;
   }
 
   .jh-col-type {
-    grid-column: 1;
-    grid-row: 1 / span 2;
+    grid-area: type;
     align-self: start;
     flex-direction: column;
     align-items: flex-start;
@@ -380,14 +436,12 @@
   }
 
   .jh-col-time {
-    grid-column: 2;
-    grid-row: 1;
+    grid-area: time;
   }
 
   .jh-col-actions {
-    grid-column: 3;
-    grid-row: 1 / span 2;
-    align-self: center;
+    grid-area: actions;
+    align-self: start;
   }
 
   .jh-head {

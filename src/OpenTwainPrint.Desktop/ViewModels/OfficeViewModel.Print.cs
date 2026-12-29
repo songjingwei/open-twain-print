@@ -354,7 +354,7 @@ public sealed partial class OfficeViewModel
             });
             if (submitted is not null)
             {
-                SelectedJob = Jobs.FirstOrDefault(j => j.JobId == submitted.JobId) ?? SelectedJob;
+                TrackPrintJob(Jobs.FirstOrDefault(j => j.JobId == submitted.JobId) ?? new JobRow(submitted));
                 if (IsPrintTab && (string.IsNullOrEmpty(Progress) || Progress == submitting))
                     Progress = device.IsMock ? "模拟打印已受理" : "打印已提交，请核对出纸";
             }

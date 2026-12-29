@@ -160,6 +160,13 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
     [ObservableProperty] private string _deviceStatusDetails = "";
     [ObservableProperty] private bool _hasDeviceStatusDetails;
     private int _statusGeneration;
+    [ObservableProperty] private PrintTrackingDto? _printTracking;
+    private CancellationTokenSource? _trackingSession;
+    private bool _trackingInFlight;
+    private bool _trackingUnsupported;
+    private int _trackingSoftFailures;
+    private string? _trackedJobId;
+    private bool _suppressJobSelection;
 
     public bool IsScanTab => Tab == "scan";
     public bool IsPrintTab => Tab == "print";
@@ -181,6 +188,14 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
         ApplyStatusCopy();
         if (!IsPrintTab)
             _ = ResetPrintSessionAsync();
+    }
+
+    partial void OnSelectedJobChanged(JobRow? value)
+    {
+        if (_suppressJobSelection)
+            return;
+        if (value?.JobId != _trackedJobId)
+            CollapsePrintTracking();
     }
 
     partial void OnSelectedDeviceChanged(DeviceRow? value)
@@ -503,8 +518,49 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
         {
             await _client.ResumePrintAsync(row.JobId, ct).ConfigureAwait(true);
             await ReloadJobsAsync(ct).ConfigureAwait(true);
+            if (_trackedJobId == row.JobId)
+                await RefreshPrintTrackingAsync().ConfigureAwait(true);
         }).ConfigureAwait(true);
     }
+
+    [RelayCommand]
+    private void TrackPrintJob(JobRow? row)
+    {
+        if (_disposed || row is not { CanTrack: true })
+            return;
+        if (_trackedJobId == row.JobId)
+        {
+            _ = RefreshPrintTrackingAsync();
+            return;
+        }
+        CollapsePrintTracking();
+        SelectedJob = row;
+        _trackedJobId = row.JobId;
+        _trackingSession = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+        ApplyTrackingCopy();
+        _ = PollPrintTrackingAsync(row.JobId, _trackingSession.Token);
+    }
+
+    [RelayCommand]
+    private void CollapsePrintTracking()
+    {
+        var session = _trackingSession;
+        _trackingSession = null;
+        _trackedJobId = null;
+        _trackingInFlight = false;
+        _trackingUnsupported = false;
+        _trackingSoftFailures = 0;
+        session?.Cancel();
+        session?.Dispose();
+        PrintTracking = null;
+        ApplyTrackingCopy();
+    }
+
+    [RelayCommand]
+    private Task RefreshPrintTrackingAsync() =>
+        _trackedJobId is { } jobId && _trackingSession is { } session
+            ? FetchPrintTrackingAsync(jobId, session.Token)
+            : Task.CompletedTask;
 
     [RelayCommand]
     private async Task OpenJobAsync(JobRow? row)
@@ -817,15 +873,7 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
             return;
 
         var selected = SelectedJob?.JobId;
-        var rows = scan.Concat(print)
-            .OrderByDescending(j => j.CreatedAt)
-            .Select(j => new JobRow(j))
-            .ToList();
-        Jobs.Clear();
-        foreach (var row in rows)
-            Jobs.Add(row);
-        HasJobs = rows.Count > 0;
-        SelectedJob = Jobs.FirstOrDefault(j => j.JobId == selected) ?? Jobs.FirstOrDefault();
+        ReplaceJobs(scan.Concat(print).OrderByDescending(j => j.CreatedAt).ToList(), selected);
         RefreshProgress();
     }
 
@@ -945,6 +993,102 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
+    private async Task PollPrintTrackingAsync(string jobId, CancellationToken token)
+    {
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                await FetchPrintTrackingAsync(jobId, token).ConfigureAwait(true);
+                if (token.IsCancellationRequested || TrackingPollFinished())
+                    return;
+                await Task.Delay(TimeSpan.FromMilliseconds(2500), token).ConfigureAwait(true);
+                if (TrackingPollFinished())
+                    return;
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private bool TrackingPollFinished() =>
+        PrintTrackingText.ShouldStopPolling(PrintTracking, SelectedJob?.Job, _trackingUnsupported, _trackingSoftFailures);
+
+    private async Task FetchPrintTrackingAsync(string jobId, CancellationToken token)
+    {
+        if (token.IsCancellationRequested || _trackingInFlight || _trackingUnsupported)
+            return;
+        _trackingInFlight = true;
+        try
+        {
+            var snapshot = await _client.GetPrintTrackingAsync(jobId, token).ConfigureAwait(true);
+            if (token.IsCancellationRequested)
+                return;
+            if (snapshot?.JobId != jobId || !PrintTrackingText.IsNewer(snapshot, PrintTracking))
+            {
+                MarkTrackingFailed();
+                return;
+            }
+            _trackingSoftFailures = snapshot.State == PrintTrackingStates.Unknown ? _trackingSoftFailures + 1 : 0;
+            PrintTracking = snapshot;
+        }
+        catch (OtpException ex) when (ex.Status is 404 or 405)
+        {
+            if (token.IsCancellationRequested)
+                return;
+            _trackingUnsupported = true;
+            PrintTracking = PrintTrackingText.Unavailable(jobId);
+        }
+        catch (Exception)
+        {
+            if (!token.IsCancellationRequested)
+                MarkTrackingFailed();
+        }
+        finally
+        {
+            if (!token.IsCancellationRequested)
+            {
+                _trackingInFlight = false;
+                ApplyTrackingCopy();
+            }
+        }
+    }
+
+    private void MarkTrackingFailed()
+    {
+        _trackingSoftFailures++;
+        if (PrintTracking is { } snapshot)
+            PrintTracking = PrintTrackingText.MarkStale(snapshot);
+    }
+
+    private void ReplaceJobs(IReadOnlyList<JobDto> jobs, string? selectedId)
+    {
+        var previous = Jobs.ToDictionary(row => (row.Job.Kind, row.JobId));
+        var next = jobs.Select(job => previous.TryGetValue((job.Kind, job.JobId), out var row) &&
+            row.Job.Revision == job.Revision ? row : new JobRow(job)).ToList();
+        _suppressJobSelection = true;
+        try
+        {
+            if (!Jobs.SequenceEqual(next))
+                Replace(Jobs, next);
+            HasJobs = next.Count > 0;
+            SelectedJob = next.FirstOrDefault(row => row.JobId == selectedId) ?? next.FirstOrDefault();
+        }
+        finally { _suppressJobSelection = false; }
+        if (_trackedJobId is not null && SelectedJob?.JobId != _trackedJobId)
+            CollapsePrintTracking();
+        else
+            ApplyTrackingCopy();
+    }
+
+    private void ApplyTrackingCopy()
+    {
+        foreach (var row in Jobs)
+        {
+            var open = row.JobId == _trackedJobId && row.CanTrack;
+            row.SetTracking(open ? PrintTracking : null, open, _trackingSoftFailures > 0);
+        }
+    }
+
     private void MarkCurrentStatusStale(string deviceId)
     {
         if (DeviceStatus?.DeviceId == deviceId)
@@ -1018,6 +1162,7 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         Interlocked.Increment(ref _statusGeneration);
+        CollapsePrintTracking();
         _watch?.Dispose();
         _disposed = true;
         _cts.Cancel();

@@ -67,11 +67,13 @@ internal sealed record IppTrays(Uri Printer, string Identity, string[] Sources)
     private static int Status(ReadOnlySpan<byte> data) => data.Length >= 9 && data[0] is 1 or 2 && data[^1] == 3 &&
         BinaryPrimitives.ReadInt32BigEndian(data[4..]) == 1 ? BinaryPrimitives.ReadUInt16BigEndian(data[2..]) : -1;
 
-    internal static byte[] JobPacket(Uri uri, PrintRequest options, bool validate)
+    internal static byte[] JobPacket(Uri uri, PrintRequest options, bool validate, string? jobName = null)
     {
         using var packet = new Packet(uri, validate ? (byte)4 : (byte)2);
         packet.Field(0x22, "ipp-attribute-fidelity", [1]);
         packet.Text(0x49, "document-format", "application/pdf");
+        if (!string.IsNullOrEmpty(jobName))
+            packet.Text(0x42, "job-name", jobName);
         packet.WriteByte(2);
         packet.Integer("copies", options.Copies);
         packet.Text(0x44, "sides", !options.Duplex ? "one-sided" : options.DuplexEdge == "shortEdge" ? "two-sided-short-edge" : "two-sided-long-edge");
@@ -91,14 +93,15 @@ internal sealed record IppTrays(Uri Printer, string Identity, string[] Sources)
         return packet.Finish();
     }
 
-    internal async Task SubmitAsync(string? port, PrintRequest options, byte[] pdf, CancellationToken token)
+    internal async Task<NativeJobObservation?> SubmitAsync(
+        string? port, PrintRequest options, byte[] pdf, string? jobName, CancellationToken token)
     {
         var current = await DiscoverAsync(port, token).ConfigureAwait(false);
         if (current?.Printer != Printer || current.Identity != Identity || !current.Sources.Contains(options.PaperTray[4..]))
             throw new JobException(409, "device.capabilityMismatch", "Printer or tray changed. Refresh devices.");
         try
         {
-            var check = await SendAsync(Printer, JobPacket(Printer, options, true), null, token).ConfigureAwait(false);
+            var check = await SendAsync(Printer, JobPacket(Printer, options, true, jobName), null, token).ConfigureAwait(false);
             if (Status(check) != 0) throw new JobException(409, "device.capabilityMismatch", "Printer rejected the selected paper path.");
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException)
@@ -109,8 +112,15 @@ internal sealed record IppTrays(Uri Printer, string Identity, string[] Sources)
         token.ThrowIfCancellationRequested();
         try
         {
-            var reply = await SendAsync(Printer, JobPacket(Printer, options, false), pdf, token).ConfigureAwait(false);
-            if (Status(reply) == 0) return;
+            var reply = await SendAsync(Printer, JobPacket(Printer, options, false, jobName), pdf, token).ConfigureAwait(false);
+            if (Status(reply) == 0)
+            {
+                if (jobName is null || !IppJobAttributes.TryBindSubmittedJob(reply, jobName, out var jobId))
+                    return null;
+                return new NativeJobObservation(
+                    PrintJobSources.Ipp, jobId.ToString(), jobName, PrintTrackingStates.Pending,
+                    ["submitted"], null, null, null, null, DateTimeOffset.UtcNow, Live: false);
+            }
             if (Status(reply) >= 0x400) throw new JobException(409, "print.failed", "IPP printer rejected the job.");
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException) { }

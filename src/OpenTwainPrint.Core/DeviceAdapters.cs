@@ -93,6 +93,14 @@ public sealed record DeviceAdapter(
     internal string? QueuePort { get; init; }
     internal Uri? ScannerStatusEndpoint { get; init; }
     internal MockDeviceState? MockState { get; init; }
+    internal IPrintJobTracker? PrintTracker { get; init; }
+}
+
+internal sealed class PrintExecutionContext
+{
+    public PrintExecutionContext(string jobId) => JobId = jobId;
+    public string JobId { get; }
+    public NativeJobObservation? Observation { get; set; }
 }
 
 public interface IDeviceProvider
@@ -122,6 +130,17 @@ public interface IPrinterAdapter
         progress.Report(new(JobProgressStages.Submitting, 0, null));
         return PrintAsync(request, pdfPath, pauseAsync, cancellationToken);
     }
+}
+
+internal interface ITrackedPrinterAdapter : IPrinterAdapter
+{
+    Task PrintAsync(
+        JsonElement request,
+        string pdfPath,
+        Func<string, Task> pauseAsync,
+        IProgress<JobProgress> progress,
+        CancellationToken cancellationToken,
+        PrintExecutionContext tracking);
 }
 
 public static class JobErrorCodes

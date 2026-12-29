@@ -317,6 +317,24 @@ describe("http client", () => {
     expect(job.progress?.total).toBeNull();
   });
 
+  it("reads print tracking with JSON null totals", async () => {
+    const tracking = {
+      jobId: "p1", source: "windows", externalJobId: "42",
+      state: "processing", reasons: ["media-jam"],
+      impressionsCompleted: 1, impressionsTotal: null,
+      sheetsCompleted: 1, sheetsTotal: null,
+      observedAt: "2026-01-01T00:00:00.000Z", live: true,
+    };
+    const http = createHttp({
+      baseUrl: "",
+      fetchImpl: async (url) => {
+        expect(url).toBe("/api/v1/print/jobs/p1/tracking");
+        return Response.json(tracking);
+      },
+    });
+    await expect(http.printTracking("p1")).resolves.toEqual(tracking);
+  });
+
   it("calls health with no-store and omit credentials", async () => {
     const fetchImpl = vi.fn(async () => {
       return new Response(JSON.stringify({ status: "ok", mode: "mock" }), {

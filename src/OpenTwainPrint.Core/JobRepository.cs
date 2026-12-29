@@ -52,6 +52,7 @@ internal sealed class JobRepository
         command.ExecuteNonQuery();
         EnsureErrorCodeColumn(connection);
         EnsureProgressColumns(connection);
+        EnsurePrintTrackingTables(connection);
         // Existing jobs and retry keys belong to the local console (empty subject).
         command.CommandText = "SELECT count(*) FROM pragma_table_info('jobs') WHERE name='subject'";
         if ((long)command.ExecuteScalar()! == 0)
@@ -577,6 +578,22 @@ internal sealed class JobRepository
             keys.ExecuteNonQuery();
         }
 
+        using (var bindings = connection.CreateCommand())
+        {
+            bindings.Transaction = transaction;
+            bindings.CommandText = "DELETE FROM print_job_bindings WHERE job_id = $jobId;";
+            bindings.Parameters.AddWithValue("$jobId", jobId);
+            bindings.ExecuteNonQuery();
+        }
+
+        using (var snapshots = connection.CreateCommand())
+        {
+            snapshots.Transaction = transaction;
+            snapshots.CommandText = "DELETE FROM print_job_snapshots WHERE job_id = $jobId;";
+            snapshots.Parameters.AddWithValue("$jobId", jobId);
+            snapshots.ExecuteNonQuery();
+        }
+
         using var jobs = connection.CreateCommand();
         jobs.Transaction = transaction;
         jobs.CommandText = """
@@ -635,6 +652,226 @@ internal sealed class JobRepository
         using var alter = connection.CreateCommand();
         alter.CommandText = "ALTER TABLE jobs ADD COLUMN error_code TEXT;";
         alter.ExecuteNonQuery();
+    }
+
+    public PrintJobBinding? GetPrintBinding(string jobId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT job_id, source, external_job_id, binding, device_hint, bound_at
+            FROM print_job_bindings WHERE job_id = $jobId;
+            """;
+        command.Parameters.AddWithValue("$jobId", jobId);
+        using var reader = command.ExecuteReader();
+        if (!reader.Read()) return null;
+        return new PrintJobBinding(
+            reader.GetString(0),
+            reader.GetString(1),
+            reader.IsDBNull(2) ? null : reader.GetString(2),
+            reader.GetString(3),
+            reader.IsDBNull(4) ? null : reader.GetString(4),
+            DateTimeOffset.Parse(reader.GetString(5)));
+    }
+
+    public PrintJobSnapshot? GetPrintSnapshot(string jobId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT job_id, source, external_job_id, state, reasons_json, impressions_completed, impressions_total,
+                   sheets_completed, sheets_total, observed_at, live
+            FROM print_job_snapshots WHERE job_id = $jobId;
+            """;
+        command.Parameters.AddWithValue("$jobId", jobId);
+        using var reader = command.ExecuteReader();
+        if (!reader.Read()) return null;
+        return new PrintJobSnapshot(
+            reader.GetString(0),
+            reader.GetString(1),
+            reader.IsDBNull(2) ? null : reader.GetString(2),
+            reader.GetString(3),
+            reader.GetString(4),
+            reader.IsDBNull(5) ? null : reader.GetInt32(5),
+            reader.IsDBNull(6) ? null : reader.GetInt32(6),
+            reader.IsDBNull(7) ? null : reader.GetInt32(7),
+            reader.IsDBNull(8) ? null : reader.GetInt32(8),
+            DateTimeOffset.Parse(reader.GetString(9)),
+            reader.GetInt32(10));
+    }
+
+    public bool TryPersistPrintObservation(
+        string jobId,
+        NativeJobObservation observation,
+        PrintJobBinding? expectedBinding = null,
+        PrintJobBinding? writeBinding = null)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        using (var job = connection.CreateCommand())
+        {
+            job.Transaction = transaction;
+            job.CommandText = "SELECT kind FROM jobs WHERE job_id = $jobId;";
+            job.Parameters.AddWithValue("$jobId", jobId);
+            if (job.ExecuteScalar() as string != JobKinds.Print)
+            {
+                transaction.Rollback();
+                return false;
+            }
+        }
+
+        using (var bind = connection.CreateCommand())
+        {
+            bind.Transaction = transaction;
+            bind.CommandText = """
+                SELECT source, external_job_id, binding FROM print_job_bindings WHERE job_id = $jobId;
+                """;
+            bind.Parameters.AddWithValue("$jobId", jobId);
+            using var reader = bind.ExecuteReader();
+            var hasBinding = reader.Read();
+            string? source = hasBinding ? reader.GetString(0) : null;
+            string? external = hasBinding && !reader.IsDBNull(1) ? reader.GetString(1) : null;
+            string? token = hasBinding ? reader.GetString(2) : null;
+            reader.Close();
+
+            var required = expectedBinding ?? writeBinding;
+            if (required is not null && hasBinding &&
+                (source != required.Source || external != required.ExternalJobId || token != required.Binding))
+            {
+                transaction.Rollback();
+                return false;
+            }
+
+            if (expectedBinding is not null && !hasBinding)
+            {
+                transaction.Rollback();
+                return false;
+            }
+
+            if (writeBinding is not null && !hasBinding)
+            {
+                using var insert = connection.CreateCommand();
+                insert.Transaction = transaction;
+                insert.CommandText = """
+                    INSERT INTO print_job_bindings(job_id, source, external_job_id, binding, device_hint, bound_at)
+                    VALUES ($jobId, $source, $external, $binding, $hint, $boundAt);
+                    """;
+                insert.Parameters.AddWithValue("$jobId", writeBinding.JobId);
+                insert.Parameters.AddWithValue("$source", writeBinding.Source);
+                insert.Parameters.AddWithValue("$external", (object?)writeBinding.ExternalJobId ?? DBNull.Value);
+                insert.Parameters.AddWithValue("$binding", writeBinding.Binding);
+                insert.Parameters.AddWithValue("$hint", (object?)writeBinding.DeviceHint ?? DBNull.Value);
+                insert.Parameters.AddWithValue("$boundAt", writeBinding.BoundAt.ToString("O"));
+                insert.ExecuteNonQuery();
+            }
+        }
+
+        int? impressionsCompleted = observation.ImpressionsCompleted;
+        int? impressionsTotal = observation.ImpressionsTotal;
+        int? sheetsCompleted = observation.SheetsCompleted;
+        int? sheetsTotal = observation.SheetsTotal;
+        using (var read = connection.CreateCommand())
+        {
+            read.Transaction = transaction;
+            read.CommandText = """
+                SELECT impressions_completed, impressions_total, sheets_completed, sheets_total,
+                       source, external_job_id, state, observed_at
+                FROM print_job_snapshots WHERE job_id = $jobId;
+                """;
+            read.Parameters.AddWithValue("$jobId", jobId);
+            using var reader = read.ExecuteReader();
+            if (reader.Read())
+            {
+                var storedSource = reader.GetString(4);
+                var storedExternal = reader.IsDBNull(5) ? null : reader.GetString(5);
+                var storedState = reader.GetString(6);
+                var storedAt = DateTimeOffset.Parse(reader.GetString(7));
+                if (storedSource != observation.Source || storedExternal != observation.ExternalJobId)
+                {
+                    transaction.Rollback();
+                    return false;
+                }
+                if (observation.ObservedAt < storedAt)
+                {
+                    transaction.Rollback();
+                    return false;
+                }
+                if (PrintTrackingStates.IsTerminal(storedState) && observation.State != storedState)
+                {
+                    transaction.Rollback();
+                    return false;
+                }
+                impressionsCompleted ??= reader.IsDBNull(0) ? null : reader.GetInt32(0);
+                impressionsTotal ??= reader.IsDBNull(1) ? null : reader.GetInt32(1);
+                sheetsCompleted ??= reader.IsDBNull(2) ? null : reader.GetInt32(2);
+                sheetsTotal ??= reader.IsDBNull(3) ? null : reader.GetInt32(3);
+            }
+        }
+
+        using (var write = connection.CreateCommand())
+        {
+            write.Transaction = transaction;
+            write.CommandText = """
+                INSERT INTO print_job_snapshots(
+                    job_id, source, external_job_id, state, reasons_json, impressions_completed, impressions_total,
+                    sheets_completed, sheets_total, observed_at, live)
+                VALUES ($jobId, $source, $external, $state, $reasons, $ic, $it, $sc, $st, $observed, $live)
+                ON CONFLICT(job_id) DO UPDATE SET
+                  source = excluded.source,
+                  external_job_id = excluded.external_job_id,
+                  state = excluded.state,
+                  reasons_json = excluded.reasons_json,
+                  impressions_completed = excluded.impressions_completed,
+                  impressions_total = excluded.impressions_total,
+                  sheets_completed = excluded.sheets_completed,
+                  sheets_total = excluded.sheets_total,
+                  observed_at = excluded.observed_at,
+                  live = excluded.live;
+                """;
+            write.Parameters.AddWithValue("$jobId", jobId);
+            write.Parameters.AddWithValue("$source", observation.Source);
+            write.Parameters.AddWithValue("$external", (object?)observation.ExternalJobId ?? DBNull.Value);
+            write.Parameters.AddWithValue("$state", observation.State);
+            write.Parameters.AddWithValue("$reasons", PrintTrackingJson.Reasons(observation.Reasons));
+            write.Parameters.AddWithValue("$ic", (object?)impressionsCompleted ?? DBNull.Value);
+            write.Parameters.AddWithValue("$it", (object?)impressionsTotal ?? DBNull.Value);
+            write.Parameters.AddWithValue("$sc", (object?)sheetsCompleted ?? DBNull.Value);
+            write.Parameters.AddWithValue("$st", (object?)sheetsTotal ?? DBNull.Value);
+            write.Parameters.AddWithValue("$observed", observation.ObservedAt.ToString("O"));
+            write.Parameters.AddWithValue("$live", observation.Live ? 1 : 0);
+            write.ExecuteNonQuery();
+        }
+        transaction.Commit();
+        return true;
+    }
+
+    private static void EnsurePrintTrackingTables(SqliteConnection connection)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TABLE IF NOT EXISTS print_job_bindings (
+              job_id TEXT PRIMARY KEY,
+              source TEXT NOT NULL,
+              external_job_id TEXT,
+              binding TEXT NOT NULL,
+              device_hint TEXT,
+              bound_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS print_job_snapshots (
+              job_id TEXT PRIMARY KEY,
+              source TEXT NOT NULL,
+              external_job_id TEXT,
+              state TEXT NOT NULL,
+              reasons_json TEXT NOT NULL,
+              impressions_completed INTEGER,
+              impressions_total INTEGER,
+              sheets_completed INTEGER,
+              sheets_total INTEGER,
+              observed_at TEXT NOT NULL,
+              live INTEGER NOT NULL
+            );
+            """;
+        command.ExecuteNonQuery();
     }
 
     private static void EnsureProgressColumns(SqliteConnection connection)

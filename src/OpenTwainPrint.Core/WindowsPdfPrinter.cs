@@ -6,7 +6,7 @@ using System.Text.Json;
 namespace OpenTwainPrint.Core;
 
 [SupportedOSPlatform("windows")]
-internal sealed class WindowsPdfPrinter(string name, string status, DeviceCapabilities caps, string? port = null) : IPrinterAdapter
+internal sealed class WindowsPdfPrinter(string name, string status, DeviceCapabilities caps, string? port = null) : ITrackedPrinterAdapter
 {
     private const string DefaultTray = "default";
     internal const int CopiesMaxCeiling = short.MaxValue;
@@ -70,7 +70,13 @@ internal sealed class WindowsPdfPrinter(string name, string status, DeviceCapabi
                     printer.SupportsColor ? [true, false] : [false], new(-10, 10),
                     printer.CanDuplex ? ["longEdge", "shortEdge"] : [])
             };
-            return queue with { DiscoveryOnly = false, Capabilities = caps, Printer = new WindowsPdfPrinter(queue.Name, queue.Status, caps, queue.QueuePort) };
+            return queue with
+            {
+                DiscoveryOnly = false,
+                Capabilities = caps,
+                Printer = new WindowsPdfPrinter(queue.Name, queue.Status, caps, queue.QueuePort),
+                PrintTracker = PrintJobTrackerRouter.Windows
+            };
         }
         catch (Exception) { return queue; } // A driver failure must not hide the other queues.
     }
@@ -118,7 +124,15 @@ internal sealed class WindowsPdfPrinter(string name, string status, DeviceCapabi
         PrintAsync(request, pdfPath, pauseAsync, NullProgress.Instance, cancellationToken);
 
     public Task PrintAsync(JsonElement request, string pdfPath, Func<string, Task> pauseAsync,
-        IProgress<JobProgress> progress, CancellationToken cancellationToken)
+        IProgress<JobProgress> progress, CancellationToken cancellationToken) =>
+        PrintCoreAsync(request, pdfPath, pauseAsync, progress, cancellationToken, null);
+
+    public Task PrintAsync(JsonElement request, string pdfPath, Func<string, Task> pauseAsync,
+        IProgress<JobProgress> progress, CancellationToken cancellationToken, PrintExecutionContext tracking) =>
+        PrintCoreAsync(request, pdfPath, pauseAsync, progress, cancellationToken, tracking);
+
+    private Task PrintCoreAsync(JsonElement request, string pdfPath, Func<string, Task> pauseAsync,
+        IProgress<JobProgress> progress, CancellationToken cancellationToken, PrintExecutionContext? tracking)
     {
         var ipp = _ipp;
         var options = RequestValidation.GetPrintOptions(request, CurrentCapabilities);
@@ -126,6 +140,7 @@ internal sealed class WindowsPdfPrinter(string name, string status, DeviceCapabi
             throw new JobException(409, status == "offline" ? JobErrorCodes.DeviceOffline : "print.queueUnavailable", "Check the Windows print queue.");
         var data = File.ReadAllBytes(pdfPath);
         using var pdf = new PdfPrintPages(data, options.MediaSize, options.Scaling == "fit");
+        var documentName = tracking is null ? "OpenTwainPrint" : PrintJobIdentity.DocumentName(tracking.JobId);
         if (options.PaperTray.StartsWith("ipp:", StringComparison.Ordinal))
         {
             if (ipp == null || !ipp.Sources.Contains(options.PaperTray[4..]))
@@ -136,19 +151,27 @@ internal sealed class WindowsPdfPrinter(string name, string status, DeviceCapabi
                 data = RenderForIpp(pdf, options, progress, cancellationToken);
             }
             progress.Report(new(JobProgressStages.Submitting, 0, null));
-            var submit = ipp.SubmitAsync(port, options, data, cancellationToken);
-            return MarkSubmittedAsync(submit, progress, pdf.Count);
+            return MarkIppSubmittedAsync(ipp, options, data, progress, pdf.Count, tracking, documentName, cancellationToken);
         }
         progress.Report(new(JobProgressStages.Spooling, 0, pdf.Count));
         using var output = new WindowsPrintContext(Settings(name, options));
-        output.Submit(pdf, options, progress, cancellationToken);
+        var spoolerId = output.Submit(pdf, options, progress, cancellationToken, documentName: documentName);
+        if (tracking is not null && spoolerId > 0)
+        {
+            tracking.Observation = new NativeJobObservation(
+                PrintJobSources.Windows, spoolerId.ToString(), documentName, PrintTrackingStates.Unknown,
+                ["submitted"], null, pdf.Count, null, null, DateTimeOffset.UtcNow, Live: false);
+        }
         progress.Report(new(JobProgressStages.Submitted, pdf.Count, pdf.Count));
         return Task.CompletedTask;
     }
 
-    private static async Task MarkSubmittedAsync(Task submit, IProgress<JobProgress> progress, int pages)
+    private async Task MarkIppSubmittedAsync(IppTrays ipp, PrintRequest options, byte[] data,
+        IProgress<JobProgress> progress, int pages, PrintExecutionContext? tracking, string documentName, CancellationToken token)
     {
-        await submit.ConfigureAwait(false);
+        var observation = await ipp.SubmitAsync(port, options, data, documentName, token).ConfigureAwait(false);
+        if (tracking is not null && observation is not null)
+            tracking.Observation = observation with { Binding = documentName };
         progress.Report(new(JobProgressStages.Submitted, pages, pages));
     }
 

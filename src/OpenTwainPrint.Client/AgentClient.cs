@@ -117,6 +117,9 @@ public sealed class AgentClient : IAgentClient, ICalibrationClient, IPresetClien
     public Task<JobDto> ResumePrintAsync(string jobId, CancellationToken cancellationToken = default) =>
         _http.ResumePrintAsync(jobId, cancellationToken);
 
+    public Task<PrintTrackingDto> GetPrintTrackingAsync(string jobId, CancellationToken cancellationToken = default) =>
+        _http.PrintTrackingAsync(jobId, cancellationToken);
+
     public Task<PresetSnapshotDto> PresetsAsync(string kind, string action, string? revision, object? config, CancellationToken token) =>
         _http.PresetsAsync(kind, action, revision, config, token);
 

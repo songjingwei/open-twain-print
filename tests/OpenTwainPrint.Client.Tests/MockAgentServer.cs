@@ -168,6 +168,12 @@ internal sealed class MockAgentServer : IAsyncDisposable
                 return;
             }
 
+            if (path == "/api/v1/print/jobs/print-1/tracking" && method == "GET")
+            {
+                await WriteJson(ctx, 200, """{"jobId":"print-1","source":"mock","externalJobId":null,"state":"processing","reasons":[],"impressionsCompleted":1,"impressionsTotal":null,"sheetsCompleted":1,"sheetsTotal":null,"observedAt":"2026-03-22T08:00:01.000Z","live":true}""");
+                return;
+            }
+
             if (path == "/api/v1/print/jobs/print-1/resume" && method == "POST")
             {
                 await WriteJson(ctx, 200, """{"jobId":"print-1","deviceId":"mock-01","status":"running","revision":4,"pageCount":0,"createdAt":"2026-03-22T08:00:00.000Z","errorCode":null}""");

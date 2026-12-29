@@ -8,6 +8,7 @@ import type {
   Kind,
   Page,
   PrintOptions,
+  PrintTracking,
   ScanOptions,
 } from "./types.js";
 
@@ -218,6 +219,16 @@ export function createHttp(runtime: HttpRuntime) {
       );
       const row = await readJson<Job>(response);
       return jobFromWire("print", row);
+    },
+
+    async printTracking(jobId: string): Promise<PrintTracking> {
+      const response = await request(
+        joinUrl(
+          runtime.baseUrl,
+          `${API_PREFIX}/print/jobs/${encodeURIComponent(jobId)}/tracking`,
+        ),
+      );
+      return readJson<PrintTracking>(response);
     },
 
     async resumePrint(jobId: string): Promise<Job> {
