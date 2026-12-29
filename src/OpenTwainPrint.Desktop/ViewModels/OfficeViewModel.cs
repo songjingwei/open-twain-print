@@ -947,7 +947,7 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
     private static string FormatError(Exception ex) => ex switch
     {
         OtpException otp => $"{otp.Message}（{otp.Code}）",
-        HttpRequestException => "无法连接本机服务。请确认服务仍在运行（退出桌面不会停止后台任务）。",
+        HttpRequestException => "无法连接本机服务。请确认服务仍在运行（关闭窗口不会停止后台任务）。",
         _ => ex.Message,
     };
 

@@ -124,7 +124,7 @@ internal sealed class App : Application
             var menu = new NativeMenu();
             var open = new NativeMenuItem("打开");
             open.Click += (_, _) => window.ShowFromTray();
-            var exit = new NativeMenuItem("退出桌面");
+            var exit = new NativeMenuItem("退出");
             exit.Click += (_, _) =>
             {
                 // Close the office UI only. The Agent keeps running jobs.
@@ -134,7 +134,7 @@ internal sealed class App : Application
             menu.Add(exit);
             _tray = new TrayIcon
             {
-                ToolTipText = "OpenTwainPrint 办公客户端（退出桌面不会停止后台任务）",
+                ToolTipText = "OpenTwainPrint（关闭窗口会藏到托盘，后台任务继续）",
                 Menu = menu,
                 IsVisible = true,
                 Icon = LoadIcon(),
