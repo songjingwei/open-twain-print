@@ -296,6 +296,21 @@
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="Foreground" Value="{StaticResource OtpInkMuted}"/>
   </Style>
+  <Style Selector="Button.ghost:pointerover">
+    <Setter Property="Background" Value="{StaticResource OtpAccentSoft}"/>
+    <Setter Property="BorderBrush" Value="{StaticResource OtpAccent}"/>
+    <Setter Property="Foreground" Value="{StaticResource OtpAccentDeep}"/>
+  </Style>
+  <Style Selector="Button.ghost:pressed">
+    <Setter Property="Background" Value="#D5F5F0"/>
+    <Setter Property="BorderBrush" Value="{StaticResource OtpAccent}"/>
+    <Setter Property="Foreground" Value="{StaticResource OtpAccentDeep}"/>
+  </Style>
+  <Style Selector="Button.ghost:disabled">
+    <Setter Property="Background" Value="#F8FAFC"/>
+    <Setter Property="Foreground" Value="#64748B"/>
+    <Setter Property="BorderBrush" Value="#E2E8F0"/>
+  </Style>
   <Style Selector="Button.ghost:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="{StaticResource OtpAccentSoft}"/>
     <Setter Property="BorderBrush" Value="{StaticResource OtpAccent}"/>
@@ -303,6 +318,7 @@
   </Style>
   <Style Selector="Button.ghost:pressed /template/ ContentPresenter">
     <Setter Property="Background" Value="#D5F5F0"/>
+    <Setter Property="Foreground" Value="{StaticResource OtpAccentDeep}"/>
   </Style>
   <Style Selector="Button.ghost:disabled /template/ ContentPresenter">
     <Setter Property="Background" Value="#F8FAFC"/>
@@ -380,16 +396,23 @@
 
   <Style Selector="Button.link">
     <Setter Property="Background" Value="Transparent"/>
-    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="BorderBrush" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="Foreground" Value="{StaticResource OtpAccent}"/>
-    <Setter Property="Padding" Value="4,0"/>
+    <Setter Property="Padding" Value="8,0"/>
     <Setter Property="MinHeight" Value="28"/>
     <Setter Property="FontSize" Value="12"/>
     <Setter Property="HorizontalAlignment" Value="Left"/>
+    <Setter Property="CornerRadius" Value="8"/>
+  </Style>
+  <Style Selector="Button.link:pointerover">
+    <Setter Property="Background" Value="{StaticResource OtpAccentSoft}"/>
+    <Setter Property="BorderBrush" Value="{StaticResource OtpAccentMuted}"/>
+    <Setter Property="Foreground" Value="{StaticResource OtpAccentDeep}"/>
   </Style>
   <Style Selector="Button.link:pointerover /template/ ContentPresenter">
     <Setter Property="Foreground" Value="{StaticResource OtpAccentDeep}"/>
-    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Background" Value="{StaticResource OtpAccentSoft}"/>
   </Style>
   <Style Selector="Button.row">
     <Setter Property="Padding" Value="10,0"/>
@@ -414,6 +437,11 @@
   <Style Selector="Button.step:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="{StaticResource OtpAccentSoft}"/>
     <Setter Property="Foreground" Value="{StaticResource OtpAccentDeep}"/>
+  </Style>
+  <Style Selector="Button.step:disabled /template/ ContentPresenter">
+    <Setter Property="Background" Value="#F4F8F9"/>
+    <Setter Property="BorderBrush" Value="Transparent"/>
+    <Setter Property="Foreground" Value="#80949B"/>
   </Style>
   <Style Selector="Button.ghost.danger">
     <Setter Property="Foreground" Value="{StaticResource OtpDanger}"/>
@@ -626,5 +654,24 @@
   <Style Selector="ListBoxItem:selected Border">
     <Setter Property="BorderBrush" Value="{StaticResource OtpAccent}"/>
     <Setter Property="Background" Value="{StaticResource OtpAccentSoft}"/>
+  </Style>
+
+  <Style Selector="ScrollViewer.gutter">
+    <Setter Property="Padding" Value="0,0,14,0"/>
+    <Setter Property="HorizontalScrollBarVisibility" Value="Disabled"/>
+    <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+  </Style>
+  <Style Selector="ScrollBar">
+    <Setter Property="MinWidth" Value="8"/>
+  </Style>
+  <Style Selector="ScrollBar /template/ RepeatButton">
+    <Setter Property="IsVisible" Value="False"/>
+  </Style>
+  <Style Selector="FlyoutPresenter">
+    <Setter Property="Background" Value="White"/>
+    <Setter Property="BorderBrush" Value="{StaticResource OtpLine}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="Padding" Value="12"/>
   </Style>
 </Styles>

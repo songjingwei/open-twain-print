@@ -9,6 +9,7 @@ namespace OpenTwainPrint.Desktop.ViewModels;
 
 public sealed partial class OfficeViewModel
 {
+    private readonly Func<Task<IReadOnlyList<string>>> _pickOverprintPdf;
     private readonly SemaphoreSlim _documentGate = new(1);
     private IDocumentSession? _printSession;
     private int _printRevision;
@@ -36,14 +37,20 @@ public sealed partial class OfficeViewModel
 
     private async Task PickPrintFilesAsync(bool append)
     {
-        if (!IsPrintTab || Busy)
+        if (!IsPrintTab || Busy || (OverprintMode && append))
             return;
         var lifetime = _printLifetime;
+        var overprint = OverprintMode;
         try
         {
-            var paths = await _dialogs.PickPrintFilesAsync();
+            var paths = overprint ? await _pickOverprintPdf() : await _dialogs.PickPrintFilesAsync();
             if (paths.Count == 0 || !IsPrintTab || lifetime != _printLifetime || _disposed)
                 return;
+            if (overprint && (paths.Count != 1 || !string.Equals(Path.GetExtension(paths[0]), ".pdf", StringComparison.OrdinalIgnoreCase)))
+            {
+                Error = "请选择一份批阅痕迹 PDF。";
+                return;
+            }
             SetPreviewPending();
             ++_printRevision;
             await _documentGate.WaitAsync();
@@ -55,6 +62,14 @@ public sealed partial class OfficeViewModel
                 var session = _printSession;
                 var files = await Task.Run(async () =>
                 {
+                    if (overprint)
+                    {
+                        await using var stream = File.OpenRead(paths[0]);
+                        var header = new byte[5];
+                        if (await stream.ReadAtLeastAsync(header, header.Length, false, _cts.Token) != header.Length ||
+                            !header.AsSpan().SequenceEqual("%PDF-"u8))
+                            throw new DocumentException("所选文件不是批阅痕迹 PDF，请重新选择。");
+                    }
                     if (append && session.PageCount > 0)
                         await session.AddAsync(paths, _cts.Token);
                     else
@@ -128,10 +143,10 @@ public sealed partial class OfficeViewModel
         SyncBindables();
     }
 
-    private void QueuePrintPreview()
+    private void QueuePrintPreview(bool force = false)
     {
-        if (IsPrintTab && HasPdf && !_suspendPrintPreview && !_applyingChoices && !_disposed)
-            _ = RefreshPrintPreviewAsync(delay: true);
+        if (IsPrintTab && HasPdf && !_disposed && (force || (!_suspendPrintPreview && !_applyingChoices)))
+            _ = RefreshPrintPreviewAsync(delay: !force);
     }
 
     private PrintLayout CurrentPrintLayout()
@@ -145,6 +160,9 @@ public sealed partial class OfficeViewModel
                 throw new DocumentException("请按所选范围填写竖向纸张尺寸，宽度不能大于高度。");
             paper = new PaperMm((double)PrintWidth, (double)PrintHeight);
         }
+        if (OverprintMode)
+            return new PrintLayout { Paper = paper, Fit = PrintFitMode.ActualSize };
+
         var custom = SelectedPageRange?.Value == "custom";
         if (custom && string.IsNullOrWhiteSpace(CustomPageRange))
             throw new DocumentException("请输入页码，例如 1,3-5。");
@@ -191,6 +209,7 @@ public sealed partial class OfficeViewModel
     private async Task RenderPrintPreviewAsync(int revision, PrintLayout layout)
     {
         var index = PrintViewer.PageIndex;
+        var overprint = OverprintMode;
         await _documentGate.WaitAsync();
         try
         {
@@ -198,6 +217,10 @@ public sealed partial class OfficeViewModel
                 return;
             var frame = await Task.Run(async () =>
             {
+                if (overprint && session.Pages.Any(page =>
+                        Math.Abs(page.WidthPt - ContentFit.MmToPt(layout.Paper.WidthMm)) > ContentFit.MmToPt(0.5) ||
+                        Math.Abs(page.HeightPt - ContentFit.MmToPt(layout.Paper.HeightMm)) > ContentFit.MmToPt(0.5)))
+                    throw new DocumentException("批阅痕迹 PDF 的每一页都必须与所选纸型同尺寸。请核对纸型后再套印。");
                 var pages = session.ResolveRange(layout.PageRange, layout.CurrentPage);
                 var count = session.SheetCount(layout);
                 var sheet = Math.Clamp(index, 0, count - 1);
@@ -268,16 +291,20 @@ public sealed partial class OfficeViewModel
         if (SelectedDevice?.IsMock == true)
             device += "（模拟，不会出纸）";
         var paper = ShowCustomPrint ? $"{PrintWidth} × {PrintHeight} mm" : SelectedPrintSize?.Label ?? "A4 预览";
-        var sides = Duplex ? $"双面 {SelectedEdge?.Label}" : "单面";
+        var duplex = !OverprintMode && Duplex;
+        var copies = OverprintMode ? 1 : Copies;
+        var sides = duplex ? $"双面 {SelectedEdge?.Label}" : "单面";
         var ink = Color ? "彩色" : "黑白";
         var counts = _renderedLayout is null ? "" :
-            $" · 选中 {_renderedPages.Count}/{SourcePageCount} 页 · 共 {((Duplex ? (_renderedSides + 1) / 2 : _renderedSides) * (long)Copies)} 张";
-        var orientation = SelectedOrientation?.Label ?? "纵向";
-        var fit = SelectedScaling?.Label ?? "适合纸张";
+            $" · 选中 {_renderedPages.Count}/{SourcePageCount} 页 · 共 {((duplex ? (_renderedSides + 1) / 2 : _renderedSides) * (long)copies)} 张";
+        var orientation = OverprintMode ? "纵向" : SelectedOrientation?.Label ?? "纵向";
+        var fit = OverprintMode ? "原始大小" : SelectedScaling?.Label ?? "适合纸张";
+        var nup = OverprintMode ? "每张 1 页" : SelectedNUp?.Label;
         var tray = SelectedTray?.Label ?? "自动";
         if (PaperTray?.StartsWith("ipp:", StringComparison.Ordinal) == true)
             tray += " · IPP 直印（绕过 Windows 队列，局域网传输可能未加密）";
-        return $"{device} · {paper} · {Copies} 份 · {sides} · {ink}{counts}\n{orientation} · {fit} · {SelectedNUp?.Label} · {tray}\n套印偏移 X {OffsetX} / Y {OffsetY} mm";
+        var offset = OverprintMode ? $"\n套印偏移 X {OffsetX} / Y {OffsetY} mm" : "";
+        return $"{device} · {paper} · {copies} 份 · {sides} · {ink}{counts}\n{orientation} · {fit} · {nup} · {tray}{offset}";
     }
 
     private string BuildMorePrintSummary()
@@ -292,24 +319,27 @@ public sealed partial class OfficeViewModel
     }
 
     [RelayCommand(CanExecute = nameof(CanStartPrint))]
-    private async Task StartPrintAsync()
+    private Task StartPrintAsync() => SubmitPrintAsync(overprint: false);
+
+    private async Task SubmitPrintAsync(bool overprint)
     {
-        if (!CanStartPrint || _renderedLayout is not { } layout || SelectedDevice is not { } device)
+        bool CanSubmit() => overprint ? CanStartOverprint : CanStartPrint;
+        if (!CanSubmit() || _renderedLayout is not { } layout || SelectedDevice is not { } device)
             return;
         var revision = _printRevision;
         var capabilities = _capabilitiesGeneration;
-        var copies = Copies;
-        var duplex = Duplex;
-        var edge = SelectedEdge?.Value;
-        var x = OffsetX;
-        var y = OffsetY;
+        var copies = overprint ? 1 : Copies;
+        var duplex = !overprint && Duplex;
+        var edge = duplex ? SelectedEdge?.Value : null;
+        var x = overprint ? OffsetX : 0m;
+        var y = overprint ? OffsetY : 0m;
         var color = Color;
         var tray = PaperTray;
         var name = PdfName;
         var summary = PrintSummary;
-        var matches = () => CanStartPrint && revision == _printRevision && capabilities == _capabilitiesGeneration &&
-            edge == SelectedEdge?.Value && x == OffsetX && y == OffsetY &&
-            copies == Copies && duplex == Duplex && color == Color && tray == PaperTray;
+        bool Matches() => CanSubmit() && revision == _printRevision && capabilities == _capabilitiesGeneration &&
+            color == Color && tray == PaperTray && (overprint ? x == OffsetX && y == OffsetY :
+                copies == Copies && duplex == Duplex && (!duplex || edge == SelectedEdge?.Value));
 
         try
         {
@@ -317,20 +347,25 @@ public sealed partial class OfficeViewModel
             await _documentGate.WaitAsync();
             try
             {
-                if (!matches() || _printSession is not { } session)
+                if (!Matches() || _printSession is not { } session)
                     return;
                 composed = await Task.Run(() => session.ComposePrintPdfAsync(layout, _cts.Token));
             }
             finally { _documentGate.Release(); }
-            if (!matches())
+            if (!Matches())
                 return;
+            if (overprint && !composed.Passthrough)
+                throw new DocumentException("批阅痕迹 PDF 的每一页都必须与所选纸型同尺寸，才能按原尺寸套印。");
             if (composed.Pdf.Length > DocumentLimits.MaxFileBytes || composed.PageCount > DocumentLimits.MaxOutputPages)
                 throw new DocumentException("打印文件超过 10 MB 或 50 页，请减少选中的页数。");
 
             var mode = device.IsMock ? "模拟打印，不会出纸" : "真机打印会实际出纸";
-            var confirmed = await _dialogs.ConfirmAsync(device.IsMock ? "模拟打印" : "确认真机打印",
-                $"{mode}。\n{name}\n{summary}\n是否提交？");
-            if (!confirmed || !matches())
+            var title = overprint ? (device.IsMock ? "模拟套印" : "确认开始套印") : (device.IsMock ? "模拟打印" : "确认真机打印");
+            var confirmed = await _dialogs.ConfirmAsync(title,
+                overprint
+                    ? $"{mode}。将按原尺寸单面、每张一页套印批阅痕迹。\n{name}\n{summary}\n请核对 PDF 与原卷页序一致，并确认原卷已按正确方向放好。"
+                    : $"{mode}。\n{name}\n{summary}\n是否提交？");
+            if (!confirmed || !Matches())
                 return;
 
             var options = new PrintOptions
@@ -339,7 +374,7 @@ public sealed partial class OfficeViewModel
                 PaperTray = tray,
                 MediaSize = new PrintMediaSize { WidthMm = composed.PhysicalPaper.WidthMm, HeightMm = composed.PhysicalPaper.HeightMm },
                 Scaling = "none",
-                OffsetMm = new PrintOffsetMm { X = (double)x, Y = (double)y },
+                OffsetMm = overprint ? new PrintOffsetMm { X = (double)x, Y = (double)y } : null,
                 DuplexEdge = duplex ? edge : null,
                 Copies = copies,
                 Duplex = duplex,
@@ -356,7 +391,9 @@ public sealed partial class OfficeViewModel
             {
                 TrackPrintJob(Jobs.FirstOrDefault(j => j.JobId == submitted.JobId) ?? new JobRow(submitted));
                 if (IsPrintTab && (string.IsNullOrEmpty(Progress) || Progress == submitting))
-                    Progress = device.IsMock ? "模拟打印已受理" : "打印已提交，请核对出纸";
+                    Progress = overprint
+                        ? (device.IsMock ? "模拟套印已受理" : "套印已提交，请核对原卷")
+                        : (device.IsMock ? "模拟打印已受理" : "打印已提交，请核对出纸");
             }
         }
         catch (Exception ex) when (!_disposed) { Error = FormatError(ex); }
@@ -381,6 +418,99 @@ public sealed partial class OfficeViewModel
     partial void OnSelectedOrientationChanged(ChoiceOption? value) { ResetCalibration(); QueuePrintPreview(); }
     partial void OnSelectedNUpChanged(ChoiceOption? value) { ResetCalibration(); QueuePrintPreview(); }
     partial void OnSelectedScalingChanged(ChoiceOption? value) { ResetCalibration(); QueuePrintPreview(); }
+
+    private sealed record PrintModeSnapshot(
+        int Copies, bool Duplex, bool Color, string? Edge, string? Scaling, string? NUp,
+        string? Orientation, string? PageRange, string CustomRange, int SourcePage,
+        string? DeviceId, string? Paper, string? Tray, decimal Width, decimal Height);
+    private PrintModeSnapshot? _plainPrintSnapshot;
+
+    [RelayCommand]
+    private async Task EnterOverprintAsync()
+    {
+        if (!IsPlainPrint || Busy || _disposed) return;
+        var lifetime = _printLifetime;
+        if (HasPdf && !await _dialogs.ConfirmAsync("切换到原卷套印",
+            "进入套印会清空普通打印文件。请重新选择与原卷同尺寸、同页序的批阅痕迹 PDF。"))
+            return;
+        if (!IsPlainPrint || Busy || _disposed || lifetime != _printLifetime) return;
+        _plainPrintSnapshot = new PrintModeSnapshot(Copies, Duplex, Color, SelectedEdge?.Value, SelectedScaling?.Value,
+            SelectedNUp?.Value, SelectedOrientation?.Value, SelectedPageRange?.Value, CustomPageRange, CurrentSourcePage,
+            SelectedDevice?.DeviceId, SelectedPrintSize?.Value, SelectedTray?.Value, PrintWidth, PrintHeight);
+        var reset = ResetPrintSessionAsync();
+        MorePrintExpanded = false;
+        CalibrationExpanded = false;
+        Copies = 1;
+        Duplex = false;
+        SelectedNUp = NUpChoices[0];
+        SelectedOrientation = OrientationChoices[0];
+        SelectedScaling = ScalingChoices.First(s => s.Value == "none");
+        SelectedPageRange = PageRangeChoices[0];
+        ResetCalibration();
+        OverprintMode = true;
+        QueuePrintPreview(force: true);
+        await reset;
+    }
+
+    [RelayCommand]
+    private Task ExitOverprintAsync()
+    {
+        if (!IsOverprint || Busy) return Task.CompletedTask;
+        var reset = ResetPrintSessionAsync();
+        RestorePlainPrintSettings();
+        QueuePrintPreview(force: true);
+        return reset;
+    }
+
+    private void RestorePlainPrintSettings()
+    {
+        if (!OverprintMode) return;
+        var snapshot = _plainPrintSnapshot;
+        _plainPrintSnapshot = null;
+        CalibrationExpanded = false;
+        ResetCalibration();
+        OverprintMode = false;
+        if (snapshot is not null)
+        {
+            Copies = snapshot.Copies;
+            Duplex = Capabilities?.PrintOptions?.Duplex.Contains(snapshot.Duplex) == true ? snapshot.Duplex : Duplex;
+            Color = Capabilities?.PrintOptions?.Color.Contains(snapshot.Color) == true ? snapshot.Color : Color;
+            if (SelectedDevice?.DeviceId == snapshot.DeviceId)
+            {
+                SelectedPrintSize = PrintSizeChoices.FirstOrDefault(s => s.Value == snapshot.Paper) ?? SelectedPrintSize;
+                SelectedTray = TrayChoices.FirstOrDefault(s => s.Value == snapshot.Tray) ?? SelectedTray;
+                PrintWidth = snapshot.Width;
+                PrintHeight = snapshot.Height;
+            }
+            SelectedEdge = snapshot.Edge is null ? SelectedEdge : EdgeChoices.FirstOrDefault(e => e.Value == snapshot.Edge) ?? SelectedEdge;
+            SelectedScaling = ScalingChoices.FirstOrDefault(s => s.Value == snapshot.Scaling) ?? SelectedScaling;
+            SelectedNUp = NUpChoices.FirstOrDefault(s => s.Value == snapshot.NUp) ?? SelectedNUp;
+            SelectedOrientation = OrientationChoices.FirstOrDefault(s => s.Value == snapshot.Orientation) ?? SelectedOrientation;
+            SelectedPageRange = PageRangeChoices.FirstOrDefault(s => s.Value == snapshot.PageRange) ?? SelectedPageRange;
+            CustomPageRange = snapshot.CustomRange;
+            CurrentSourcePage = snapshot.SourcePage;
+        }
+        SyncBindables();
+    }
+
+    private bool SupportsOverprint => Capabilities?.PrintOptions is { } options &&
+        options.Copies.Min <= 1 && options.Copies.Max >= 1 && options.Duplex.Contains(false) && options.ScalingModes.Contains("none");
+    public bool OverprintDeviceUnsupported => IsOverprint && CapabilitiesReady && !SupportsOverprint;
+    public bool CanCalibrateOverprint => IsOverprint && HasPdf && !Busy && CapabilitiesReady && SupportsOverprint;
+    public bool CanStartOverprint => CanCalibrateOverprint && CanSubmitPrintDocument && !CalibrationBusy;
+
+    [RelayCommand(CanExecute = nameof(CanStartOverprint))]
+    private Task StartOverprintAsync() => SubmitPrintAsync(overprint: true);
+
+    partial void OnCalibrationBusyChanged(bool value) => NotifySubmitState();
+
+    partial void OnOverprintModeChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsOverprint));
+        OnPropertyChanged(nameof(IsPlainPrint));
+        RefreshPresetChoices();
+        SyncBindables();
+    }
     partial void OnSelectedPrintSizeChanged(ChoiceOption? value)
     {
         ResetCalibration();

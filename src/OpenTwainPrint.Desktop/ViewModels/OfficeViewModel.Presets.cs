@@ -62,15 +62,16 @@ public sealed partial class OfficeViewModel
         { PrintWidth = (decimal)p.WidthMm.Value; PrintHeight = (decimal)p.HeightMm!.Value; }
         SelectedTray = tray;
         SelectedPrintSize = size;
-        Copies = copies;
+        Copies = OverprintMode ? 1 : copies;
         Color = p.Color.Value;
-        Duplex = p.Duplex.Value;
+        Duplex = OverprintMode ? false : p.Duplex.Value;
         if (Duplex) SelectedEdge = EdgeChoices.Single(e => e.Value == p.DuplexEdge);
-        SelectedScaling = ScalingChoices.Single(s => s.Value == p.Scaling);
+        SelectedScaling = ScalingChoices.Single(s => s.Value == (OverprintMode ? "none" : p.Scaling));
         SelectedNUp = NUpChoices[0];
         SelectedOrientation = OrientationChoices[0];
         ResetCalibration();
-        CalibrationMessage = "请核对纸盒和纸张，按需读取校准值。";
+        if (OverprintMode)
+            CalibrationMessage = "请核对纸盒和纸张，按需读取校准值。";
         return true;
     }
 
@@ -86,19 +87,14 @@ public sealed partial class OfficeViewModel
     [RelayCommand]
     private async Task CalibrationAsync(string action)
     {
-        if (!CapabilitiesReady || !IsPrintTab || SelectedDevice is not { } device ||
+        if (!CanCalibrateOverprint || SelectedDevice is not { } device ||
             _client is not ICalibrationClient client || CalibrationBusy) return;
-        if (SelectedScaling?.Value != "none" || SelectedNUp?.Value != "1" || SelectedOrientation?.Value != "portrait")
-        {
-            CalibrationMessage = "请先选择原始大小、纵向和每张 1 页。";
-            return;
-        }
         var revision = _pathRevision;
         var generation = _capabilitiesGeneration;
         var x = OffsetX;
         var y = OffsetY;
         bool Current() => !_disposed && revision == _pathRevision && generation == _capabilitiesGeneration &&
-            x == OffsetX && y == OffsetY && IsPrintTab;
+            x == OffsetX && y == OffsetY && OverprintMode;
         CalibrationBusy = true;
         try
         {
@@ -107,13 +103,13 @@ public sealed partial class OfficeViewModel
             {
                 DeviceId = device.DeviceId, PaperTray = PaperTray, Scaling = "none", Copies = 1,
                 MediaSize = new() { WidthMm = paper.WidthMm, HeightMm = paper.HeightMm },
-                Duplex = Duplex, DuplexEdge = Duplex ? SelectedEdge?.Value : null, Color = Color,
+                Duplex = false, Color = Color,
                 OffsetMm = new() { X = (double)x, Y = (double)y }
             };
             if (action != "read")
             {
                 var operation = action == "save" ? $"保存并覆盖偏移 X {x} / Y {y} mm" : "删除已保存的偏移";
-                var path = $"{device.DisplayName} · {UiText.Tray(PaperTray)} · {paper.WidthMm} × {paper.HeightMm} mm · {(Duplex ? SelectedEdge?.Label ?? "双面" : "单面")}";
+                var path = $"{device.DisplayName} · {UiText.Tray(PaperTray)} · {paper.WidthMm} × {paper.HeightMm} mm · 单面";
                 if (!await _dialogs.ConfirmAsync("套印校准", $"{path}\n确认{operation}？") || !Current()) return;
             }
             var result = await client.CalibrationAsync(action, options, _cts.Token);

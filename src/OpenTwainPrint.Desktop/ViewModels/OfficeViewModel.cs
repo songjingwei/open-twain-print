@@ -16,9 +16,13 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
     private bool _disposed;
 
     public OfficeViewModel(IAgentClient client, IDesktopDialogs dialogs)
+        : this(client, dialogs, OverprintPdfPicker.PickAsync) { }
+
+    internal OfficeViewModel(IAgentClient client, IDesktopDialogs dialogs, Func<Task<IReadOnlyList<string>>> pickOverprintPdf)
     {
         _client = client;
         _dialogs = dialogs;
+        _pickOverprintPdf = pickOverprintPdf;
         ScanViewer.PageRequested += LoadScanViewerPageAsync;
         PrintViewer.PageRequested += LoadPrintSheetAsync;
         SelectedPageRange = PageRangeChoices[0];
@@ -171,9 +175,12 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
     public bool IsScanTab => Tab == "scan";
     public bool IsPrintTab => Tab == "print";
     public bool IsJobsTab => Tab == "jobs";
+    public bool IsOverprint => IsPrintTab && OverprintMode;
+    public bool IsPlainPrint => IsPrintTab && !OverprintMode;
     public bool CanStartScan => IsScanTab && !Busy && CapabilitiesReady && ScanBlockReason is null &&
         SelectedScanSize is not null && UiText.CanSubmitScan(SelectedDevice?.Device);
-    public bool CanStartPrint => IsPrintTab && !Busy && CapabilitiesReady && !PrintPreviewPending &&
+    public bool CanStartPrint => IsPlainPrint && CanSubmitPrintDocument;
+    private bool CanSubmitPrintDocument => !Busy && HasPdf && CapabilitiesReady && !PrintPreviewPending &&
         PrintPreviewError is null && _renderedLayout is not null && PrintBlockReason is null &&
         SelectedPrintSize is not null && UiText.CanSubmitPrint(SelectedDevice?.Device);
 
@@ -182,12 +189,17 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
         OnPropertyChanged(nameof(IsScanTab));
         OnPropertyChanged(nameof(IsPrintTab));
         OnPropertyChanged(nameof(IsJobsTab));
+        OnPropertyChanged(nameof(IsOverprint));
+        OnPropertyChanged(nameof(IsPlainPrint));
         Error = null;
+        if (!IsPrintTab)
+        {
+            _ = ResetPrintSessionAsync();
+            RestorePlainPrintSettings();
+        }
         RebuildDeviceList();
         RefreshProgress();
         ApplyStatusCopy();
-        if (!IsPrintTab)
-            _ = ResetPrintSessionAsync();
     }
 
     partial void OnSelectedJobChanged(JobRow? value)
@@ -681,11 +693,13 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
     private void SyncBindables()
     {
         IsMockDevice = SelectedDevice?.IsMock == true;
-        PdfActionLabel = HasPdf ? "更换文件" : "选择 PDF、JPG 或 PNG";
+        PdfActionLabel = OverprintMode ? (HasPdf ? "更换批阅痕迹 PDF" : "选择批阅痕迹 PDF") :
+            (HasPdf ? "更换文件" : "选择 PDF、JPG 或 PNG");
         ShowCustomRange = SelectedPageRange?.Value == "custom";
         NextStep = UiText.NextStep(Tab, SelectedDevice?.Device, HasPdf, CapabilitiesReady, ScanBlockReason, PrintBlockReason);
         PrintSummary = BuildPrintSummary();
         MorePrintSummary = BuildMorePrintSummary();
+        MoreScanSummary = BuildMoreScanSummary();
         CalibrationHint = HasActiveOffset ? $"已生效偏移 X {OffsetX:0.##} / Y {OffsetY:0.##} mm" : "未设偏移";
         OnPropertyChanged(nameof(CanChangeCopies));
         OnPropertyChanged(nameof(CopiesHint));
@@ -853,6 +867,10 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
         OnPropertyChanged(nameof(CanStartPrint));
         StartScanCommand.NotifyCanExecuteChanged();
         StartPrintCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(OverprintDeviceUnsupported));
+        OnPropertyChanged(nameof(CanCalibrateOverprint));
+        OnPropertyChanged(nameof(CanStartOverprint));
+        StartOverprintCommand.NotifyCanExecuteChanged();
     }
 
     partial void OnBusyChanged(bool value) => NotifySubmitState();

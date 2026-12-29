@@ -177,15 +177,16 @@ public sealed class OfficeViewModelTests
             await WaitForPreviewAsync(vm);
             Assert.True(vm.CanStartPrint, vm.Error ?? vm.PrintPreviewError);
             Assert.Contains("选中 2/3 页 · 共 2 张", vm.PrintSummary);
+            Assert.DoesNotContain("套印偏移", vm.PrintSummary);
             await vm.StartPrintCommand.ExecuteAsync(null);
             Assert.Equal("确认真机打印", dialogs.ConfirmationTitle);
             Assert.Contains("横向", dialogs.ConfirmationMessage);
+            Assert.DoesNotContain("套印", dialogs.ConfirmationMessage);
             Assert.Equal("none", agent.Printed?.Scaling);
             Assert.Equal(2, agent.Printed?.Copies);
             Assert.True(agent.Printed?.Duplex);
             Assert.Equal("shortEdge", agent.Printed?.DuplexEdge);
-            Assert.Equal(-1.2, agent.Printed?.OffsetMm?.X);
-            Assert.Equal(0.8, agent.Printed?.OffsetMm?.Y);
+            Assert.Null(agent.Printed?.OffsetMm);
             Assert.NotNull(agent.PrintedPdf);
             Assert.Contains("打印已提交", vm.Progress);
             await File.WriteAllBytesAsync(pdfPath, agent.PrintedPdf);
@@ -262,6 +263,7 @@ public sealed class OfficeViewModelTests
         public string? SaveDirectory { get; init; }
         public string? ConfirmationTitle { get; private set; }
         public string? ConfirmationMessage { get; private set; }
+        public bool Confirm { get; set; } = true;
         public bool PresetManagerOpened { get; private set; }
         public Task ShowPresetManagerAsync(object viewModel)
         {
@@ -272,11 +274,13 @@ public sealed class OfficeViewModelTests
         {
             ConfirmationTitle = title;
             ConfirmationMessage = message;
-            return Task.FromResult(true);
+            return Task.FromResult(Confirm);
         }
         public string? ConfirmationOwner { get; private set; }
         public object? PickerOwner { get; private set; }
+        public IReadOnlyList<string> OverprintPaths { get; set; } = [];
         public Task<IReadOnlyList<string>> PickPrintFilesAsync() => Task.FromResult(Paths);
+        public Task<IReadOnlyList<string>> PickOverprintPdfAsync() => Task.FromResult(OverprintPaths);
         public Task AlertAsync(string title, string message) => throw new NotSupportedException();
         public Task<string?> PickSaveJpegAsync(string suggestedName) => SavePath(suggestedName);
         public Task<string?> PickSavePngAsync(string suggestedName) => SavePath(suggestedName);
@@ -303,21 +307,22 @@ public sealed class OfficeViewModelTests
         Assert.Equal(90, vm.JpegQuality);
         vm.ShowPrintCommand.Execute(null);
         vm.SelectedDevice = vm.Devices.Single(d => d.DeviceId == "combined");
+        Assert.Equal("日常打印", Assert.Single(vm.PresetChoices).Label);
+        vm.ApplyPresetCommand.Execute(null);
+        Assert.Equal("fit", vm.SelectedScaling?.Value);
+        Assert.False(vm.Duplex);
+        Assert.False(vm.OverprintMode);
+        await vm.CalibrationCommand.ExecuteAsync("read");
+        Assert.Equal(0m, vm.OffsetX);
+        await vm.EnterOverprintCommand.ExecuteAsync(null);
+        Assert.True(vm.OverprintMode);
+        Assert.Equal("overprint", Assert.Single(vm.PresetChoices).Value);
         vm.ApplyPresetCommand.Execute(null);
         Assert.Equal("none", vm.SelectedScaling?.Value);
         Assert.True(vm.Color);
-        Assert.False(vm.Duplex);
-        await vm.CalibrationCommand.ExecuteAsync("read");
-        Assert.Equal(-1.2m, vm.OffsetX);
-        Assert.True(vm.HasActiveOffset);
-        Assert.Contains("已生效偏移", vm.CalibrationHint);
         Assert.Contains("全部页", vm.MorePrintSummary);
         Assert.False(vm.MorePrintExpanded);
         Assert.False(vm.CalibrationExpanded);
-        vm.Duplex = true;
-        Assert.Equal(0m, vm.OffsetX);
-        Assert.False(vm.HasActiveOffset);
-        Assert.Equal("未设偏移", vm.CalibrationHint);
         Assert.Null(agent.Printed);
         await vm.OpenPresetManagerCommand.ExecuteAsync(null);
         Assert.True(dialogs.PresetManagerOpened);
@@ -327,13 +332,177 @@ public sealed class OfficeViewModelTests
         Assert.Equal("删除预设", dialogs.ConfirmationTitle);
     }
 
+    [Fact]
+    public async Task OverprintMode_RequiresMarksPdfAndLocksPlainPrintOptions()
+    {
+        Avalonia.Skia.SkiaPlatform.Initialize();
+        var agent = new TestAgent();
+        var dialogs = new TestDialogs { Confirm = false };
+        await using var vm = new OfficeViewModel(agent, dialogs, dialogs.PickOverprintPdfAsync);
+        var directory = Directory.CreateTempSubdirectory();
+        var pdfPath = Path.Combine(directory.FullName, "marks.pdf");
+        try
+        {
+            using var bitmap = new SKBitmap(48, 64);
+            bitmap.Erase(SKColors.Teal);
+            using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+            await using var docs = DocumentSessionFactory.Create();
+            await File.WriteAllBytesAsync(pdfPath, await docs.MergeImagesToPdfAsync([png.ToArray()], PaperMm.A4));
+            dialogs.Paths = [pdfPath];
+            vm.ShowPrintCommand.Execute(null);
+            await vm.RefreshDevicesCommand.ExecuteAsync(null);
+            vm.SelectedDevice = vm.Devices.Single(d => d.DeviceId == "combined");
+            await vm.PickPdfCommand.ExecuteAsync(null);
+            await WaitForPreviewAsync(vm);
+            vm.Copies = 2;
+            vm.Duplex = true;
+            vm.SelectedScaling = vm.ScalingChoices.Single(s => s.Value == "fit");
+            vm.OffsetX = -1.2m;
+            Assert.True(vm.IsPlainPrint);
+            Assert.False(vm.StartOverprintCommand.CanExecute(null));
+
+            await vm.EnterOverprintCommand.ExecuteAsync(null);
+            Assert.Equal("切换到原卷套印", dialogs.ConfirmationTitle);
+            Assert.Contains("批阅痕迹", dialogs.ConfirmationMessage);
+            Assert.True(vm.IsPlainPrint);
+            Assert.True(vm.HasPdf);
+            dialogs.Confirm = true;
+            await vm.EnterOverprintCommand.ExecuteAsync(null);
+            Assert.False(vm.HasPdf);
+            Assert.True(vm.OverprintMode);
+            Assert.Equal(1, vm.Copies);
+            Assert.False(vm.Duplex);
+            Assert.Equal("none", vm.SelectedScaling?.Value);
+            Assert.Equal(0m, vm.OffsetX);
+            Assert.DoesNotContain("套印偏移", vm.PrintSummary);
+
+            dialogs.OverprintPaths = [pdfPath, pdfPath];
+            await vm.PickPdfCommand.ExecuteAsync(null);
+            Assert.False(vm.HasPdf);
+            await vm.AddPrintFilesCommand.ExecuteAsync(null);
+            Assert.False(vm.HasPdf);
+            dialogs.OverprintPaths = [pdfPath];
+            await vm.PickPdfCommand.ExecuteAsync(null);
+            await WaitForPreviewAsync(vm);
+            Assert.True(vm.CanStartOverprint, vm.Error ?? vm.PrintPreviewError);
+            vm.SelectedPrintSize = vm.PrintSizeChoices.Single(s => s.Label == "A5");
+            await WaitForPreviewAsync(vm);
+            Assert.False(vm.CanStartOverprint);
+            Assert.Contains("同尺寸", vm.PrintPreviewError);
+            vm.SelectedPrintSize = vm.PrintSizeChoices.Single(s => s.Label == "A4");
+            await WaitForPreviewAsync(vm);
+            Assert.True(vm.CanStartOverprint, vm.Error ?? vm.PrintPreviewError);
+            Assert.False(vm.StartPrintCommand.CanExecute(null));
+            await vm.StartPrintCommand.ExecuteAsync(null);
+            Assert.Null(agent.Printed);
+            await vm.CalibrationCommand.ExecuteAsync("read");
+            Assert.Equal(-1.2m, vm.OffsetX);
+            Assert.True(vm.HasActiveOffset);
+            Assert.Contains("已生效偏移", vm.CalibrationHint);
+            vm.SelectedTray = vm.TrayChoices.Last();
+            Assert.Equal(0m, vm.OffsetX);
+            Assert.False(vm.HasActiveOffset);
+            Assert.Equal("未设偏移", vm.CalibrationHint);
+            vm.Copies = 3;
+            vm.Duplex = true;
+            vm.SelectedScaling = vm.ScalingChoices.Single(s => s.Value == "fit");
+            vm.SelectedNUp = vm.NUpChoices.Single(s => s.Value == "2");
+            vm.SelectedPageRange = vm.PageRangeChoices.Single(s => s.Value == "custom");
+            vm.CustomPageRange = "999";
+            await WaitForPreviewAsync(vm);
+            await vm.CalibrationCommand.ExecuteAsync("read");
+            dialogs.Confirm = false;
+            await vm.StartOverprintCommand.ExecuteAsync(null);
+            Assert.Null(agent.Printed);
+            dialogs.Confirm = true;
+            await vm.StartOverprintCommand.ExecuteAsync(null);
+            Assert.Equal("确认开始套印", dialogs.ConfirmationTitle);
+            Assert.Contains("核对 PDF 与原卷页序一致", dialogs.ConfirmationMessage);
+            Assert.Equal(-1.2, agent.Printed?.OffsetMm?.X);
+            Assert.Equal(0.8, agent.Printed?.OffsetMm?.Y);
+            Assert.Equal(1, agent.Printed?.Copies);
+            Assert.False(agent.Printed?.Duplex ?? true);
+            Assert.Null(agent.Printed?.DuplexEdge);
+            Assert.Equal("none", agent.Printed?.Scaling);
+            Assert.Equal(await File.ReadAllBytesAsync(pdfPath), agent.PrintedPdf);
+            Assert.Contains("套印已提交", vm.Progress);
+
+            await vm.ExitOverprintCommand.ExecuteAsync(null);
+            Assert.True(vm.IsPlainPrint);
+            Assert.Equal(2, vm.Copies);
+            Assert.True(vm.Duplex);
+            Assert.Equal("fit", vm.SelectedScaling?.Value);
+            Assert.Equal(0m, vm.OffsetX);
+            Assert.False(vm.StartOverprintCommand.CanExecute(null));
+            Assert.False(vm.HasPdf);
+            await vm.PickPdfCommand.ExecuteAsync(null);
+            await WaitForPreviewAsync(vm);
+            await vm.StartPrintCommand.ExecuteAsync(null);
+            Assert.Equal("确认真机打印", dialogs.ConfirmationTitle);
+            Assert.Null(agent.Printed?.OffsetMm);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public async Task ScanSidebar_CollapsesAdvancedSettingsByDefault()
+    {
+        await using var vm = new OfficeViewModel(new TestAgent(), new TestDialogs());
+        await vm.RefreshDevicesCommand.ExecuteAsync(null);
+        vm.SelectedDevice = vm.Devices.Single(d => d.DeviceId == "combined");
+        Assert.False(vm.MoreScanExpanded);
+        Assert.Contains("JPEG", vm.MoreScanSummary);
+    }
+
+    [Fact]
+    public async Task OverprintGuide_OpensWithoutASelectedPrinter()
+    {
+        await using var vm = new OfficeViewModel(new TestAgent(), new TestDialogs());
+        vm.ShowPrintCommand.Execute(null);
+        Assert.Null(vm.SelectedDevice);
+        Assert.False(vm.CapabilitiesReady);
+        await vm.EnterOverprintCommand.ExecuteAsync(null);
+        Assert.True(vm.IsOverprint);
+        Assert.Equal("选择批阅痕迹 PDF", vm.PdfActionLabel);
+        Assert.False(vm.CanStartOverprint);
+        await vm.ExitOverprintCommand.ExecuteAsync(null);
+        Assert.True(vm.IsPlainPrint);
+    }
+
+    [Fact]
+    public async Task OrdinaryPrintPresets_KeepCustomPresetsAndExcludeBuiltInOverprint()
+    {
+        await using var vm = new OfficeViewModel(new TestAgent { IncludeCustomPrintPreset = true }, new TestDialogs());
+        vm.ShowPrintCommand.Execute(null);
+        await vm.RefreshDevicesCommand.ExecuteAsync(null);
+        vm.SelectedDevice = vm.Devices.Single(d => d.DeviceId == "combined");
+        Assert.Equal("custom", Assert.Single(vm.PresetChoices).Value);
+        vm.ApplyPresetCommand.Execute(null);
+        Assert.Equal(2, vm.Copies);
+        await vm.EnterOverprintCommand.ExecuteAsync(null);
+        Assert.Contains(vm.PresetChoices, choice => choice.Value == "overprint");
+        await vm.ExitOverprintCommand.ExecuteAsync(null);
+        Assert.Equal("custom", Assert.Single(vm.PresetChoices).Value);
+        Assert.Equal(2, vm.Copies);
+    }
+
     private sealed class TestAgent : IAgentClient, ICalibrationClient, IPresetClient
     {
+        public bool IncludeCustomPrintPreset { get; init; }
+
         public Task<PresetSnapshotDto> PresetsAsync(string kind, string action, string? revision, object? config, CancellationToken token) =>
             Task.FromResult(new PresetSnapshotDto("1", new(1, kind, kind == "scan" ?
                 [new("homework", "作业", "feeder", "A4", Dpi:300, ColorMode:"grayscale", JpegQuality:90),
                  new("exam", "试卷", "duplex", "A3", Dpi:300, ColorMode:"grayscale", JpegQuality:90)] :
-                [new("red", "套印", Copies:1, Duplex:false, Color:true, Scaling:"none")])));
+                PrintPresets())));
+
+        private PresetDto[] PrintPresets()
+        {
+            var overprint = new PresetDto("overprint", "原卷红笔套印 · 单面彩色", Copies: 1, Duplex: false, Color: true, Scaling: "none");
+            return IncludeCustomPrintPreset
+                ? [overprint, new("custom", "日常作业", Copies: 2, Duplex: false, Color: false, Scaling: "fit")]
+                : [overprint];
+        }
         public Task<CalibrationDto> CalibrationAsync(string action, PrintOptions options, CancellationToken token) =>
             Task.FromResult(new CalibrationDto(true, -1.2, 0.8));
         public Task<IReadOnlyList<DeviceDto>> DiscoverAsync(CancellationToken cancellationToken) =>
@@ -355,7 +524,7 @@ public sealed class OfficeViewModelTests
             {
                 Formats = ["jpeg"], Dpi = [300], ColorModes = ["grayscale"], PaperSources = ["feeder"],
                 ScanPaperSizes = new() { Sizes = sizes },
-                PrintPaperSizes = new() { Sizes = sizes }, PaperTrays = ["default"],
+                PrintPaperSizes = new() { Sizes = sizes }, PaperTrays = ["default", "tray-1"],
                 PrintOptions = new()
                 {
                     MediaSizes = sizes.Select(s => new PrintMediaSize { WidthMm = s.WidthMm, HeightMm = s.HeightMm }).ToArray(),

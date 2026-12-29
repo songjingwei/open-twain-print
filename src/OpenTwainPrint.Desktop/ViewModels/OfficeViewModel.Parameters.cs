@@ -21,8 +21,11 @@ public sealed partial class OfficeViewModel
     [ObservableProperty] private decimal _offsetX;
     [ObservableProperty] private decimal _offsetY;
     [ObservableProperty] private ChoiceOption? _selectedEdge;
+    [ObservableProperty] private bool _moreScanExpanded;
+    [ObservableProperty] private string _moreScanSummary = "JPEG 85";
     [ObservableProperty] private bool _morePrintExpanded;
     [ObservableProperty] private bool _calibrationExpanded;
+    [ObservableProperty] private bool _overprintMode;
     [ObservableProperty] private string _morePrintSummary = "全部页 · 纵向 · 每张 1 页";
     [ObservableProperty] private string _calibrationHint = "未设偏移";
     public ObservableCollection<ChoiceOption> EdgeChoices { get; } = [];
@@ -76,6 +79,15 @@ public sealed partial class OfficeViewModel
         return Math.Abs(count - Math.Round(count)) < 1e-8;
     }
 
+    private string BuildMoreScanSummary()
+    {
+        var jpeg = $"JPEG {JpegQuality}";
+        var limit = HasLimit && PageLimit > 0 ? $"最多 {PageLimit} 面" : HasLimit ? "不限页" : null;
+        var enhance = HasEnhancements && (AutoDeskew || AutoCrop || SkipBlankPages || Brightness != 0 || Contrast != 0)
+            ? "已开图像处理" : null;
+        return string.Join(" · ", new[] { jpeg, limit, enhance }.Where(s => !string.IsNullOrEmpty(s)));
+    }
+
     private void RefreshScanParameters()
     {
         OnPropertyChanged(nameof(ShowCustomScan));
@@ -83,6 +95,7 @@ public sealed partial class OfficeViewModel
         OnPropertyChanged(nameof(HasLimit));
         OnPropertyChanged(nameof(LimitMaximum));
         OnPropertyChanged(nameof(HasEnhancements));
+        MoreScanSummary = BuildMoreScanSummary();
         if (Capabilities == null) return;
         ScanBlockReason = DeviceChoices.ScanBlockedReason(Capabilities, SelectedDevice?.IsMock == true, PaperSource);
         if (CustomRange is { } r && (!Fits(ScanWidth, r.MinWidthMm, r.MaxWidthMm, r.StepWidthMm) ||
@@ -93,6 +106,13 @@ public sealed partial class OfficeViewModel
 
     partial void OnScanWidthChanged(decimal value) => RefreshScanParameters();
     partial void OnScanHeightChanged(decimal value) => RefreshScanParameters();
+    partial void OnJpegQualityChanged(int value) => MoreScanSummary = BuildMoreScanSummary();
+    partial void OnPageLimitChanged(int value) => MoreScanSummary = BuildMoreScanSummary();
+    partial void OnBrightnessChanged(int value) => MoreScanSummary = BuildMoreScanSummary();
+    partial void OnContrastChanged(int value) => MoreScanSummary = BuildMoreScanSummary();
+    partial void OnAutoDeskewChanged(bool value) => MoreScanSummary = BuildMoreScanSummary();
+    partial void OnAutoCropChanged(bool value) => MoreScanSummary = BuildMoreScanSummary();
+    partial void OnSkipBlankPagesChanged(bool value) => MoreScanSummary = BuildMoreScanSummary();
     partial void OnOffsetXChanged(decimal value)
     {
         CalibrationMessage = "";

@@ -16,17 +16,28 @@ public sealed partial class OfficeViewModel
     [ObservableProperty] private ChoiceOption? _selectedPreset;
     [ObservableProperty] private string _presetName = "";
     [ObservableProperty] private string _presetMessage = "";
+    private const string BuiltInOverprintPresetId = "overprint";
+    private const string DailyPrintPresetId = "@daily-print";
     private string PresetKind => IsScanTab ? "scan" : "print";
+    private bool IsPresetVisible(PresetDto preset) => !IsPrintTab || OverprintMode || preset.Id != BuiltInOverprintPresetId;
     partial void OnSelectedPresetChanged(ChoiceOption? value) => PresetName = value?.Label ?? "";
 
     private void ShowLibrary(PresetSnapshotDto? snapshot)
     {
         _library = snapshot;
+        RefreshPresetChoices();
+    }
+
+    private void RefreshPresetChoices()
+    {
         SelectedPreset = null;
         PresetChoices.Clear();
         PresetName = PresetMessage = "";
-        if (snapshot == null) return;
-        foreach (var p in snapshot.Config.Presets) PresetChoices.Add(new(p.Id, p.Name));
+        if (_library?.Config.Kind == PresetKind)
+            foreach (var preset in _library.Config.Presets.Where(IsPresetVisible))
+                PresetChoices.Add(new(preset.Id, preset.Name));
+        if (IsPlainPrint && PresetChoices.Count == 0)
+            PresetChoices.Add(new(DailyPrintPresetId, "日常打印"));
         SelectedPreset = PresetChoices.FirstOrDefault();
     }
 
@@ -36,8 +47,24 @@ public sealed partial class OfficeViewModel
     [RelayCommand]
     private void ApplyPreset()
     {
-        if (!CapabilitiesReady || _library?.Config.Kind != PresetKind) return;
-        var item = _library.Config.Presets.FirstOrDefault(p => p.Id == SelectedPreset?.Value);
+        if (!CapabilitiesReady) return;
+        if (IsPlainPrint && SelectedPreset?.Value == DailyPrintPresetId && Capabilities is { } caps)
+        {
+            var defaults = DeviceChoices.ForPrint(caps, 1, false, false, null, null, "fit");
+            Copies = defaults.CopiesMin;
+            Duplex = defaults.Duplex;
+            Color = defaults.Color;
+            SelectedTray = TrayChoices.FirstOrDefault(t => t.Value == defaults.PaperTray);
+            SelectedPrintSize = PrintSizeChoices.FirstOrDefault(s => s.Value == defaults.Size?.Key);
+            SelectedScaling = ScalingChoices.First(s => s.Value == (caps.PrintOptions?.ScalingModes.Contains("fit") == true ? "fit" : "none"));
+            SelectedPageRange = PageRangeChoices[0];
+            SelectedOrientation = OrientationChoices[0];
+            SelectedNUp = NUpChoices[0];
+            PresetMessage = "已应用日常打印设置，请确认参数。";
+            return;
+        }
+        if (_library?.Config.Kind != PresetKind) return;
+        var item = _library.Config.Presets.FirstOrDefault(p => p.Id == SelectedPreset?.Value && IsPresetVisible(p));
         if (item == null) { PresetMessage = "请选择预设。"; return; }
         var ok = IsScanTab ? ApplyScanPreset(item) : ApplyPrintPreset(item);
         PresetMessage = ok ? $"已应用「{item.Name}」，请确认参数。" : "当前设备不支持该预设，参数未变。";
@@ -54,8 +81,9 @@ public sealed partial class OfficeViewModel
         {
             var paper = CurrentPrintLayout().Paper;
             return new(id, name, WidthMm: paper.WidthMm, HeightMm: paper.HeightMm, PaperTray: PaperTray,
-                Copies: Copies, Color: Color, Duplex: Duplex, DuplexEdge: Duplex ? SelectedEdge?.Value ?? "longEdge" : null,
-                Scaling: SelectedScaling?.Value);
+                Copies: OverprintMode ? 1 : Copies, Color: Color, Duplex: OverprintMode ? false : Duplex,
+                DuplexEdge: OverprintMode || !Duplex ? null : SelectedEdge?.Value ?? "longEdge",
+                Scaling: OverprintMode ? "none" : SelectedScaling?.Value);
         }
         throw new InvalidOperationException("请先检查设备参数。");
     }
@@ -66,7 +94,9 @@ public sealed partial class OfficeViewModel
         if (_client is not IPresetClient client || !CapabilitiesReady) return;
         var generation = ++_libraryGeneration;
         var deviceGeneration = _capabilitiesGeneration;
-        bool Current() => !_disposed && generation == _libraryGeneration && deviceGeneration == _capabilitiesGeneration;
+        var overprint = OverprintMode;
+        bool Current() => !_disposed && generation == _libraryGeneration && deviceGeneration == _capabilitiesGeneration &&
+            overprint == OverprintMode;
         var kind = PresetKind;
         var snapshot = _library;
         var action = "replace";
@@ -105,7 +135,7 @@ public sealed partial class OfficeViewModel
             else
             {
                 var items = snapshot.Config.Presets.ToList();
-                var item = items.SingleOrDefault(p => p.Id == SelectedPreset?.Value);
+                var item = items.SingleOrDefault(p => p.Id == SelectedPreset?.Value && IsPresetVisible(p));
                 if (operation != "new" && item == null) { PresetMessage = "请先选择预设。"; return; }
                 if (operation == "delete")
                 {
