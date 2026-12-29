@@ -1,15 +1,21 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Styling;
+using OpenTwainPrint.Desktop.ViewModels;
 using OpenTwainPrint.Desktop.Views;
 
 namespace OpenTwainPrint.Desktop.Services;
 
 public sealed class AvaloniaDialogs(Window owner) : IDesktopDialogs
 {
+    private Window? _presetManager;
+
+    private Window DialogOwner => _presetManager ?? owner;
+
     public async Task<bool> ConfirmAsync(string title, string message)
     {
         var dialog = CreateDialog(title, 480);
@@ -41,7 +47,7 @@ public sealed class AvaloniaDialogs(Window owner) : IDesktopDialogs
                 },
             },
         };
-        var result = await dialog.ShowDialog<bool?>(owner).ConfigureAwait(true);
+        var result = await dialog.ShowDialog<bool?>(DialogOwner).ConfigureAwait(true);
         return result == true;
     }
 
@@ -68,7 +74,7 @@ public sealed class AvaloniaDialogs(Window owner) : IDesktopDialogs
                 ok,
             },
         };
-        await dialog.ShowDialog(owner).ConfigureAwait(true);
+        await dialog.ShowDialog(DialogOwner).ConfigureAwait(true);
     }
 
     private static Window CreateDialog(string title, double width)
@@ -109,46 +115,94 @@ public sealed class AvaloniaDialogs(Window owner) : IDesktopDialogs
         return button;
     }
 
-    public async Task<IReadOnlyList<string>> PickPrintFilesAsync()
+    public Task<IReadOnlyList<string>> PickPrintFilesAsync() => PickFilesAsync(owner,
+        "选择要打印的 PDF 或图片", true,
+        new FilePickerFileType("PDF 与图片") { Patterns = ["*.pdf", "*.jpg", "*.jpeg", "*.png"] },
+        new FilePickerFileType("PDF") { Patterns = ["*.pdf"] },
+        new FilePickerFileType("图片") { Patterns = ["*.jpg", "*.jpeg", "*.png"] });
+
+    public async Task<string?> PickPresetFileAsync()
     {
-        var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        var files = await PickFilesAsync(DialogOwner, "导入预设", false,
+            new FilePickerFileType("JSON") { Patterns = ["*.json"] });
+        return files.FirstOrDefault();
+    }
+
+    public Task<string?> SavePresetFileAsync(string name) =>
+        SaveAsync(DialogOwner, "导出预设", name, "json", "JSON", ["*.json"]);
+
+    public Task<string?> PickSaveJpegAsync(string suggestedName) =>
+        SaveAsync(owner, "保存当前扫描页 JPG", suggestedName, "jpg", "JPEG", ["*.jpg", "*.jpeg"]);
+
+    public Task<string?> PickSavePngAsync(string suggestedName) =>
+        SaveAsync(owner, "保存当前扫描页 PNG", suggestedName, "png", "PNG", ["*.png"]);
+
+    public Task<string?> PickSavePdfAsync(string suggestedName) =>
+        SaveAsync(owner, "保存扫描为 PDF", suggestedName, "pdf", "PDF", ["*.pdf"]);
+
+    public async Task ShowPresetManagerAsync(object viewModel)
+    {
+        if (viewModel is not OfficeViewModel vm || _presetManager is not null)
+            return;
+        var dialog = CreateDialog("管理预设", 460);
+        dialog.DataContext = vm;
+        var close = ActionButton("关闭", primary: false);
+        close.IsCancel = true;
+        close.HorizontalAlignment = HorizontalAlignment.Right;
+        close.Click += (_, _) => dialog.Close();
+        dialog.KeyDown += (_, e) =>
         {
-            Title = "选择要打印的 PDF 或图片",
-            AllowMultiple = true,
-            FileTypeFilter =
-            [
-                new FilePickerFileType("PDF 与图片") { Patterns = ["*.pdf", "*.jpg", "*.jpeg", "*.png"] },
-                new FilePickerFileType("PDF") { Patterns = ["*.pdf"] },
-                new FilePickerFileType("图片") { Patterns = ["*.jpg", "*.jpeg", "*.png"] },
-            ],
+            if (e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                dialog.Close();
+            }
+        };
+        var footer = new StackPanel { HorizontalAlignment = HorizontalAlignment.Right, Children = { close } };
+        DockPanel.SetDock(footer, Dock.Bottom);
+        dialog.Content = new DockPanel
+        {
+            Margin = new Thickness(20, 16, 20, 20),
+            LastChildFill = true,
+            Children =
+            {
+                footer,
+                new PresetManagerView { DataContext = vm, Margin = new Thickness(0, 0, 0, 12) },
+            },
+        };
+        _presetManager = dialog;
+        dialog.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_presetManager, dialog))
+                _presetManager = null;
+            owner.Activate();
+        };
+        try
+        {
+            await dialog.ShowDialog(owner).ConfigureAwait(true);
+        }
+        finally
+        {
+            if (ReferenceEquals(_presetManager, dialog))
+                _presetManager = null;
+            owner.Activate();
+        }
+    }
+
+    private static async Task<IReadOnlyList<string>> PickFilesAsync(Window host, string title, bool multiple, params FilePickerFileType[] types)
+    {
+        var files = await host.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = title,
+            AllowMultiple = multiple,
+            FileTypeFilter = types,
         }).ConfigureAwait(true);
         return files.Select(f => f.TryGetLocalPath()).Where(p => !string.IsNullOrEmpty(p)).Cast<string>().ToArray();
     }
 
-    public async Task<string?> PickPresetFileAsync()
+    private static async Task<string?> SaveAsync(Window host, string title, string name, string ext, string type, string[] patterns)
     {
-        var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-        {
-            Title = "导入预设", AllowMultiple = false,
-            FileTypeFilter = [new FilePickerFileType("JSON") { Patterns = ["*.json"] }]
-        });
-        return files.FirstOrDefault()?.TryGetLocalPath();
-    }
-
-    public Task<string?> SavePresetFileAsync(string name) => SaveAsync("导出预设", name, "json", "JSON", ["*.json"]);
-
-    public Task<string?> PickSaveJpegAsync(string suggestedName) =>
-        SaveAsync("保存当前扫描页 JPG", suggestedName, "jpg", "JPEG", ["*.jpg", "*.jpeg"]);
-
-    public Task<string?> PickSavePngAsync(string suggestedName) =>
-        SaveAsync("保存当前扫描页 PNG", suggestedName, "png", "PNG", ["*.png"]);
-
-    public Task<string?> PickSavePdfAsync(string suggestedName) =>
-        SaveAsync("保存扫描为 PDF", suggestedName, "pdf", "PDF", ["*.pdf"]);
-
-    private async Task<string?> SaveAsync(string title, string name, string ext, string type, string[] patterns)
-    {
-        var file = await owner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        var file = await host.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
             Title = title,
             SuggestedFileName = name,

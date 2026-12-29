@@ -17,27 +17,14 @@
       <TextBlock Text="{Binding Label}" TextWrapping="Wrap" VerticalAlignment="Center"/>
     </DataTemplate>
     <DataTemplate x:Key="PresetTpl" x:DataType="vm:OfficeViewModel">
-      <StackPanel Spacing="5">
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+      <StackPanel Spacing="6">
+        <TextBlock Classes="field" Text="扫描预设" IsVisible="{Binding IsScanTab}"/>
+        <TextBlock Classes="field" Text="打印预设" IsVisible="{Binding IsPrintTab}"/>
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
           <ComboBox ItemsSource="{Binding PresetChoices}" SelectedItem="{Binding SelectedPreset}" ItemTemplate="{StaticResource ChoiceTpl}" PlaceholderText="选择预设" AutomationProperties.Name="设备预设"/>
-          <Button Grid.Column="1" Classes="ghost" Content="应用" Command="{Binding ApplyPresetCommand}"/>
+          <Button Grid.Column="1" Classes="ghost" Content="应用" Command="{Binding ApplyPresetCommand}" AutomationProperties.Name="应用预设"/>
+          <Button Grid.Column="2" Classes="ghost" Content="管理" Command="{Binding OpenPresetManagerCommand}" AutomationProperties.Name="管理预设"/>
         </Grid>
-        <Expander HorizontalAlignment="Stretch" Header="管理预设">
-          <StackPanel Spacing="6">
-            <TextBox Text="{Binding PresetName}" Watermark="预设名称" MaxLength="40" AutomationProperties.Name="预设名称"/>
-            <TextBlock Classes="caption" TextWrapping="Wrap" Text="另存和覆盖使用当前设备参数，复制保留所选预设的原参数。请勿填写学生信息。"/>
-            <WrapPanel>
-              <Button Classes="link" Content="另存当前" Command="{Binding ManagePresetsCommand}" CommandParameter="new"/>
-              <Button Classes="link" Content="覆盖" Command="{Binding ManagePresetsCommand}" CommandParameter="update"/>
-              <Button Classes="link" Content="复制" Command="{Binding ManagePresetsCommand}" CommandParameter="copy"/>
-              <Button Classes="link" Content="删除" Command="{Binding ManagePresetsCommand}" CommandParameter="delete"/>
-              <Button Classes="link" Content="导入" Command="{Binding ManagePresetsCommand}" CommandParameter="import"/>
-              <Button Classes="link" Content="导出" Command="{Binding ManagePresetsCommand}" CommandParameter="export"/>
-              <Button Classes="link" Content="刷新" Command="{Binding ManagePresetsCommand}" CommandParameter="read"/>
-              <Button Classes="link" Content="恢复默认" Command="{Binding ManagePresetsCommand}" CommandParameter="reset"/>
-            </WrapPanel>
-          </StackPanel>
-        </Expander>
         <TextBlock Classes="caption" Text="{Binding PresetMessage}" TextWrapping="Wrap" IsVisible="{Binding PresetMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
       </StackPanel>
     </DataTemplate>
@@ -45,7 +32,7 @@
 
   <DockPanel>
     <Border DockPanel.Dock="Top" Height="76" Background="White" BorderBrush="#E8EEEE" BorderThickness="0,0,0,1" Padding="24,0">
-      <Grid ColumnDefinitions="Auto,*,Auto" MinWidth="912">
+      <Grid ColumnDefinitions="Auto,*,Auto">
         <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
           <Image Width="36" Height="36" VerticalAlignment="Center" Stretch="Uniform"
                  Source="avares://OpenTwainPrint.Desktop/Assets/logo.png"/>
@@ -252,40 +239,34 @@
         </Border>
       </Grid>
 
-      <Grid IsVisible="{Binding IsPrintTab}" ColumnDefinitions="400,*" ColumnSpacing="16">
-        <Border Grid.Column="0" Classes="card">
+      <Grid IsVisible="{Binding IsPrintTab}" ColumnDefinitions="360,*" ColumnSpacing="16">
+        <Border Grid.Column="0" Classes="card" Padding="14,12">
           <DockPanel LastChildFill="True">
-            <Button DockPanel.Dock="Bottom" Classes="primary" Margin="0,8,0,0"
+            <Button DockPanel.Dock="Bottom" Classes="primary" Margin="0,10,0,0"
                     Content="开始打印" Command="{Binding StartPrintCommand}" IsEnabled="{Binding CanStartPrint}"/>
-            <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Padding="0,0,10,0">
-              <StackPanel Spacing="16">
-                <TextBlock Classes="title" Foreground="#134E4A" Text="打印"/>
-
-                <Grid ColumnDefinitions="28,*" ColumnSpacing="10">
-                  <Border Grid.Column="0" Width="22" Height="22" CornerRadius="11" Background="#0F766E"
-                          HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,9,0,0">
-                    <TextBlock Text="1" FontSize="11" FontWeight="SemiBold" Foreground="White"
-                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                  </Border>
-                  <StackPanel Grid.Column="1" Spacing="4">
-                    <Button Classes="primary" Content="{Binding PdfActionLabel}" Command="{Binding PickPdfCommand}" IsEnabled="{Binding !Busy}"/>
-                    <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasPdf}">
-                      <Button Classes="link" Content="追加文件" Command="{Binding AddPrintFilesCommand}" IsEnabled="{Binding !Busy}"/>
-                      <Button Classes="link" Content="清空" Command="{Binding ClearPrintFilesCommand}" IsEnabled="{Binding !Busy}"/>
+            <ScrollViewer x:Name="PrintSidebarScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
+              <StackPanel Spacing="14">
+                <StackPanel Spacing="6">
+                  <Button Classes="file-pick" HorizontalAlignment="Stretch" Command="{Binding PickPdfCommand}" IsEnabled="{Binding !Busy}" AutomationProperties.Name="选择文件">
+                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+                      <Viewbox Width="16" Height="16" VerticalAlignment="Center">
+                        <Canvas Width="24" Height="24"><Path Fill="#0F766E" Data="M6 3h8l6 6v12H6Z M14 3v6h6"/></Canvas>
+                      </Viewbox>
+                      <TextBlock FontWeight="Medium" Text="{Binding PdfActionLabel}"/>
                     </StackPanel>
+                  </Button>
+                  <TextBlock Classes="caption" Text="{Binding PdfName}" TextTrimming="CharacterEllipsis" IsVisible="{Binding HasPdf}"/>
+                  <StackPanel Orientation="Horizontal" Spacing="12" IsVisible="{Binding HasPdf}">
+                    <Button Classes="link" Content="追加文件" Command="{Binding AddPrintFilesCommand}" IsEnabled="{Binding !Busy}"/>
+                    <Button Classes="link" Content="清空" Command="{Binding ClearPrintFilesCommand}" IsEnabled="{Binding !Busy}"/>
                   </StackPanel>
-                </Grid>
+                </StackPanel>
 
-                <Grid ColumnDefinitions="28,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="6">
-                  <Border Grid.Row="0" Grid.Column="0" Width="22" Height="22" CornerRadius="11" Background="#0F766E"
-                          HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <TextBlock Text="2" FontSize="11" FontWeight="SemiBold" Foreground="White"
-                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                  </Border>
-                  <TextBlock Grid.Row="0" Grid.Column="1" Classes="section" VerticalAlignment="Center" Text="选择打印机"/>
-                  <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <StackPanel Spacing="4">
+                  <TextBlock Classes="field" Text="打印机"/>
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                     <ComboBox VerticalAlignment="Center" ItemsSource="{Binding Devices}" SelectedItem="{Binding SelectedDevice}"
-                              PlaceholderText="请选择打印机">
+                              PlaceholderText="请选择打印机" AutomationProperties.Name="打印机">
                       <ComboBox.ItemTemplate>
                         <DataTemplate x:DataType="vm:DeviceRow">
                           <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
@@ -297,11 +278,11 @@
                         </DataTemplate>
                       </ComboBox.ItemTemplate>
                     </ComboBox>
-                    <Button Grid.Column="1" Classes="link" VerticalAlignment="Center" Foreground="#0F766E" Content="刷新设备"
+                    <Button Grid.Column="1" Classes="link" VerticalAlignment="Center" Content="刷新"
                             Command="{Binding RefreshDevicesCommand}" IsEnabled="{Binding !Busy}"/>
                   </Grid>
-                  <TextBlock Grid.Row="2" Grid.Column="1" Classes="warn" Text="{Binding DeviceHint}" TextWrapping="Wrap" IsVisible="{Binding DeviceHintWarn}"/>
-                </Grid>
+                  <TextBlock Classes="warn" Text="{Binding DeviceHint}" TextWrapping="Wrap" IsVisible="{Binding DeviceHintWarn}"/>
+                </StackPanel>
                 <StackPanel Spacing="4" IsVisible="{Binding DeviceStatusSummary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                   <TextBlock FontSize="12" TextWrapping="Wrap" Text="{Binding DeviceStatusSummary}"/>
                   <Expander Header="纸路与耗材" IsVisible="{Binding HasDeviceStatusDetails}">
@@ -309,79 +290,138 @@
                   </Expander>
                 </StackPanel>
 
-                <Grid ColumnDefinitions="28,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="8">
-                  <Border Grid.Row="0" Grid.Column="0" Width="22" Height="22" CornerRadius="11" Background="#0F766E"
-                          HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <TextBlock Text="3" FontSize="11" FontWeight="SemiBold" Foreground="White"
-                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                  </Border>
-                  <TextBlock Grid.Row="0" Grid.Column="1" Classes="section" VerticalAlignment="Center" Text="纸张与版式"/>
-                  <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="3"
-                        IsEnabled="{Binding CapabilitiesReady}">
-                    <TextBlock Grid.Row="0" Grid.Column="0" Classes="field" VerticalAlignment="Center" Text="份数"/>
-                    <TextBlock Grid.Row="0" Grid.Column="1" Classes="field" VerticalAlignment="Center" Text="纸张"/>
-                    <StackPanel Grid.Row="1" Grid.Column="0" Spacing="2">
-                      <NumericUpDown VerticalAlignment="Center" Minimum="{Binding CopiesMin}" Maximum="{Binding CopiesMax}" Increment="1"
-                                     FormatString="0" ClipValueToMinMax="True"
-                                     Value="{Binding Copies}" IsEnabled="{Binding CanChangeCopies}"
-                                     ToolTip.Tip="{Binding CopiesHint}" AutomationProperties.Name="份数"/>
-                      <TextBlock Classes="caption" Text="{Binding CopiesHint}" TextWrapping="Wrap"
-                                 IsVisible="{Binding CopiesHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
-                    </StackPanel>
-                    <ComboBox Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" ItemsSource="{Binding PrintSizeChoices}" SelectedItem="{Binding SelectedPrintSize}"
-                              ItemTemplate="{StaticResource ChoiceTpl}" PlaceholderText="纸张"/>
-                    <StackPanel Grid.Row="2" Grid.ColumnSpan="2" IsVisible="{Binding ShowCustomPrint}" Spacing="5" Margin="0,6">
-                      <TextBlock Classes="field" Text="竖向纸张 · 宽 × 高（毫米）"/>
-                      <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
-                        <NumericUpDown Minimum="0" Value="{Binding PrintWidth}" AutomationProperties.Name="打印宽度"/>
-                        <NumericUpDown Grid.Column="1" Minimum="0" Value="{Binding PrintHeight}" AutomationProperties.Name="打印高度"/>
+                <StackPanel Spacing="8" IsEnabled="{Binding CapabilitiesReady}">
+                  <ContentControl Content="{Binding}" ContentTemplate="{StaticResource PresetTpl}" HorizontalContentAlignment="Stretch"/>
+
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="12" RowSpacing="6">
+                    <StackPanel Spacing="0">
+                      <TextBlock Classes="field" Text="份数"/>
+                      <Border Classes="stepper">
+                      <Grid ColumnDefinitions="Auto,*,Auto">
+                        <Button Classes="step" Content="−" Command="{Binding DecreaseCopiesCommand}" AutomationProperties.Name="减少份数" ToolTip.Tip="{Binding CopiesHint}"/>
+                        <NumericUpDown Grid.Column="1" Minimum="{Binding CopiesMin}" Maximum="{Binding CopiesMax}" Increment="1"
+                                       FormatString="0" ClipValueToMinMax="True" ShowButtonSpinner="False"
+                                       Value="{Binding Copies}" IsEnabled="{Binding CanChangeCopies}"
+                                       ToolTip.Tip="{Binding CopiesHint}" AutomationProperties.Name="份数"/>
+                        <Button Grid.Column="2" Classes="step" Content="+" Command="{Binding IncreaseCopiesCommand}" AutomationProperties.Name="增加份数" ToolTip.Tip="{Binding CopiesHint}"/>
                       </Grid>
-                      <TextBlock Text="{Binding PrintRangeHint}" FontSize="12" TextWrapping="Wrap"/>
+                      </Border>
                     </StackPanel>
-                    <StackPanel Grid.Row="3" Grid.Column="0">
+                    <StackPanel Grid.Column="1" Spacing="0">
+                      <TextBlock Classes="field" Text="纸张"/>
+                      <ComboBox ItemsSource="{Binding PrintSizeChoices}" SelectedItem="{Binding SelectedPrintSize}"
+                                ItemTemplate="{StaticResource ChoiceTpl}" PlaceholderText="纸张" AutomationProperties.Name="纸张"/>
+                    </StackPanel>
+                  </Grid>
+                  <TextBlock Classes="caption" Text="{Binding CopiesHint}" TextWrapping="Wrap"
+                             IsVisible="{Binding CopiesHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                  <StackPanel IsVisible="{Binding ShowCustomPrint}" Spacing="4">
+                    <TextBlock Classes="field" Text="竖向纸张 · 宽 × 高（毫米）"/>
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                      <NumericUpDown Minimum="0" Value="{Binding PrintWidth}" AutomationProperties.Name="打印宽度"/>
+                      <NumericUpDown Grid.Column="1" Minimum="0" Value="{Binding PrintHeight}" AutomationProperties.Name="打印高度"/>
+                    </Grid>
+                    <TextBlock Classes="caption" Text="{Binding PrintRangeHint}" TextWrapping="Wrap"/>
+                  </StackPanel>
+
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                    <CheckBox Content="彩色" IsChecked="{Binding Color}" IsEnabled="{Binding CanToggleColor}"/>
+                    <StackPanel Grid.Column="1" Spacing="4">
                       <CheckBox Content="双面" IsChecked="{Binding Duplex}" IsEnabled="{Binding CanToggleDuplex}"/>
                       <ComboBox IsVisible="{Binding ShowEdge}" ItemsSource="{Binding EdgeChoices}" SelectedItem="{Binding SelectedEdge}" ItemTemplate="{StaticResource ChoiceTpl}" AutomationProperties.Name="翻转方式"/>
                     </StackPanel>
-                    <CheckBox Grid.Row="3" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Left" Content="彩色" IsChecked="{Binding Color}" IsEnabled="{Binding CanToggleColor}"/>
-                    <TextBlock Grid.Row="4" Grid.Column="0" Classes="field" VerticalAlignment="Center" Text="纸盒"/>
-                    <TextBlock Grid.Row="4" Grid.Column="1" Classes="field" VerticalAlignment="Center" Text="缩放"/>
-                    <ComboBox Grid.Row="5" Grid.Column="0" VerticalAlignment="Center" ItemsSource="{Binding TrayChoices}" SelectedItem="{Binding SelectedTray}"
-                              ItemTemplate="{StaticResource ChoiceTpl}" PlaceholderText="纸盒"/>
-                    <ComboBox Grid.Row="5" Grid.Column="1" VerticalAlignment="Center" ItemsSource="{Binding ScalingChoices}" SelectedItem="{Binding SelectedScaling}"
-                              ItemTemplate="{StaticResource ChoiceTpl}" PlaceholderText="缩放"/>
-                    <TextBlock Grid.Row="6" Classes="field" Text="页码范围"/>
-                    <TextBlock Grid.Row="6" Grid.Column="1" Classes="field" Text="方向"/>
-                    <ComboBox Grid.Row="7" ItemsSource="{Binding PageRangeChoices}" SelectedItem="{Binding SelectedPageRange}" ItemTemplate="{StaticResource ChoiceTpl}"/>
-                    <ComboBox Grid.Row="7" Grid.Column="1" ItemsSource="{Binding OrientationChoices}" SelectedItem="{Binding SelectedOrientation}" ItemTemplate="{StaticResource ChoiceTpl}"/>
-                    <TextBox Grid.Row="8" Grid.ColumnSpan="2" IsVisible="{Binding ShowCustomRange}" Text="{Binding CustomPageRange}" Watermark="例如 1,3-5" AutomationProperties.Name="自定义页码"/>
-                    <TextBlock Grid.Row="9" Classes="field" Text="每张页数"/>
-                    <TextBlock Grid.Row="9" Grid.Column="1" Classes="field" Text="源页页码" IsVisible="{Binding ShowCurrentSourcePage}"/>
-                    <ComboBox Grid.Row="10" ItemsSource="{Binding NUpChoices}" SelectedItem="{Binding SelectedNUp}" ItemTemplate="{StaticResource ChoiceTpl}"/>
-                    <NumericUpDown Grid.Row="10" Grid.Column="1" IsVisible="{Binding ShowCurrentSourcePage}" IsEnabled="{Binding HasPdf}"
-                                   Minimum="1" Maximum="{Binding SourcePageMaximum}" Value="{Binding CurrentSourcePage}" AutomationProperties.Name="当前源页"/>
-                    <StackPanel Grid.Row="11" Grid.ColumnSpan="2" Spacing="8" Margin="0,8,0,0">
-                      <Border Background="#EFF8F6" CornerRadius="10" Padding="12">
-                        <StackPanel Spacing="6">
-                          <ContentControl Content="{Binding}" ContentTemplate="{StaticResource PresetTpl}" HorizontalContentAlignment="Stretch"/>
-                          <TextBlock Classes="section" Text="套印校准 · 毫米"/>
-                          <Grid ColumnDefinitions="*,*" ColumnSpacing="8" RowDefinitions="Auto,Auto" RowSpacing="4">
-                            <TextBlock Classes="field" Text="水平 · 向右为正"/><TextBlock Grid.Column="1" Classes="field" Text="垂直 · 向下为正"/>
-                            <NumericUpDown Grid.Row="1" Minimum="-10" Maximum="10" Increment="0.1" Value="{Binding OffsetX}" AutomationProperties.Name="水平偏移"/>
-                            <NumericUpDown Grid.Row="1" Grid.Column="1" Minimum="-10" Maximum="10" Increment="0.1" Value="{Binding OffsetY}" AutomationProperties.Name="垂直偏移"/>
-                          </Grid>
-                          <WrapPanel IsEnabled="{Binding !CalibrationBusy}">
-                            <Button Classes="link" Content="读取并应用" Command="{Binding CalibrationCommand}" CommandParameter="read"/>
-                            <Button Classes="link" Content="保存" Command="{Binding CalibrationCommand}" CommandParameter="save"/>
-                            <Button Classes="link" Content="归零" Command="{Binding ResetCalibrationCommand}"/>
-                            <Button Classes="link" Content="删除" Command="{Binding CalibrationCommand}" CommandParameter="delete"/>
-                          </WrapPanel>
-                          <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="#115E59" Text="{Binding CalibrationMessage}"/>
-                          <TextBlock FontSize="12" Foreground="#475569" TextWrapping="Wrap" Text="按设备、纸盒、纸型和翻边保存。换文件或纸路后偏移归零。预览显示原稿，请试印核对。"/>
-                        </StackPanel>
-                      </Border>
+                  </Grid>
+
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                    <StackPanel Spacing="0">
+                      <TextBlock Classes="field" Text="纸盒"/>
+                      <ComboBox ItemsSource="{Binding TrayChoices}" SelectedItem="{Binding SelectedTray}"
+                                ItemTemplate="{StaticResource ChoiceTpl}" PlaceholderText="纸盒" AutomationProperties.Name="纸盒"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="0">
+                      <TextBlock Classes="field" Text="缩放"/>
+                      <ComboBox ItemsSource="{Binding ScalingChoices}" SelectedItem="{Binding SelectedScaling}"
+                                ItemTemplate="{StaticResource ChoiceTpl}" PlaceholderText="缩放" AutomationProperties.Name="缩放"/>
                     </StackPanel>
                   </Grid>
-                </Grid>
+
+                  <Expander Classes="quiet" IsExpanded="{Binding MorePrintExpanded}" AutomationProperties.Name="更多打印设置">
+                    <Expander.Header>
+                      <StackPanel Spacing="1">
+                        <TextBlock Classes="expander-title" Text="更多打印设置"/>
+                        <TextBlock Classes="caption" Text="{Binding MorePrintSummary}" TextWrapping="Wrap"/>
+                      </StackPanel>
+                    </Expander.Header>
+                    <StackPanel Spacing="8">
+                      <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                        <StackPanel Spacing="0">
+                          <TextBlock Classes="field" Text="页码范围"/>
+                          <ComboBox ItemsSource="{Binding PageRangeChoices}" SelectedItem="{Binding SelectedPageRange}" ItemTemplate="{StaticResource ChoiceTpl}" AutomationProperties.Name="页码范围"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="0">
+                          <TextBlock Classes="field" Text="方向"/>
+                          <ComboBox ItemsSource="{Binding OrientationChoices}" SelectedItem="{Binding SelectedOrientation}" ItemTemplate="{StaticResource ChoiceTpl}" AutomationProperties.Name="方向"/>
+                        </StackPanel>
+                      </Grid>
+                      <TextBox IsVisible="{Binding ShowCustomRange}" Text="{Binding CustomPageRange}" Watermark="例如 1,3-5" AutomationProperties.Name="自定义页码"/>
+                      <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                        <StackPanel Spacing="0">
+                          <TextBlock Classes="field" Text="每张页数"/>
+                          <ComboBox ItemsSource="{Binding NUpChoices}" SelectedItem="{Binding SelectedNUp}" ItemTemplate="{StaticResource ChoiceTpl}" AutomationProperties.Name="每张页数"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="0" IsVisible="{Binding ShowCurrentSourcePage}">
+                          <TextBlock Classes="field" Text="源页页码"/>
+                          <NumericUpDown IsEnabled="{Binding HasPdf}" Minimum="1" Maximum="{Binding SourcePageMaximum}" Value="{Binding CurrentSourcePage}" AutomationProperties.Name="当前源页"/>
+                        </StackPanel>
+                      </Grid>
+                    </StackPanel>
+                  </Expander>
+
+                  <Expander x:Name="CalibrationExpander" Classes="quiet" IsExpanded="{Binding CalibrationExpanded}" Expanded="OnCalibrationExpanded" AutomationProperties.Name="套印校准">
+                    <Expander.Header>
+                      <StackPanel Spacing="1">
+                        <TextBlock Classes="expander-title" Text="套印校准"/>
+                        <TextBlock Classes="caption" Classes.accent="{Binding HasActiveOffset}" Text="{Binding CalibrationHint}" TextWrapping="Wrap"/>
+                      </StackPanel>
+                    </Expander.Header>
+                    <StackPanel Spacing="10">
+                      <TextBlock Classes="caption" Text="0.1 mm 步进 · 右/下为正 · 仅本纸路"/>
+                      <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                        <StackPanel Spacing="0">
+                          <TextBlock Classes="field" Text="水平 mm"/>
+                          <Border Classes="stepper">
+                          <Grid ColumnDefinitions="Auto,*,Auto">
+                            <Button Classes="step" Content="−" Command="{Binding DecreaseOffsetXCommand}" AutomationProperties.Name="水平减少"/>
+                            <NumericUpDown Grid.Column="1" Minimum="-10" Maximum="10" Increment="0.1" FormatString="0.#"
+                                           ClipValueToMinMax="True" ShowButtonSpinner="False" Value="{Binding OffsetX}" AutomationProperties.Name="水平偏移"/>
+                            <Button Grid.Column="2" Classes="step" Content="+" Command="{Binding IncreaseOffsetXCommand}" AutomationProperties.Name="水平增加"/>
+                          </Grid>
+                          </Border>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="0">
+                          <TextBlock Classes="field" Text="垂直 mm"/>
+                          <Border Classes="stepper">
+                          <Grid ColumnDefinitions="Auto,*,Auto">
+                            <Button Classes="step" Content="−" Command="{Binding DecreaseOffsetYCommand}" AutomationProperties.Name="垂直减少"/>
+                            <NumericUpDown Grid.Column="1" Minimum="-10" Maximum="10" Increment="0.1" FormatString="0.#"
+                                           ClipValueToMinMax="True" ShowButtonSpinner="False" Value="{Binding OffsetY}" AutomationProperties.Name="垂直偏移"/>
+                            <Button Grid.Column="2" Classes="step" Content="+" Command="{Binding IncreaseOffsetYCommand}" AutomationProperties.Name="垂直增加"/>
+                          </Grid>
+                          </Border>
+                        </StackPanel>
+                      </Grid>
+                      <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8" IsEnabled="{Binding !CalibrationBusy}">
+                        <Button Classes="ghost" Content="读取并应用" Command="{Binding CalibrationCommand}" CommandParameter="read"/>
+                        <Button Grid.Column="1" Classes="ghost" Content="保存" Command="{Binding CalibrationCommand}" CommandParameter="save"/>
+                        <Button Grid.Column="2" Classes="ghost" Content="归零" Command="{Binding ResetCalibrationCommand}"/>
+                      </Grid>
+                      <Button Classes="ghost danger" HorizontalAlignment="Stretch" Content="删除已保存的偏移"
+                              Command="{Binding CalibrationCommand}" CommandParameter="delete" IsEnabled="{Binding !CalibrationBusy}"/>
+                      <TextBlock Classes="caption" TextWrapping="Wrap" Foreground="#115E59" Text="{Binding CalibrationMessage}"
+                                 IsVisible="{Binding CalibrationMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                    </StackPanel>
+                  </Expander>
+                </StackPanel>
               </StackPanel>
             </ScrollViewer>
           </DockPanel>

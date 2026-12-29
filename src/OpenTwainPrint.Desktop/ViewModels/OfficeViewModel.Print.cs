@@ -280,6 +280,17 @@ public sealed partial class OfficeViewModel
         return $"{device} · {paper} · {Copies} 份 · {sides} · {ink}{counts}\n{orientation} · {fit} · {SelectedNUp?.Label} · {tray}\n套印偏移 X {OffsetX} / Y {OffsetY} mm";
     }
 
+    private string BuildMorePrintSummary()
+    {
+        var pages = SelectedPageRange?.Value switch
+        {
+            "current" => $"当前页 {CurrentSourcePage}",
+            "custom" => string.IsNullOrWhiteSpace(CustomPageRange) ? "自定义页码" : $"页码 {CustomPageRange}",
+            _ => "全部页",
+        };
+        return $"{pages} · {SelectedOrientation?.Label ?? "纵向"} · {SelectedNUp?.Label ?? "每张 1 页"}";
+    }
+
     [RelayCommand(CanExecute = nameof(CanStartPrint))]
     private async Task StartPrintAsync()
     {

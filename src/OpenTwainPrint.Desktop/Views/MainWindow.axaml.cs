@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Threading;
 using OpenTwainPrint.Desktop.Services;
 using OpenTwainPrint.Desktop.ViewModels;
 
@@ -18,6 +19,15 @@ public partial class MainWindow : Window
     public MainWindow(OfficeViewModel vm) : this()
     {
         DataContext = vm;
+    }
+
+    private void OnCalibrationExpanded(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (CalibrationExpander.IsExpanded)
+                CalibrationExpander.BringIntoView();
+        }, DispatcherPriority.Loaded);
     }
 
     public void ExitDesktop()

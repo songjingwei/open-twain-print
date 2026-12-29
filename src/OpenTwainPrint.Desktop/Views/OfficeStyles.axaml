@@ -10,7 +10,7 @@
     <Color x:Key="OtpInk">#134E4A</Color>
     <Color x:Key="OtpInkMuted">#3F5E5B</Color>
     <Color x:Key="OtpInkFaint">#64748B</Color>
-    <Color x:Key="OtpLine">#CCE7E4</Color>
+    <Color x:Key="OtpLine">#D5DEE8</Color>
     <Color x:Key="OtpSurface">#FFFFFF</Color>
     <Color x:Key="OtpCanvas">#F4FBFA</Color>
     <Color x:Key="OtpDanger">#B91C1C</Color>
@@ -23,7 +23,7 @@
     <x:Double x:Key="OtpControlHeight">36</x:Double>
     <x:Double x:Key="OtpFontBody">13</x:Double>
     <x:Double x:Key="OtpFontField">12</x:Double>
-    <CornerRadius x:Key="OtpRadius">10</CornerRadius>
+    <CornerRadius x:Key="OtpRadius">8</CornerRadius>
 
     <ControlTheme x:Key="OtpPrimaryButtonTheme" TargetType="Button">
       <Setter Property="Background" Value="{StaticResource OtpAccent}"/>
@@ -135,14 +135,18 @@
   </Style>
   <Style Selector="TextBlock.field">
     <Setter Property="FontSize" Value="{StaticResource OtpFontField}"/>
-    <Setter Property="FontWeight" Value="SemiBold"/>
-    <Setter Property="Foreground" Value="{StaticResource OtpInkFaint}"/>
-    <Setter Property="Margin" Value="0,0,0,2"/>
+    <Setter Property="FontWeight" Value="Medium"/>
+    <Setter Property="Foreground" Value="{StaticResource OtpInkMuted}"/>
+    <Setter Property="Margin" Value="0,0,0,4"/>
     <Setter Property="VerticalAlignment" Value="Bottom"/>
   </Style>
   <Style Selector="TextBlock.caption">
     <Setter Property="Foreground" Value="{StaticResource OtpInkFaint}"/>
     <Setter Property="FontSize" Value="{StaticResource OtpFontField}"/>
+  </Style>
+  <Style Selector="TextBlock.caption.accent">
+    <Setter Property="Foreground" Value="{StaticResource OtpAccent}"/>
+    <Setter Property="FontWeight" Value="Medium"/>
   </Style>
   <Style Selector="TextBlock.warn">
     <Setter Property="Foreground" Value="{StaticResource OtpWarn}"/>
@@ -155,10 +159,17 @@
 
   <Style Selector="Border.card">
     <Setter Property="Background" Value="{StaticResource OtpSurface}"/>
-    <Setter Property="CornerRadius" Value="16"/>
+    <Setter Property="CornerRadius" Value="12"/>
     <Setter Property="BorderBrush" Value="{StaticResource OtpLine}"/>
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="Padding" Value="16,14"/>
+  </Style>
+  <Style Selector="Border.quiet">
+    <Setter Property="Background" Value="{StaticResource OtpSurface}"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="BorderBrush" Value="{StaticResource OtpLine}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Padding" Value="10,8"/>
   </Style>
   <Style Selector="Border.hero">
     <Setter Property="Background" Value="{StaticResource OtpAccentSoft}"/>
@@ -386,6 +397,32 @@
     <Setter Property="CornerRadius" Value="8"/>
     <Setter Property="FontSize" Value="12"/>
   </Style>
+  <Style Selector="Button.step">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Foreground" Value="{StaticResource OtpInkMuted}"/>
+    <Setter Property="Width" Value="32"/>
+    <Setter Property="MinWidth" Value="32"/>
+    <Setter Property="MinHeight" Value="{StaticResource OtpControlHeight}"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="FontSize" Value="16"/>
+    <Setter Property="FontWeight" Value="Medium"/>
+    <Setter Property="CornerRadius" Value="0"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+  </Style>
+  <Style Selector="Button.step:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource OtpAccentSoft}"/>
+    <Setter Property="Foreground" Value="{StaticResource OtpAccentDeep}"/>
+  </Style>
+  <Style Selector="Button.ghost.danger">
+    <Setter Property="Foreground" Value="{StaticResource OtpDanger}"/>
+    <Setter Property="BorderBrush" Value="#FECACA"/>
+  </Style>
+  <Style Selector="Button.ghost.danger:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#FEF2F2"/>
+    <Setter Property="Foreground" Value="{StaticResource OtpDanger}"/>
+  </Style>
 
   <Style Selector="ComboBox">
     <Setter Property="MinHeight" Value="{StaticResource OtpControlHeight}"/>
@@ -395,8 +432,17 @@
     <Setter Property="HorizontalContentAlignment" Value="Left"/>
     <Setter Property="FontSize" Value="13"/>
     <Setter Property="Foreground" Value="{StaticResource OtpInk}"/>
+    <Setter Property="Background" Value="White"/>
+    <Setter Property="BorderBrush" Value="{StaticResource OtpLine}"/>
+    <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="CornerRadius" Value="8"/>
     <Setter Property="Padding" Value="10,0"/>
+  </Style>
+  <Style Selector="ComboBox /template/ Border#Background">
+    <Setter Property="BorderBrush" Value="{StaticResource OtpLine}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Background" Value="White"/>
+    <Setter Property="CornerRadius" Value="8"/>
   </Style>
   <Style Selector="ComboBox /template/ ContentControl#ContentPresenter">
     <Setter Property="VerticalAlignment" Value="Center"/>
@@ -426,13 +472,67 @@
     <Setter Property="Height" Value="{StaticResource OtpControlHeight}"/>
     <Setter Property="HorizontalAlignment" Value="Stretch"/>
     <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
     <Setter Property="FontSize" Value="13"/>
+    <Setter Property="Background" Value="White"/>
+    <Setter Property="BorderBrush" Value="{StaticResource OtpLine}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="ShowButtonSpinner" Value="False"/>
+  </Style>
+  <Style Selector="NumericUpDown /template/ Border#PART_Border">
+    <Setter Property="BorderBrush" Value="{StaticResource OtpLine}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Background" Value="White"/>
     <Setter Property="CornerRadius" Value="8"/>
   </Style>
   <Style Selector="TextBox">
     <Setter Property="MinHeight" Value="{StaticResource OtpControlHeight}"/>
     <Setter Property="VerticalContentAlignment" Value="Center"/>
     <Setter Property="FontSize" Value="13"/>
+    <Setter Property="Background" Value="White"/>
+    <Setter Property="BorderBrush" Value="{StaticResource OtpLine}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="8"/>
+  </Style>
+  <Style Selector="Border.stepper">
+    <Setter Property="Background" Value="White"/>
+    <Setter Property="BorderBrush" Value="{StaticResource OtpLine}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="Padding" Value="0"/>
+  </Style>
+  <Style Selector="Border.stepper NumericUpDown">
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Background" Value="Transparent"/>
+  </Style>
+  <Style Selector="Border.stepper NumericUpDown /template/ Border#PART_Border">
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Background" Value="Transparent"/>
+  </Style>
+  <Style Selector="Border.stepper Button.step">
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Width" Value="32"/>
+    <Setter Property="MinWidth" Value="32"/>
+    <Setter Property="CornerRadius" Value="0"/>
+  </Style>
+  <Style Selector="Button.file-pick">
+    <Setter Property="Theme" Value="{StaticResource OtpGhostButtonTheme}"/>
+    <Setter Property="Background" Value="{StaticResource OtpAccentSoft}"/>
+    <Setter Property="BorderBrush" Value="{StaticResource OtpAccentMuted}"/>
+    <Setter Property="Foreground" Value="{StaticResource OtpAccentDeep}"/>
+    <Setter Property="MinHeight" Value="40"/>
+    <Setter Property="FontWeight" Value="Medium"/>
+  </Style>
+  <Style Selector="Button.file-pick:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#D5F5F0"/>
+    <Setter Property="BorderBrush" Value="{StaticResource OtpAccent}"/>
+  </Style>
+  <Style Selector="TextBlock.expander-title">
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="FontWeight" Value="Medium"/>
+    <Setter Property="Foreground" Value="{StaticResource OtpInkMuted}"/>
   </Style>
 
   <Style Selector="CheckBox">
@@ -464,8 +564,31 @@
   </Style>
 
   <Style Selector="Expander">
-    <Setter Property="Foreground" Value="{StaticResource OtpInkFaint}"/>
-    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="Foreground" Value="{StaticResource OtpInkMuted}"/>
+    <Setter Property="FontSize" Value="13"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="Padding" Value="0"/>
+  </Style>
+  <Style Selector="Expander.quiet">
+    <Setter Property="Background" Value="{StaticResource OtpSurface}"/>
+  </Style>
+  <Style Selector="Expander /template/ ToggleButton#ExpandCollapseButton">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderBrush" Value="{StaticResource OtpLine}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="Padding" Value="10,6"/>
+    <Setter Property="MinHeight" Value="36"/>
+  </Style>
+  <Style Selector="Expander:expanded /template/ ToggleButton#ExpandCollapseButton">
+    <Setter Property="CornerRadius" Value="8,8,0,0"/>
+  </Style>
+  <Style Selector="Expander:expanded /template/ Border#ExpanderContent">
+    <Setter Property="BorderBrush" Value="{StaticResource OtpLine}"/>
+    <Setter Property="BorderThickness" Value="1,0,1,1"/>
+    <Setter Property="CornerRadius" Value="0,0,8,8"/>
+    <Setter Property="Padding" Value="10,8,10,10"/>
+    <Setter Property="Background" Value="{StaticResource OtpSurface}"/>
   </Style>
 
   <Style Selector="ListBox">

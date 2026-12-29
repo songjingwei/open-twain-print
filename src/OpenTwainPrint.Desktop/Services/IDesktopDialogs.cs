@@ -10,4 +10,5 @@ public interface IDesktopDialogs
     Task<string?> PickPresetFileAsync() => Task.FromResult<string?>(null);
     Task<string?> SavePresetFileAsync(string name) => Task.FromResult<string?>(null);
     Task<string?> PickSavePdfAsync(string suggestedName);
+    Task ShowPresetManagerAsync(object viewModel) => Task.CompletedTask;
 }

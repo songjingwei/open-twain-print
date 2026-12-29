@@ -63,15 +63,21 @@ public sealed class OfficeViewModelTests
         vm.SelectedDevice = vm.Devices.Single(d => d.DeviceId == "combined");
         Assert.True(vm.CapabilitiesReady);
         Assert.True(vm.CanChangeCopies);
+        Assert.True(vm.CanIncreaseCopies);
+        Assert.False(vm.CanDecreaseCopies);
         Assert.Equal(1, vm.CopiesMin);
         Assert.Equal(5, vm.CopiesMax);
         Assert.Null(vm.CopiesHint);
-        vm.Copies = 2;
+        vm.IncreaseCopiesCommand.Execute(null);
         Assert.Equal(2, vm.Copies);
+        Assert.True(vm.CanDecreaseCopies);
         vm.Copies = 0;
         Assert.Equal(1, vm.Copies);
         vm.Copies = 99;
         Assert.Equal(5, vm.Copies);
+        Assert.False(vm.CanIncreaseCopies);
+        vm.DecreaseCopiesCommand.Execute(null);
+        Assert.Equal(4, vm.Copies);
         vm.Copies = 3;
 
         vm.SelectedDevice = vm.Devices.Single(d => d.DeviceId == "letter");
@@ -256,13 +262,21 @@ public sealed class OfficeViewModelTests
         public string? SaveDirectory { get; init; }
         public string? ConfirmationTitle { get; private set; }
         public string? ConfirmationMessage { get; private set; }
-        public Task<IReadOnlyList<string>> PickPrintFilesAsync() => Task.FromResult(Paths);
+        public bool PresetManagerOpened { get; private set; }
+        public Task ShowPresetManagerAsync(object viewModel)
+        {
+            PresetManagerOpened = true;
+            return Task.CompletedTask;
+        }
         public Task<bool> ConfirmAsync(string title, string message)
         {
             ConfirmationTitle = title;
             ConfirmationMessage = message;
             return Task.FromResult(true);
         }
+        public string? ConfirmationOwner { get; private set; }
+        public object? PickerOwner { get; private set; }
+        public Task<IReadOnlyList<string>> PickPrintFilesAsync() => Task.FromResult(Paths);
         public Task AlertAsync(string title, string message) => throw new NotSupportedException();
         public Task<string?> PickSaveJpegAsync(string suggestedName) => SavePath(suggestedName);
         public Task<string?> PickSavePngAsync(string suggestedName) => SavePath(suggestedName);
@@ -274,7 +288,8 @@ public sealed class OfficeViewModelTests
     public async Task PresetsApplyOnlySupportedChoicesAndResetCalibrationWhenPathChanges()
     {
         var agent = new TestAgent();
-        await using var vm = new OfficeViewModel(agent, new TestDialogs());
+        var dialogs = new TestDialogs();
+        await using var vm = new OfficeViewModel(agent, dialogs);
         await vm.RefreshDevicesCommand.ExecuteAsync(null);
         vm.SelectedDevice = vm.Devices.Single(d => d.DeviceId == "combined");
         vm.SelectedScanSize = vm.ScanSizeChoices.Single(s => s.Value == "A5");
@@ -294,9 +309,22 @@ public sealed class OfficeViewModelTests
         Assert.False(vm.Duplex);
         await vm.CalibrationCommand.ExecuteAsync("read");
         Assert.Equal(-1.2m, vm.OffsetX);
+        Assert.True(vm.HasActiveOffset);
+        Assert.Contains("已生效偏移", vm.CalibrationHint);
+        Assert.Contains("全部页", vm.MorePrintSummary);
+        Assert.False(vm.MorePrintExpanded);
+        Assert.False(vm.CalibrationExpanded);
         vm.Duplex = true;
         Assert.Equal(0m, vm.OffsetX);
+        Assert.False(vm.HasActiveOffset);
+        Assert.Equal("未设偏移", vm.CalibrationHint);
         Assert.Null(agent.Printed);
+        await vm.OpenPresetManagerCommand.ExecuteAsync(null);
+        Assert.True(dialogs.PresetManagerOpened);
+        await vm.ManagePresetsCommand.ExecuteAsync("update");
+        Assert.Equal("覆盖预设", dialogs.ConfirmationTitle);
+        await vm.ManagePresetsCommand.ExecuteAsync("delete");
+        Assert.Equal("删除预设", dialogs.ConfirmationTitle);
     }
 
     private sealed class TestAgent : IAgentClient, ICalibrationClient, IPresetClient

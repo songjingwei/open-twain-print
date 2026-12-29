@@ -92,6 +92,12 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
                 SyncBindables();
         }
     }
+
+    [RelayCommand(CanExecute = nameof(CanDecreaseCopies))]
+    private void DecreaseCopies() => Copies--;
+
+    [RelayCommand(CanExecute = nameof(CanIncreaseCopies))]
+    private void IncreaseCopies() => Copies++;
     [ObservableProperty] private bool _duplex;
     [ObservableProperty] private bool _color = true;
     [ObservableProperty] private string _pdfName = "未选择文件";
@@ -526,16 +532,26 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
     private void SyncBindables()
     {
         IsMockDevice = SelectedDevice?.IsMock == true;
-        PdfActionLabel = HasPdf ? "更换文件" : "选择文件";
+        PdfActionLabel = HasPdf ? "更换文件" : "选择 PDF、JPG 或 PNG";
         ShowCustomRange = SelectedPageRange?.Value == "custom";
         NextStep = UiText.NextStep(Tab, SelectedDevice?.Device, HasPdf, CapabilitiesReady, ScanBlockReason, PrintBlockReason);
         PrintSummary = BuildPrintSummary();
+        MorePrintSummary = BuildMorePrintSummary();
+        CalibrationHint = HasActiveOffset ? $"已生效偏移 X {OffsetX:0.##} / Y {OffsetY:0.##} mm" : "未设偏移";
         OnPropertyChanged(nameof(CanChangeCopies));
         OnPropertyChanged(nameof(CopiesHint));
+        OnPropertyChanged(nameof(CanDecreaseCopies));
+        OnPropertyChanged(nameof(CanIncreaseCopies));
+        OnPropertyChanged(nameof(HasActiveOffset));
+        DecreaseCopiesCommand.NotifyCanExecuteChanged();
+        IncreaseCopiesCommand.NotifyCanExecuteChanged();
         NotifySubmitState();
     }
 
     public bool CanChangeCopies => CapabilitiesReady && CopiesMax > CopiesMin;
+    public bool CanDecreaseCopies => CanChangeCopies && Copies > CopiesMin;
+    public bool CanIncreaseCopies => CanChangeCopies && Copies < CopiesMax;
+    public bool HasActiveOffset => OffsetX != 0 || OffsetY != 0;
 
     public string? CopiesHint => CapabilitiesReady && CopiesMax <= CopiesMin
         ? "当前打印机仅支持 1 份（驱动上限），无法增减"

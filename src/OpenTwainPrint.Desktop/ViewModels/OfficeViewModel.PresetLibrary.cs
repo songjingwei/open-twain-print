@@ -31,6 +31,9 @@ public sealed partial class OfficeViewModel
     }
 
     [RelayCommand]
+    private Task OpenPresetManagerAsync() => _dialogs.ShowPresetManagerAsync(this);
+
+    [RelayCommand]
     private void ApplyPreset()
     {
         if (!CapabilitiesReady || _library?.Config.Kind != PresetKind) return;

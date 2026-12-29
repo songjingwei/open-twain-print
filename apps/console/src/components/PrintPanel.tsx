@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, type Component } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type Component } from "solid-js";
 import type { PrintOffsetMm } from "@open-twain-print/sdk";
 import type { ConsoleStore } from "../hooks/useConsole";
 import { fitsRange, resolvedPrintPaperTray } from "../lib/deviceOptions";
@@ -65,6 +65,72 @@ function clampOffset(n: number): number {
 export function printOffsetFromForm(form: PrintFormState): PrintOffsetMm {
   return { x: clampOffset(form.offsetX), y: clampOffset(form.offsetY) };
 }
+
+const OffsetStepper: Component<{
+  id: string;
+  label: string;
+  value: number;
+  disabled: boolean;
+  decreaseLabel: string;
+  increaseLabel: string;
+  onChange: (value: number) => void;
+}> = (props) => {
+  let input!: HTMLInputElement;
+  const current = () => clampOffset(props.value);
+  const sync = (force = false) => {
+    if (!input) return;
+    if (!force && document.activeElement === input) return;
+    const value = String(current());
+    if (input.value !== value) input.value = value;
+  };
+  onMount(() => sync(true));
+  createEffect(() => {
+    props.value;
+    sync();
+  });
+  const commit = (raw: number) => {
+    const value = clampOffset(raw);
+    input.value = String(value);
+    props.onChange(value);
+  };
+  return (
+    <div class="ctl-offset-field">
+      <label class="ctl-label" for={props.id}>{props.label}</label>
+      <div class="ctl-stepper ctl-stepper--offset">
+        <button
+          type="button"
+          class="ctl-stepper-btn"
+          disabled={props.disabled || current() <= -10}
+          aria-label={props.decreaseLabel}
+          onClick={() => commit(current() - 0.1)}
+        >−</button>
+        <input
+          ref={input}
+          id={props.id}
+          class="ctl-stepper-input"
+          type="number"
+          min={-10}
+          max={10}
+          step={0.1}
+          disabled={props.disabled}
+          onInput={e => {
+            const value = e.currentTarget.valueAsNumber;
+            if (Number.isFinite(value)) props.onChange(clampOffset(value));
+          }}
+          onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }}
+          onBlur={e => commit(e.currentTarget.valueAsNumber)}
+        />
+        <button
+          type="button"
+          class="ctl-stepper-btn"
+          disabled={props.disabled || current() >= 10}
+          aria-label={props.increaseLabel}
+          onClick={() => commit(current() + 0.1)}
+        >+</button>
+      </div>
+    </div>
+  );
+};
 
 function selectedPaperTray(
   form: PrintFormState,
@@ -339,27 +405,10 @@ export const PrintPanel: Component<{
     void beginPick(e.dataTransfer?.files?.[0]);
   };
 
-  const setOffsetX = (raw: number) =>
-    props.onChange({ offsetX: clampOffset(raw) });
-  const setOffsetY = (raw: number) =>
-    props.onChange({ offsetY: clampOffset(raw) });
-
   return (
     <div class="ctl-print">
-      <p class="ctl-hint">
-        <Show
-          when={props.office}
-          fallback={
-            <>
-              纸盒 {trayLabel()}。套印时请核对纸张尺寸和进纸方向。
-            </>
-          }
-        >
-          套印请使用原尺寸，并核对原卷顺序和进纸方向。
-          <Show when={props.c.device()?.mock}>
-            {" "}当前为模拟打印，不会实际出纸。
-          </Show>
-        </Show>
+      <p class="ctl-hint" hidden={props.office && props.c.device()?.mock !== false}>
+        <Show when={!props.office}>纸盒 {trayLabel()}。套印时请核对纸张尺寸和进纸方向。</Show>
         <Show when={props.c.device()?.mock === false && !props.c.device()?.discoveryOnly}>
           {" "}请使用 1–50 页与纸张同尺寸的竖版 PDF。任务完成表示系统已接收，请核对实际出纸。
         </Show>
@@ -504,8 +553,13 @@ export const PrintPanel: Component<{
                 max={copyRange()?.max ?? 99}
                 disabled={props.disabled}
                 value={copiesValue()}
-                onInput={(e) => props.onChange({ copies: clampCopies(Number(e.currentTarget.value), copyRange()) })}
-                onBlur={(e) => props.onChange({ copies: clampCopies(Number(e.currentTarget.value), copyRange()) })}
+                onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }}
+                onBlur={e => {
+                  const input = e.currentTarget;
+                  const value = clampCopies(input.valueAsNumber, copyRange());
+                  input.value = String(value);
+                  props.onChange({ copies: value });
+                }}
               />
               <button
                 type="button"
@@ -565,110 +619,122 @@ export const PrintPanel: Component<{
         </div>
       </Show>
 
-      <fieldset class="paper-settings" disabled={props.disabled}>
-        <legend>纸张与翻转</legend>
-        <PresetBar kind="print" disabled={props.disabled || !printCaps()} capture={capturePreset} apply={applyPreset}/>
-        <label>纸张大小
-          <select value={selectedKey()} onChange={e => props.onChange({paperKey:e.currentTarget.value, widthMm:undefined, heightMm:undefined})}>
+      <div class="ctl-row">
+        <label class="ctl-row-label" for="ctl-print-paper">纸张</label>
+        <div class="ctl-row-ctrl ctl-row-ctrl--wide ctl-row-ctrl--fill">
+          <select id="ctl-print-paper" class="ctl-select" disabled={props.disabled} value={selectedKey()} onChange={e => props.onChange({paperKey:e.currentTarget.value, widthMm:undefined, heightMm:undefined})}>
             <For each={printCaps()?.mediaSizes ?? [A4]}>{size => <option value={mediaKey(size)}>
               {props.c.capabilities()?.printPaperSizes?.sizes.find(s => mediaKey(s) === mediaKey(size))?.name} {mediaKey(size)} mm
             </option>}</For>
             <For each={props.c.capabilities()?.printPaperSizes?.customRanges}>{(_, i) => <option value={`custom:${i()}`}>自定义尺寸 {i()+1}</option>}</For>
           </select>
-        </label>
-        <Show when={range()}>{r => <>
-          <div class="paper-pair">
-            <label>宽（mm）<input type="number" step={r().stepWidthMm ?? "any"} min={r().minWidthMm ?? 0} max={r().maxWidthMm} value={props.form.widthMm ?? 210} onInput={e => props.onChange({widthMm:e.currentTarget.valueAsNumber})}/></label>
-            <label>高（mm）<input type="number" step={r().stepHeightMm ?? "any"} min={r().minHeightMm ?? 0} max={r().maxHeightMm} value={props.form.heightMm ?? 297} onInput={e => props.onChange({heightMm:e.currentTarget.valueAsNumber})}/></label>
-          </div>
-          <small>竖向 · 宽 {r().minWidthMm ?? 0}–{r().maxWidthMm} · 高 {r().minHeightMm ?? 0}–{r().maxHeightMm} mm</small>
-          <Show when={!validMedia(props.form, props.c.capabilities())}><small role="alert">请检查尺寸和步长，宽度不能大于高度。</small></Show>
-        </>}</Show>
-        <Show when={printCaps()?.scalingModes?.includes("fit")}>
-          <label>缩放<select value={props.form.scaling ?? "none"} onChange={e => props.onChange({scaling:e.currentTarget.value === "fit" ? "fit" : "none"})}>
-            <option value="none">原尺寸</option><option value="fit">适合纸张</option>
-          </select></label>
-          <Show when={props.form.scaling === "fit"}><small>缩放可能改变套印位置，预览不含驱动缩放。</small></Show>
-        </Show>
-        <Show when={duplexValue() && printCaps()?.duplexEdges?.length}>
-          <label>双面翻转<select value={printCaps()?.duplexEdges?.includes(props.form.duplexEdge ?? "longEdge") ? props.form.duplexEdge ?? "longEdge" : printCaps()?.duplexEdges?.[0]} onChange={e => props.onChange({duplexEdge:e.currentTarget.value === "shortEdge" ? "shortEdge" : "longEdge"})}>
-            <For each={printCaps()?.duplexEdges}>{edge => <option value={edge}>{edge === "shortEdge" ? "短边翻转" : "长边翻转"}</option>}</For>
-          </select></label>
-        </Show>
-      </fieldset>
-      <Show when={trayChoices().length > 0}>
-        <div class="ctl-field">
-          <label class="ctl-label" for="ctl-print-tray">
-            纸盒
-          </label>
-          <select
-            id="ctl-print-tray"
-            class="ctl-num"
-            style={{ "max-width": "100%", "text-align": "left" }}
-            disabled={props.disabled}
-            value={trayId()}
-            onChange={(e) => props.onChange({ paperTray: e.currentTarget.value })}
-          >
-            <For each={trayChoices()}>
-              {(id) => <option value={id}>{formatTray(id)}</option>}
-            </For>
-          </select>
-          <Show when={trayId().startsWith("ipp:")}>
-            <p class="ctl-hint">IPP 直印将绕过 Windows 队列，局域网传输可能未加密。请在打印机上核对任务。</p>
-          </Show>
         </div>
+      </div>
+      <Show when={range()}>{r => <>
+        <div class="paper-pair paper-pair--plain">
+          <label>宽（mm）<input type="number" step={r().stepWidthMm ?? "any"} min={r().minWidthMm ?? 0} max={r().maxWidthMm} disabled={props.disabled} value={props.form.widthMm ?? 210} onInput={e => props.onChange({widthMm:e.currentTarget.valueAsNumber})}/></label>
+          <label>高（mm）<input type="number" step={r().stepHeightMm ?? "any"} min={r().minHeightMm ?? 0} max={r().maxHeightMm} disabled={props.disabled} value={props.form.heightMm ?? 297} onInput={e => props.onChange({heightMm:e.currentTarget.valueAsNumber})}/></label>
+        </div>
+        <p class="ctl-field-note">竖向 · 宽 {r().minWidthMm ?? 0}–{r().maxWidthMm} · 高 {r().minHeightMm ?? 0}–{r().maxHeightMm} mm</p>
+        <Show when={!validMedia(props.form, props.c.capabilities())}><p class="ctl-err" role="alert">请检查尺寸和步长，宽度不能大于高度。</p></Show>
+      </>}</Show>
+
+      <Show when={trayChoices().length > 0}>
+        <div class="ctl-row">
+          <label class="ctl-row-label" for="ctl-print-tray">纸盒</label>
+          <div class="ctl-row-ctrl ctl-row-ctrl--wide ctl-row-ctrl--fill">
+            <select
+              id="ctl-print-tray"
+              class="ctl-select"
+              disabled={props.disabled}
+              value={trayId()}
+              onChange={(e) => props.onChange({ paperTray: e.currentTarget.value })}
+            >
+              <For each={trayChoices()}>
+                {(id) => <option value={id}>{formatTray(id)}</option>}
+              </For>
+            </select>
+          </div>
+        </div>
+        <Show when={trayId().startsWith("ipp:")}>
+          <p class="ctl-hint">IPP 直印将绕过 Windows 队列，局域网传输可能未加密。请在打印机上核对任务。</p>
+        </Show>
       </Show>
 
-      <Show when={printCaps()?.offsetMm || !props.office}>
-      <div class="ctl-field paper-settings">
-        <strong>套印偏移 (mm)</strong>
-        <small>向右、向下为正。换文件或纸路后偏移归零，请试印核对。</small>
-        <div class="ctl-offset-row">
-          <div>
-            <label class="ctl-label" for="ctl-off-x">
-              水平
-            </label>
-            <input
-              id="ctl-off-x"
-              class="ctl-num"
-              style={{ "max-width": "100%" }}
-              type="number"
-              min={-10}
-              max={10}
-              step={0.1}
-              disabled={props.disabled}
-              value={props.form.offsetX}
-              onInput={(e) => setOffsetX(Number(e.currentTarget.value))}
-              onBlur={(e) => setOffsetX(Number(e.currentTarget.value))}
-            />
-          </div>
-          <div>
-            <label class="ctl-label" for="ctl-off-y">
-              垂直
-            </label>
-            <input
-              id="ctl-off-y"
-              class="ctl-num"
-              style={{ "max-width": "100%" }}
-              type="number"
-              min={-10}
-              max={10}
-              step={0.1}
-              disabled={props.disabled}
-              value={props.form.offsetY}
-              onInput={(e) => setOffsetY(Number(e.currentTarget.value))}
-              onBlur={(e) => setOffsetY(Number(e.currentTarget.value))}
-            />
+      <Show when={printCaps()?.scalingModes?.includes("fit")}>
+        <div class="ctl-row">
+          <label class="ctl-row-label" for="ctl-print-scaling">缩放</label>
+          <div class="ctl-row-ctrl ctl-row-ctrl--wide ctl-row-ctrl--fill">
+            <select id="ctl-print-scaling" class="ctl-select" disabled={props.disabled} value={props.form.scaling ?? "none"} onChange={e => props.onChange({scaling:e.currentTarget.value === "fit" ? "fit" : "none"})}>
+              <option value="none">原尺寸</option><option value="fit">适合纸张</option>
+            </select>
           </div>
         </div>
-        <fieldset class="preset-actions" disabled={props.disabled || saving() || !actualSize() || !validMedia(props.form, props.c.capabilities())}>
-          <button type="button" onClick={() => void calibrate("read")}>读取并应用</button>
-          <button type="button" onClick={() => void calibrate("save")}>保存</button>
-          <button type="button" onClick={() => void calibrate("delete")}>删除</button>
-        </fieldset>
-        <button type="button" class="ctl-opt" disabled={props.disabled || saving()} onClick={() => props.onChange({offsetX:0, offsetY:0})}>当前偏移归零</button>
-        <small role="status">{notice() || (actualSize() ? "按打印机、纸盒、纸型和翻边保存。" : "请先选择原尺寸，再管理校准值。")}</small>
-      </div>
+        <Show when={props.form.scaling === "fit"}><p class="ctl-field-note">缩放可能改变套印位置，预览不含驱动缩放。</p></Show>
+      </Show>
+
+      <PresetBar kind="print" disabled={props.disabled || !printCaps()} capture={capturePreset} apply={applyPreset}/>
+
+      <details class="ctl-fold">
+        <summary>高级设置</summary>
+        <div class="ctl-fold-body">
+          <Show when={duplexValue() && printCaps()?.duplexEdges?.length}>
+            <div class="ctl-row">
+              <label class="ctl-row-label" for="ctl-print-edge">双面翻转</label>
+              <div class="ctl-row-ctrl ctl-row-ctrl--wide ctl-row-ctrl--fill">
+                <select id="ctl-print-edge" class="ctl-select" disabled={props.disabled} value={printCaps()?.duplexEdges?.includes(props.form.duplexEdge ?? "longEdge") ? props.form.duplexEdge ?? "longEdge" : printCaps()?.duplexEdges?.[0]} onChange={e => props.onChange({duplexEdge:e.currentTarget.value === "shortEdge" ? "shortEdge" : "longEdge"})}>
+                  <For each={printCaps()?.duplexEdges}>{edge => <option value={edge}>{edge === "shortEdge" ? "短边翻转" : "长边翻转"}</option>}</For>
+                </select>
+              </div>
+            </div>
+          </Show>
+          <Show when={!duplexValue() || !printCaps()?.duplexEdges?.length}>
+            <p class="ctl-field-note">选择双面后可设置翻转边。</p>
+          </Show>
+        </div>
+      </details>
+
+      <Show when={printCaps()?.offsetMm || !props.office}>
+      <details class="ctl-fold ctl-calibrate">
+        <summary>
+          <span>套印校准</span>
+          <Show when={clampOffset(props.form.offsetX) !== 0 || clampOffset(props.form.offsetY) !== 0}>
+            <span class="ctl-calibrate-chip">已生效 X {clampOffset(props.form.offsetX)} / Y {clampOffset(props.form.offsetY)} mm</span>
+          </Show>
+        </summary>
+        <div class="ctl-fold-body">
+          <p class="ctl-field-note">原尺寸套印时，请核对原卷顺序和进纸方向。向右、向下为正，每次微调 0.1 mm，换文件或纸路后归零。</p>
+          <div class="ctl-offset-row">
+            <OffsetStepper
+              id="ctl-off-x"
+              label="水平"
+              value={props.form.offsetX}
+              disabled={props.disabled}
+              decreaseLabel="水平减少 0.1 毫米"
+              increaseLabel="水平增加 0.1 毫米"
+              onChange={value => props.onChange({ offsetX: value })}
+            />
+            <OffsetStepper
+              id="ctl-off-y"
+              label="垂直"
+              value={props.form.offsetY}
+              disabled={props.disabled}
+              decreaseLabel="垂直减少 0.1 毫米"
+              increaseLabel="垂直增加 0.1 毫米"
+              onChange={value => props.onChange({ offsetY: value })}
+            />
+          </div>
+          <div class="ctl-calibrate-actions" role="group" aria-label="校准保存">
+            <button type="button" class="ctl-quiet" disabled={props.disabled || saving() || !actualSize() || !validMedia(props.form, props.c.capabilities())} onClick={() => void calibrate("read")}>读取并应用</button>
+            <button type="button" class="ctl-quiet" disabled={props.disabled || saving() || !actualSize() || !validMedia(props.form, props.c.capabilities())} onClick={() => void calibrate("save")}>保存</button>
+            <button type="button" class="ctl-quiet" disabled={props.disabled || saving()} onClick={() => props.onChange({offsetX:0, offsetY:0})}>归零</button>
+          </div>
+          <div class="ctl-calibrate-danger" role="group" aria-label="删除校准">
+            <button type="button" class="ctl-quiet ctl-quiet--danger" disabled={props.disabled || saving() || !actualSize() || !validMedia(props.form, props.c.capabilities())} onClick={() => void calibrate("delete")}>删除已保存偏移</button>
+          </div>
+          <p class="ctl-field-note" role="status">{notice() || (actualSize() ? "按打印机、纸盒、纸型和翻边保存。" : "请先选择原尺寸，再管理校准值。")}</p>
+        </div>
+      </details>
       </Show>
     </div>
   );

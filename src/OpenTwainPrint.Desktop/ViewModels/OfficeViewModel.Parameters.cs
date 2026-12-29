@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using OpenTwainPrint.Client;
 using OpenTwainPrint.Desktop.Services;
 
@@ -20,6 +21,10 @@ public sealed partial class OfficeViewModel
     [ObservableProperty] private decimal _offsetX;
     [ObservableProperty] private decimal _offsetY;
     [ObservableProperty] private ChoiceOption? _selectedEdge;
+    [ObservableProperty] private bool _morePrintExpanded;
+    [ObservableProperty] private bool _calibrationExpanded;
+    [ObservableProperty] private string _morePrintSummary = "全部页 · 纵向 · 每张 1 页";
+    [ObservableProperty] private string _calibrationHint = "未设偏移";
     public ObservableCollection<ChoiceOption> EdgeChoices { get; } = [];
     public bool ShowEdge => Duplex && EdgeChoices.Count > 0;
     public bool HasLimit => Capabilities?.ScanControls != null && PaperSource != "flatbed";
@@ -39,6 +44,20 @@ public sealed partial class OfficeViewModel
             return paper?.CustomRanges.ElementAtOrDefault(index);
         }
     }
+
+    public bool CanDecreaseOffsetX => OffsetX > -10;
+    public bool CanIncreaseOffsetX => OffsetX < 10;
+    public bool CanDecreaseOffsetY => OffsetY > -10;
+    public bool CanIncreaseOffsetY => OffsetY < 10;
+
+    [RelayCommand(CanExecute = nameof(CanDecreaseOffsetX))]
+    private void DecreaseOffsetX() => OffsetX = Math.Max(-10, OffsetX - 0.1m);
+    [RelayCommand(CanExecute = nameof(CanIncreaseOffsetX))]
+    private void IncreaseOffsetX() => OffsetX = Math.Min(10, OffsetX + 0.1m);
+    [RelayCommand(CanExecute = nameof(CanDecreaseOffsetY))]
+    private void DecreaseOffsetY() => OffsetY = Math.Max(-10, OffsetY - 0.1m);
+    [RelayCommand(CanExecute = nameof(CanIncreaseOffsetY))]
+    private void IncreaseOffsetY() => OffsetY = Math.Min(10, OffsetY + 0.1m);
 
     public bool ShowCustomPrint => PrintRange != null;
     private CustomPaperSizeRange? PrintRange => SelectedPrintSize?.Value is { } key && key.StartsWith("custom:") &&
@@ -74,8 +93,30 @@ public sealed partial class OfficeViewModel
 
     partial void OnScanWidthChanged(decimal value) => RefreshScanParameters();
     partial void OnScanHeightChanged(decimal value) => RefreshScanParameters();
-    partial void OnOffsetXChanged(decimal value) { CalibrationMessage = ""; SyncBindables(); }
-    partial void OnOffsetYChanged(decimal value) { CalibrationMessage = ""; SyncBindables(); }
+    partial void OnOffsetXChanged(decimal value)
+    {
+        CalibrationMessage = "";
+        NotifyOffsetCommands();
+        SyncBindables();
+    }
+    partial void OnOffsetYChanged(decimal value)
+    {
+        CalibrationMessage = "";
+        NotifyOffsetCommands();
+        SyncBindables();
+    }
+
+    private void NotifyOffsetCommands()
+    {
+        OnPropertyChanged(nameof(CanDecreaseOffsetX));
+        OnPropertyChanged(nameof(CanIncreaseOffsetX));
+        OnPropertyChanged(nameof(CanDecreaseOffsetY));
+        OnPropertyChanged(nameof(CanIncreaseOffsetY));
+        DecreaseOffsetXCommand.NotifyCanExecuteChanged();
+        IncreaseOffsetXCommand.NotifyCanExecuteChanged();
+        DecreaseOffsetYCommand.NotifyCanExecuteChanged();
+        IncreaseOffsetYCommand.NotifyCanExecuteChanged();
+    }
     partial void OnSelectedEdgeChanged(ChoiceOption? value) { ResetCalibration(); SyncBindables(); }
     partial void OnPaperTrayChanged(string? value) => ResetCalibration();
 }

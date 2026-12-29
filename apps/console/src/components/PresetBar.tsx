@@ -1,4 +1,4 @@
-import { createSignal, For, onMount, Show } from "solid-js";
+import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import type { ScanColorMode } from "@open-twain-print/sdk";
 
 export type PresetValues = {
@@ -23,10 +23,14 @@ export function PresetBar(props: {
   const [message, setMessage] = createSignal("");
   const [id, setId] = createSignal("");
   const [name, setName] = createSignal("");
+  const [open, setOpen] = createSignal(false);
+  let dialogEl: HTMLDialogElement | undefined;
+  let manageBtn: HTMLButtonElement | undefined;
   const presets = () => snapshot()?.config.presets ?? [];
   const selected = () => presets().find(p => p.id === id());
   const select = (p?: Preset) => { setId(p?.id ?? ""); setName(p?.name ?? ""); };
   const title = props.kind === "scan" ? "扫描预设" : "打印预设";
+  const manageLabel = `管理${title}`;
   function pickFile() {
     const picker = document.createElement("input");
     picker.type = "file";
@@ -82,35 +86,102 @@ export function PresetBar(props: {
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
+  function applySelected() {
+    const p = selected();
+    if (!p) return setMessage("请先选择预设。");
+    setMessage(props.apply(p) ? `已应用「${p.name}」，请确认参数。` : "当前设备不支持该预设，参数未变。");
+  }
+  function openManage() {
+    const dialog = dialogEl;
+    if (!dialog) return;
+    if (!dialog.open) dialog.showModal();
+    setOpen(true);
+    queueMicrotask(() => {
+      const first = dialog.querySelector<HTMLElement>("select, input, button:not([disabled])");
+      first?.focus();
+    });
+  }
+  function closeManage() {
+    dialogEl?.close();
+  }
+  function onDialogClose() {
+    setOpen(false);
+    queueMicrotask(() => manageBtn?.focus());
+  }
+  function onDialogKey(e: KeyboardEvent) {
+    if (e.key !== "Tab" || !dialogEl?.open) return;
+    const nodes = [...dialogEl.querySelectorAll<HTMLElement>("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")]
+      .filter(el => !el.hasAttribute("disabled") && el.tabIndex !== -1);
+    if (!nodes.length) return;
+    const first = nodes[0]!;
+    const last = nodes.at(-1)!;
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+  onCleanup(() => {
+    if (dialogEl?.open) dialogEl.close();
+  });
+
   return <section class="preset-bar" aria-label={title}>
-    <div class="preset-actions">
-      <For each={presets()}>{p => <button type="button" disabled={props.disabled || busy()} onClick={() => {
-        select(p);
-        setMessage(props.apply(p) ? `已应用「${p.name}」，请确认参数。` : "当前设备不支持该预设，参数未变。");
-      }}>{p.name}</button>}</For>
+    <div class="preset-compact">
+      <select
+        class="preset-select"
+        aria-label={title}
+        disabled={props.disabled || busy()}
+        value={id()}
+        onChange={e => select(presets().find(p => p.id === e.currentTarget.value))}
+      >
+        <option value="">选择预设</option>
+        <For each={presets()}>{p => <option value={p.id}>{p.name}</option>}</For>
+      </select>
+      <button type="button" class="preset-apply" disabled={props.disabled || busy() || !selected()} onClick={applySelected}>应用</button>
+      <button type="button" class="preset-manage" ref={manageBtn} aria-haspopup="dialog" aria-expanded={open()} aria-controls={`preset-manage-${props.kind}`} aria-label={manageLabel} onClick={openManage}>管理</button>
     </div>
-    <details><summary>管理{title}</summary>
-      <div class="paper-settings">
-        <label>编辑对象<select value={id()} onChange={e => select(presets().find(p => p.id === e.currentTarget.value))}>
+    <dialog
+      ref={dialogEl}
+      id={`preset-manage-${props.kind}`}
+      class="preset-dialog"
+      aria-labelledby={`preset-manage-title-${props.kind}`}
+      onClose={onDialogClose}
+      onCancel={e => { e.preventDefault(); closeManage(); }}
+      onKeyDown={onDialogKey}
+      onClick={e => { if (e.target === dialogEl) closeManage(); }}
+    >
+      <div class="preset-dialog-head">
+        <h2 id={`preset-manage-title-${props.kind}`}>{manageLabel}</h2>
+        <button type="button" class="preset-dialog-close" aria-label="关闭" onClick={closeManage}>×</button>
+      </div>
+      <label class="preset-field">编辑对象
+        <select value={id()} onChange={e => select(presets().find(p => p.id === e.currentTarget.value))}>
           <option value="">新建预设</option>
           <For each={presets()}>{p => <option value={p.id}>{p.name}</option>}</For>
-        </select></label>
-        <label>预设名称<input type="text" maxLength={40} value={name()} placeholder="例如 三年级周测" onInput={e => setName(e.currentTarget.value)}/></label>
-        <small>只保存当前{props.kind === "scan" ? "扫描参数" : "纸张、纸盒、份数、色彩、缩放和翻边"}。请勿填写学生信息。</small>
-        <fieldset class="preset-actions" disabled={busy() || !snapshot()}>
-          <button type="button" disabled={props.disabled} onClick={() => save("new")}>另存当前</button>
-          <button type="button" disabled={!selected() || props.disabled} onClick={() => save("update")}>覆盖</button>
-          <button type="button" disabled={!selected()} onClick={() => save("copy")}>复制为新名称</button>
-          <button type="button" disabled={!selected()} onClick={() => {
-            if (confirm(`删除「${selected()?.name}」？`)) void request("replace", {...snapshot()!.config, presets:presets().filter(p => p.id !== id())});
-          }}>删除</button>
-          <button type="button" onClick={pickFile}>导入</button>
-          <button type="button" onClick={download}>导出</button>
-          <button type="button" onClick={() => {if (confirm(`恢复默认${title}并移除自定义项？`)) void request("reset");}}>恢复默认</button>
-        </fieldset>
-        <button type="button" class="ctl-opt" disabled={busy()} onClick={() => void request("read")}>刷新预设</button>
+        </select>
+      </label>
+      <label class="preset-field">预设名称
+        <input type="text" maxLength={40} value={name()} placeholder="例如 三年级周测" onInput={e => setName(e.currentTarget.value)}/>
+      </label>
+      <p class="preset-note">只保存当前{props.kind === "scan" ? "扫描参数" : "纸张、纸盒、份数、色彩、缩放和翻边"}。请勿填写学生信息。</p>
+      <div class="preset-group" role="group" aria-label="预设编辑">
+        <button type="button" class="preset-primary" disabled={busy() || !snapshot() || props.disabled} onClick={() => save("new")}>另存当前</button>
+        <button type="button" disabled={busy() || !snapshot() || !selected() || props.disabled} onClick={() => save("update")}>覆盖</button>
+        <button type="button" disabled={busy() || !snapshot() || !selected()} onClick={() => save("copy")}>复制为新名称</button>
+        <button type="button" class="preset-danger" disabled={busy() || !snapshot() || !selected()} onClick={() => {
+          if (confirm(`删除「${selected()?.name}」？`)) void request("replace", {...snapshot()!.config, presets:presets().filter(p => p.id !== id())});
+        }}>删除</button>
       </div>
-    </details>
-    <Show when={message()}><small role="status">{message()}</small></Show>
+      <div class="preset-group" role="group" aria-label="预设文件">
+        <button type="button" disabled={busy() || !snapshot()} onClick={pickFile}>导入</button>
+        <button type="button" disabled={busy() || !snapshot()} onClick={download}>导出</button>
+        <button type="button" disabled={busy()} onClick={() => void request("read")}>刷新预设</button>
+        <button type="button" disabled={busy() || !snapshot()} onClick={() => {if (confirm(`恢复默认${title}并移除自定义项？`)) void request("reset");}}>恢复默认</button>
+      </div>
+      <small role="status">{open() ? message() : ""}</small>
+    </dialog>
+    <Show when={!open() && message()}><small role="status">{message()}</small></Show>
   </section>;
 }

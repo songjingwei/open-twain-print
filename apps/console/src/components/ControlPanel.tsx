@@ -182,7 +182,7 @@ export const ControlPanel: Component<{
   };
 
   return (
-    <section class="ctl-root" aria-label="扫描与打印操作">
+    <section class="ctl-root" classList={{ "ctl-root--print": props.mode === "print" }} aria-label="扫描与打印操作">
       {props.children}
       <Show when={!props.office}>
       <div class="ctl-seg" role="tablist" aria-label="操作模式">
@@ -255,7 +255,7 @@ export const ControlPanel: Component<{
       <div class="ctl-foot">
         <button
           type="button"
-          class="ctl-primary"
+          class={`ctl-primary ${props.mode === "print" ? "ctl-primary--print" : ""}`}
           disabled={primaryDisabled()}
           onClick={runPrimary}
         >

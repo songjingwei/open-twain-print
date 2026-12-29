@@ -2,7 +2,7 @@ import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import { expect, it, vi } from "vitest";
 import type { ConsoleStore } from "../hooks/useConsole";
-import { PrintPanel, printOptionsFromForm } from "./PrintPanel";
+import { PrintPanel, printOptionsFromForm, type PrintFormState } from "./PrintPanel";
 
 vi.mock("../lib/pdfFile", () => ({ validatePdfFile: async () => null }));
 
@@ -107,8 +107,11 @@ it("exposes copies, color and duplex only when the printer advertises a choice",
   ), document.body);
   try {
     expect(document.querySelector(".ctl-sample")).toBeNull();
+    expect(document.querySelector(".ctl-calibrate")).not.toBeNull();
+    expect(document.querySelector(".ctl-calibrate")?.hasAttribute("open")).toBe(false);
     expect(document.querySelector("#ctl-off-x")).not.toBeNull();
     expect(document.querySelector("#ctl-off-y")).not.toBeNull();
+    expect(document.body.textContent).toContain("套印校准");
     expect(document.querySelector("#ctl-print-scenario-label")).toBeNull();
     expect(document.querySelector<HTMLInputElement>("#ctl-print-copies")!.value).toBe("2");
     expect(document.body.textContent).toContain("彩色");
@@ -126,4 +129,56 @@ it("exposes copies, color and duplex only when the printer advertises a choice",
     { offsetX: 0, offsetY: 0, copies: 99, mockScenario: "" },
     { mockDevice: false, caps },
   ).copies).toBe(5);
+});
+
+it("shows 0 for both offsets, then syncs after parent reset", async () => {
+  const [form, setForm] = createSignal<PrintFormState>({
+    offsetX: 0, offsetY: 0, copies: 1, mockScenario: "" as const, paperTray: "tray-1",
+  });
+  const c = {
+    device: () => ({ mock: true, deviceId: "mock-printer" }),
+    capabilities: () => ({
+      dpi: [], colorModes: [], paperSources: [], pageSizes: [], formats: [],
+      paperTrays: ["byPassTray", "tray-1"], maxPages: 50,
+      printOptions: {
+        mediaSizes: [{ widthMm: 210, heightMm: 297 }],
+        scalingModes: ["none"], copies: { min: 1, max: 9 }, duplex: [false], color: [false],
+        offsetMm: { min: -10, max: 10 },
+      },
+    }),
+    scanJobs: () => [], selectedScanJobId: () => null, mockMarksPdf: vi.fn(),
+  } as unknown as ConsoleStore;
+  const dispose = render(() => (
+    <PrintPanel c={c} pdf={null} onPdf={vi.fn()} disabled={false}
+      form={form()} onChange={(patch) => setForm((prev) => ({ ...prev, ...patch }))}
+      fileError={null} onFileError={vi.fn()} validating={false} onValidating={vi.fn()} />
+  ), document.body);
+  try {
+    const x = document.querySelector<HTMLInputElement>("#ctl-off-x")!;
+    const y = document.querySelector<HTMLInputElement>("#ctl-off-y")!;
+    await vi.waitFor(() => {
+      expect(x.value).toBe("0");
+      expect(y.value).toBe("0");
+    });
+    x.value = "-1.2";
+    x.dispatchEvent(new Event("input", { bubbles: true }));
+    x.dispatchEvent(new Event("blur", { bubbles: true }));
+    expect(form().offsetX).toBe(-1.2);
+    expect(x.value).toBe("-1.2");
+    setForm((prev) => ({ ...prev, paperTray: "byPassTray", offsetX: 0, offsetY: 0 }));
+    await vi.waitFor(() => expect(x.value).toBe("0"));
+    expect(y.value).toBe("0");
+    x.value = "2";
+    x.dispatchEvent(new Event("input", { bubbles: true }));
+    x.dispatchEvent(new Event("blur", { bubbles: true }));
+    expect(form().offsetX).toBe(2);
+    document.querySelector<HTMLButtonElement>('[aria-label="删除校准"]')
+      ?? document.querySelectorAll<HTMLButtonElement>(".ctl-quiet")[2]!;
+    const reset = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "归零")!;
+    reset.click();
+    await vi.waitFor(() => expect(x.value).toBe("0"));
+    expect(y.value).toBe("0");
+  } finally {
+    dispose();
+  }
 });
