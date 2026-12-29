@@ -220,7 +220,7 @@ it("defaults to the office home and keeps print form mounted when opening jobs",
     expect(document.body.textContent).toMatch(/模拟设备，不会实际扫描或打印/);
     expect(document.body.textContent).toMatch(/请手选真机/);
     expect(document.body.textContent).not.toContain("协议");
-    expect(document.body.textContent).not.toContain("套印偏移");
+    expect(document.body.textContent).toContain("套印偏移");
     expect(document.body.textContent).not.toContain("模拟场景");
 
     document.querySelectorAll<HTMLButtonElement>(".ofc-navBtn")[1]!.click();

@@ -265,6 +265,40 @@ public sealed class RealScannerTests
     }
 
     [Fact]
+    public async Task ScanControls_ApplyFiltersAndStopAtSavedImageLimit()
+    {
+        var released = false;
+        async IAsyncEnumerable<IScannerPage> Scan(ScanOptions settings, [EnumeratorCancellation] CancellationToken token)
+        {
+            Assert.Equal(-200, settings.Brightness);
+            Assert.Equal(125, settings.Contrast);
+            Assert.True(settings.BrightnessContrastAfterScan && settings.AutoDeskew && settings.AutoCrop && settings.ExcludeBlankPages);
+            try
+            {
+                await Task.Yield();
+                token.ThrowIfCancellationRequested();
+                yield return new FakePage();
+                throw new InvalidOperationException("Requested another image after reaching the limit");
+            }
+            finally { released = true; }
+        }
+        var adapter = new Naps2ScannerAdapter(new FakeBackend { Scan = Scan }, Scanner(Driver.Escl));
+        JsonElement Options(int pageLimit, int brightness = -200) => JsonSerializer.SerializeToElement(new
+        {
+            deviceId = "scanner", options = new { paperSource = "feeder", dpi = 300, colorMode = "grayscale",
+                pageSize = new { name = "A4" }, format = "jpeg", brightness, contrast = 125,
+                autoDeskew = true, autoCrop = true, skipBlankPages = true, pageLimit }
+        });
+        Assert.Throws<JobException>(() => adapter.Validate(Options(0)));
+        Assert.Throws<JobException>(() => adapter.Validate(Options(1001)));
+        Assert.Throws<JobException>(() => adapter.Validate(Options(1, -1001)));
+        var count = 0;
+        await foreach (var _ in adapter.ScanAsync(Options(1), CancellationToken.None)) count++;
+        Assert.Equal(1, count);
+        Assert.True(released);
+    }
+
+    [Fact]
     public async Task ScanJob_StreamsPageBeforeJamAndReleasesFakePage()
     {
         var allowJam = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

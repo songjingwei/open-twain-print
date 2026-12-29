@@ -1,30 +1,33 @@
 import { createEffect, createMemo, createSignal, onCleanup, Show, type Component } from "solid-js";
-import type { Job, Page, PrintOffsetMm } from "@open-twain-print/sdk";
+import type { Job, Page, PrintOffsetMm, PrintMediaSize } from "@open-twain-print/sdk";
 import type { PDFDocumentProxy, PDFDocumentLoadingTask, PDFPageProxy, RenderTask } from "pdfjs-dist";
-import { a4LayerOffset, a4LayerSize, hasA4AspectRatio, overlayPairingWarning } from "../lib/overlayGeometry";
+import { A4, layerOffset, layerSize, hasPaperAspectRatio, overlayPairingWarning } from "../lib/overlayGeometry";
 
 const OverlaySheet: Component<{
   url: string;
+  media: PrintMediaSize;
   sequence: number;
   canvas: HTMLCanvasElement | undefined;
   layerStyle: Record<string, string>;
   showMarks: boolean;
 }> = (props) => {
   const [scanState, setScanState] = createSignal<"loading" | "ready" | "size" | "error">("loading");
-  const scanWarning = () => scanState() === "size" ? "扫描原卷比例与竖版 A4 不符，无法叠加此页。" : null;
+  const [image, setImage] = createSignal<HTMLImageElement>();
+  createEffect(() => {
+    const loaded = image();
+    if (loaded) setScanState(hasPaperAspectRatio(loaded.naturalWidth, loaded.naturalHeight, props.media) ? "ready" : "size");
+  });
+  const scanWarning = () => scanState() === "size" ? "扫描原卷比例与所选纸张不符，无法叠加此页。" : null;
 
   return (
     <>
-      <div class="pp-overlay-paper">
+      <div class="pp-overlay-paper" style={{"--paper-ratio": String(props.media.widthMm / props.media.heightMm)}}>
         <img
           class="pp-overlay-original"
           classList={{ "pp-overlay-original--a4": scanState() === "ready" }}
           src={props.url}
           alt={`扫描第 ${props.sequence} 页`}
-          onLoad={(event) => {
-            const { naturalWidth, naturalHeight } = event.currentTarget;
-            setScanState(hasA4AspectRatio(naturalWidth, naturalHeight) ? "ready" : "size");
-          }}
+          onLoad={event => setImage(event.currentTarget)}
           onError={() => setScanState("error")}
         />
         <Show when={scanState() === "ready" && props.showMarks && props.canvas}>
@@ -51,11 +54,12 @@ export const OverlayPreview: Component<{
   previewUrls: Record<string, string>;
   pagesLoading: boolean;
   offsetMm: PrintOffsetMm;
+  media?: PrintMediaSize;
 }> = (props) => {
   const [pdf, setPdf] = createSignal<PDFDocumentProxy>();
   const [loadError, setLoadError] = createSignal<string>();
   const [renderError, setRenderError] = createSignal<string>();
-  const [rendered, setRendered] = createSignal<{ canvas: HTMLCanvasElement; size: NonNullable<ReturnType<typeof a4LayerSize>> }>();
+  const [rendered, setRendered] = createSignal<{ canvas: HTMLCanvasElement; size: NonNullable<ReturnType<typeof layerSize>> }>();
   const [pageIndex, setPageIndex] = createSignal(0);
   const [showMarks, setShowMarks] = createSignal(true);
   const [opacity, setOpacity] = createSignal(75);
@@ -109,6 +113,7 @@ export const OverlayPreview: Component<{
   });
 
   createEffect(() => {
+    const media = props.media;
     const documentProxy = pdf();
     const pageNumber = pdfPageNumber();
     setRendered(undefined);
@@ -132,9 +137,9 @@ export const OverlayPreview: Component<{
         if (disposed) return;
         pdfPage = nextPage;
         const viewport = pdfPage.getViewport({ scale: 1 });
-        const size = a4LayerSize(viewport.width, viewport.height);
+        const size = layerSize(viewport.width, viewport.height, media);
         if (!size) {
-          setRenderError("此 PDF 页的尺寸与竖版 A4 不符，无法叠加此页。");
+          setRenderError("此 PDF 页的尺寸与所选纸张不符，无法叠加此页。");
           return;
         }
         // Roughly 144 dpi with one raster in memory. CSS handles zoom, offsets and opacity.
@@ -162,7 +167,7 @@ export const OverlayPreview: Component<{
   const statusError = () => loadError() ?? warning() ?? renderError();
   const layerStyle = () => ({
     ...rendered()?.size,
-    ...a4LayerOffset(props.offsetMm),
+    ...layerOffset(props.offsetMm, props.media),
     opacity: String(opacity() / 100),
   });
 
@@ -203,7 +208,7 @@ export const OverlayPreview: Component<{
               <p class="pp-loading" role="status">{props.pagesLoading ? "正在加载扫描原卷…" : "当前扫描原卷不可用。"}</p>
             }>
               {(url) => (
-                <OverlaySheet url={url} sequence={page()!.sequence} canvas={rendered()?.canvas}
+                <OverlaySheet media={props.media ?? A4} url={url} sequence={page()!.sequence} canvas={rendered()?.canvas}
                   layerStyle={layerStyle()} showMarks={showMarks()} />
               )}
             </Show>

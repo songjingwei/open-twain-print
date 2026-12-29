@@ -165,7 +165,7 @@ public sealed class MacPrintQueueProvider : IDeviceProvider
         var trays = new List<string> { "default" };
         var traySeen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "default" };
         var trayTokenMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var supportsDuplex = false;
+        var edges = new HashSet<string>();
         var supportsColor = false;
         var supportsGray = false;
         string? colorOptionKey = null;
@@ -214,11 +214,13 @@ public sealed class MacPrintQueueProvider : IDeviceProvider
             else if (key.Equals("Duplex", StringComparison.OrdinalIgnoreCase) ||
                      key.Equals("sides", StringComparison.OrdinalIgnoreCase))
             {
-                if (values.Any(v =>
-                    v.Contains("Duplex", StringComparison.OrdinalIgnoreCase) ||
-                    v.Contains("two-sided", StringComparison.OrdinalIgnoreCase)))
+                foreach (var value in values)
                 {
-                    supportsDuplex = true;
+                    switch (value.ToLowerInvariant())
+                    {
+                        case "duplexnotumble": case "two-sided-long-edge": edges.Add("longEdge"); break;
+                        case "duplextumble": case "two-sided-short-edge": edges.Add("shortEdge"); break;
+                    }
                 }
             }
             else if (key.Equals("ColorModel", StringComparison.OrdinalIgnoreCase) ||
@@ -268,11 +270,11 @@ public sealed class MacPrintQueueProvider : IDeviceProvider
             mediaTokens.ToDictionary(kv => kv.Key, kv => kv.Value.CupsToken, StringComparer.OrdinalIgnoreCase),
             trays.ToArray(),
             trayTokenMap,
-            supportsDuplex,
+            edges.Count > 0,
             colorModes,
             colorOptionKey,
             colorValue,
-            grayValue);
+            grayValue, edges.Order().ToArray());
     }
 
     internal static bool TryMapCupsPaperSize(string token, out PaperSizeInfo info)
@@ -358,4 +360,5 @@ internal sealed record CupsPrinterOptions(
     bool[] ColorModes,
     string? ColorOptionKey,
     string? ColorValue,
-    string? GrayValue);
+    string? GrayValue,
+    string[]? DuplexEdges = null);

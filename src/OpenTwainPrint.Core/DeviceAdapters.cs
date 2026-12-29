@@ -50,7 +50,11 @@ public sealed record PrintOptionCapabilities(
     CapabilityRange Copies,
     bool[] Duplex,
     bool[] Color,
-    CapabilityRange OffsetMm);
+    CapabilityRange OffsetMm,
+    string[]? DuplexEdges = null);
+
+public sealed record ScanControls(CapabilityRange PageLimit, CapabilityRange? Brightness = null,
+    CapabilityRange? Contrast = null, bool AutoDeskew = false, bool AutoCrop = false, bool SkipBlankPages = false);
 
 public sealed record DeviceCapabilities(
     int[] Dpi,
@@ -66,7 +70,8 @@ public sealed record DeviceCapabilities(
     CapabilityRange? JpegQualityRange = null,
     PrintOptionCapabilities? PrintOptions = null,
     PaperSizeCapabilities? ScanPaperSizes = null,
-    PaperSizeCapabilities? PrintPaperSizes = null);
+    PaperSizeCapabilities? PrintPaperSizes = null,
+    ScanControls? ScanControls = null);
 
 public sealed record DeviceAdapter(
     string DeviceId,

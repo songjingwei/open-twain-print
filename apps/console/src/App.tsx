@@ -7,7 +7,7 @@ import { ControlPanel } from "./components/ControlPanel";
 import { PagePreview } from "./components/PagePreview";
 import { JobHistory } from "./components/JobHistory";
 import { Office } from "./components/Office";
-import { printOffsetFromForm, type PrintFormState } from "./components/PrintPanel";
+import { printMedia, printOffsetFromForm, type PrintFormState } from "./components/PrintPanel";
 import { requiresExplicitScannerSelection } from "./lib/deviceOptions";
 import { connectionTypeLabel, protocolLabel } from "./lib/labels";
 import "./shell.css";
@@ -302,7 +302,7 @@ const AppShell: Component<{ c: ConsoleStore }> = (props) => {
             onPrintChange={(patch) => setPrintForm((prev) => ({ ...prev, ...patch }))}
           />
           <div class="otp-previewAnchor" ref={previewAnchor}>
-            <PagePreview c={props.c} mode={mode()} pdf={pdf()} offsetMm={printOffsetFromForm(printForm())} />
+            <PagePreview c={props.c} mode={mode()} pdf={pdf()} media={printMedia(printForm(), props.c.capabilities())} offsetMm={printOffsetFromForm(printForm())} />
           </div>
         </div>
 

@@ -1,4 +1,4 @@
-import type { Job, Page, PrintOffsetMm } from "@open-twain-print/sdk";
+import type { Job, Page, PrintOffsetMm, PrintMediaSize } from "@open-twain-print/sdk";
 
 export const A4 = { widthMm: 210, heightMm: 297 } as const;
 const MM_PER_POINT = 25.4 / 72;
@@ -14,18 +14,18 @@ export function overlayPairingWarning(job: Job | undefined, pages: Page[], pdfPa
   return null;
 }
 
-export function a4LayerSize(widthPt: number, heightPt: number) {
+export function layerSize(widthPt: number, heightPt: number, media: PrintMediaSize = A4) {
   const widthMm = widthPt * MM_PER_POINT;
   const heightMm = heightPt * MM_PER_POINT;
   // Allow sub-millimetre rounding in common PDF generators.
-  if (!(Math.abs(widthMm - A4.widthMm) <= 1 && Math.abs(heightMm - A4.heightMm) <= 1)) return null;
-  return { width: `${100 * widthMm / A4.widthMm}%`, height: `${100 * heightMm / A4.heightMm}%` };
+  if (!(Math.abs(widthMm - media.widthMm) <= 0.5 && Math.abs(heightMm - media.heightMm) <= 0.5)) return null;
+  return { width: `${100 * widthMm / media.widthMm}%`, height: `${100 * heightMm / media.heightMm}%` };
 }
 
-export function a4LayerOffset(offset: PrintOffsetMm) {
-  return { left: `${100 * offset.x / A4.widthMm}%`, top: `${100 * offset.y / A4.heightMm}%` };
+export function layerOffset(offset: PrintOffsetMm, media: PrintMediaSize = A4) {
+  return { left: `${100 * offset.x / media.widthMm}%`, top: `${100 * offset.y / media.heightMm}%` };
 }
 
-export function hasA4AspectRatio(width: number, height: number): boolean {
-  return Math.abs(width / height / (A4.widthMm / A4.heightMm) - 1) <= 0.01;
+export function hasPaperAspectRatio(width: number, height: number, media: PrintMediaSize = A4): boolean {
+  return Math.abs(width / height / (media.widthMm / media.heightMm) - 1) <= 0.01;
 }

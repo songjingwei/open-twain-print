@@ -35,6 +35,9 @@ export interface Capabilities {
   pageSizes: string[];
   formats: string[];
   paperTrays: string[];
+  scanControls?: RawCapabilities["scanControls"];
+  scanPaperSizes?: RawCapabilities["scanPaperSizes"];
+  printPaperSizes?: RawCapabilities["printPaperSizes"];
   scanSources?: RawCapabilities["scanSources"];
   maxPages: number;
   mockScanScenarios?: string[];
@@ -51,6 +54,9 @@ function normalizeCapabilities(caps: RawCapabilities): Capabilities {
     pageSizes: Array.isArray(caps.pageSizes) ? caps.pageSizes : [],
     formats: Array.isArray(caps.formats) ? caps.formats : [],
     paperTrays: caps.paperTrays ?? ["byPassTray"],
+    scanControls: caps.scanControls,
+    scanPaperSizes: caps.scanPaperSizes,
+    printPaperSizes: caps.printPaperSizes,
     scanSources: caps.scanSources === undefined ? undefined : Array.isArray(caps.scanSources) ? caps.scanSources : [],
     maxPages: maxPages && Number.isSafeInteger(maxPages) && maxPages > 0 ? maxPages : 50,
     mockScanScenarios: caps.mockScanScenarios,

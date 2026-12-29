@@ -12,7 +12,9 @@ public sealed class JobRow
         StatusLabel = UiText.JobStatus(job.Status);
         CreatedLabel = job.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
         PageLabel = job.PageCount > 0 ? $"{job.PageCount} 页" : "—";
-        ErrorLabel = string.IsNullOrEmpty(job.ErrorCode) ? "" : job.ErrorCode;
+        ErrorLabel = job.ErrorCode == "scan.noPagesKept"
+            ? "开启空白页过滤后没有收到图像，请检查进纸情况或关闭过滤后再试。"
+            : job.ErrorCode ?? "";
         CanCancel = UiText.IsActive(job.Status);
         CanDelete = UiText.IsTerminal(job.Status);
         CanResume = job.Kind == JobKinds.Print && job.Status == JobStatuses.Paused;

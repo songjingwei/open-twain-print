@@ -58,6 +58,7 @@ public sealed class MacDevicesTests
         Assert.Equal(["A4", "Letter", "A3"], parsed.Sizes.Select(s => s.Name).ToArray());
         Assert.Equal(["default", "Auto", "Tray1", "Tray2", "BypassTray"], parsed.PaperTrays);
         Assert.True(parsed.CanDuplex);
+        Assert.Equal(new[] { "longEdge", "shortEdge" }, parsed.DuplexEdges);
         Assert.Equal([true, false], parsed.ColorModes);
         Assert.Equal("ColorModel", parsed.ColorOptionKey);
         Assert.Equal("RGB", parsed.ColorValue);
@@ -112,6 +113,10 @@ public sealed class MacDevicesTests
         Assert.Contains("media=iso_a4_210x297mm", args);
         Assert.Contains("InputSlot=BypassTray", args);
         Assert.Contains("sides=two-sided-long-edge", args);
+        Assert.Equal(new[] { "longEdge" }, parsed.DuplexEdges);
+        var shortEdge = MacPdfPrinter.BuildLpArguments("Canon_MFP", request with { DuplexEdge = "shortEdge" },
+            parsed with { DuplexEdges = ["shortEdge"] }, "/tmp/test.pdf");
+        Assert.Contains("sides=two-sided-short-edge", shortEdge);
         Assert.Contains("print-scaling=none", args);
         Assert.Contains("ColorModel=Gray", args);
         Assert.Contains("page-left=7.2", args);

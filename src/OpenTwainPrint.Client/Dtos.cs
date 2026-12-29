@@ -149,9 +149,20 @@ public sealed class PrintCapabilities
     public PrintMediaSize[] MediaSizes { get; init; } = [];
     public string[] ScalingModes { get; init; } = [];
     public CapabilityRange Copies { get; init; } = new();
+    public string[]? DuplexEdges { get; init; }
     public bool[] Duplex { get; init; } = [];
     public bool[] Color { get; init; } = [];
     public CapabilityRange OffsetMm { get; init; } = new();
+}
+
+public sealed class ScanControls
+{
+    public required CapabilityRange PageLimit { get; init; }
+    public CapabilityRange? Brightness { get; init; }
+    public CapabilityRange? Contrast { get; init; }
+    public bool AutoDeskew { get; init; }
+    public bool AutoCrop { get; init; }
+    public bool SkipBlankPages { get; init; }
 }
 
 public sealed class CapabilitiesDto
@@ -166,6 +177,7 @@ public sealed class CapabilitiesDto
     public CapabilityRange? JpegQualityRange { get; init; }
     public string[]? PaperTrays { get; init; }
     public PrintCapabilities? PrintOptions { get; init; }
+    public ScanControls? ScanControls { get; init; }
     public int? MaxPages { get; init; }
     public ScanSourceCapabilities[]? ScanSources { get; init; }
 }
@@ -193,6 +205,12 @@ public sealed class ScanOptions
     public string? PaperSource { get; init; }
     public ScanPageSize? PageSize { get; init; }
     public string? Format { get; init; }
+    public int? PageLimit { get; init; }
+    public int? Brightness { get; init; }
+    public int? Contrast { get; init; }
+    public bool? AutoDeskew { get; init; }
+    public bool? AutoCrop { get; init; }
+    public bool? SkipBlankPages { get; init; }
     public int? JpegQuality { get; init; }
 }
 
@@ -204,6 +222,7 @@ public sealed class PrintOptions
     public string? Scaling { get; init; }
     public PrintOffsetMm? OffsetMm { get; init; }
     public int? Copies { get; init; }
+    public string? DuplexEdge { get; init; }
     public bool? Duplex { get; init; }
     public bool? Color { get; init; }
 }

@@ -26,5 +26,6 @@ internal static class DeviceMapping
             capabilities.JpegQualityRange,
             capabilities.PrintOptions,
             capabilities.ScanPaperSizes,
-            capabilities.PrintPaperSizes);
+            capabilities.PrintPaperSizes,
+            capabilities.ScanControls);
 }

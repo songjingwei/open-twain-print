@@ -45,7 +45,7 @@ export async function connect(show: (message: string) => void) {
 
 用 `client.discover()` 刷新设备列表，`client.devices()` 只读当前缓存列表。仅 `canScan: true` / `canPrint: true` 且 `discoveryOnly !== true` 的设备可以提交对应任务；虚拟打印队列（如 `FILE:`、OneNote 等）保持 `discoveryOnly: true`，仅可查看纸型。真机必须由用户明确选中，提交前建议二次确认。
 
-Windows 扫描仪的 `protocol` 可为 `twain`、`wia` 或 `escl`，同一台设备可能按协议分别列出；请始终使用返回的 `deviceId`，不要用 IP、驱动名或硬件编号代替。Windows 非虚拟打印队列默认开放 PDF 静默打印，支持查询并选择驱动纸盒（`paperTrays`）。打印 PDF 限制为不超过 10 MiB、1–50 页同尺寸竖版，且各页尺寸须匹配 `mediaSize`。进入 Windows 打印队列后请在系统队列管理作业，`completed` 表示系统已接收，仍需核对实际出纸。
+Windows 扫描仪的 `protocol` 可为 `twain`、`wia` 或 `escl`，同一台设备可能按协议分别列出；请始终使用返回的 `deviceId`，不要用 IP、驱动名或硬件编号代替。Windows 非虚拟打印队列默认开放 PDF 静默打印，支持查询并选择驱动纸盒（`paperTrays`）。Windows 打印 PDF 限制为不超过 10 MiB、1–50 页。`scaling: "none"` 要求每页与所选竖向 `mediaSize` 在两轴上均相差不超过 0.5 mm。`fit` 将每页等比居中到纸张，边缘仍可能受不可打印区域影响。Windows 300 DPI 渲染的纸型上限为宽 450 mm、高 600 mm，驱动未应用请求尺寸时会在送印前返回 `device.capabilityMismatch`。进入 Windows 打印队列后请在系统队列管理作业，`completed` 表示系统已接收，仍需核对实际出纸。
 
 下面的 `ui` 代表业务项目的选择框和数字输入控件，完整浏览器实现见 [business.js](example/business.js)。切换设备时清空旧设置并丢弃迟到的能力响应；切换纸源时重新加载该源的 DPI、色彩和纸型；切换纸型或范围时清空自定义宽高。
 
@@ -91,12 +91,32 @@ const scanOptions = {
 if (scanCaps.jpegQualityRange) {
   scanOptions.jpegQuality = await ui.number("JPEG 质量", scanCaps.jpegQualityRange);
 }
+const controls = scanCaps.scanControls;
+if (controls && paperSource !== "flatbed") {
+  // 仅在用户要求限量时传入正整数，留空则按原行为扫描。
+  const limit = await ui.optionalNumber("最多保存面数", controls.pageLimit);
+  if (limit != null) scanOptions.pageLimit = limit;
+}
+if (controls?.brightness) scanOptions.brightness = await ui.number("亮度", controls.brightness);
+if (controls?.contrast) scanOptions.contrast = await ui.number("对比度", controls.contrast);
 if (scanner.mock || (await ui.confirmDevice(scanner))) {
   await client.scan(scanOptions);
 }
 ```
 
 纸源可能包括平板 `flatbed`、单面进纸 `feeder` 和双面进纸 `duplex`。双面扫描用 `paperSource` 指定，打印另用布尔值 `duplex`。中途失败或取消后，请先核对已保存页面和纸张位置，再决定是否重新进纸。
+
+#### 批量扫描与套印
+
+按 `scanControls` 中的范围或开关决定是否发送下列可选字段。旧 Agent 未声明时省略，避免未知字段校验失败。
+
+| 字段 | 语义 |
+| --- | --- |
+| `pageLimit` | 最多保存的图像面数，真机 1–1000，模拟设备 1–50。界面的 0 表示省略字段。双面每张通常产生两面，跳过空白页后按保留下来的面计数。达到上限会结束读取并请求取消设备扫描，进纸器可能已经预取纸张。若需精确控制物理张数，请只放入目标批次。 |
+| `brightness`、`contrast` | NAPS2 扫描后处理，整数 −1000 至 1000，默认 0。 |
+| `autoDeskew`、`autoCrop`、`skipBlankPages` | 布尔值，默认关闭。原卷套印建议保持关闭，防止坐标变化或正反面错配。启用过滤且未返回图像时错误码为 `scan.noPagesKept`，请同时检查进纸情况。 |
+
+模拟扫描只模拟进纸与保存面数，图像增强需在真机路径验证。`maxPages` 是已有能力字段，不能作为真机任务参数使用。
 
 ```js
 // 打印
@@ -124,11 +144,16 @@ const printOptions = {
   duplex: await ui.choose("双面", p.duplex),
   color: await ui.choose("彩色", p.color),
 };
+if (printOptions.duplex && p.duplexEdges?.length) {
+  printOptions.duplexEdge = await ui.choose("翻转方式", p.duplexEdges);
+}
 const pdf = await ui.selectPdf();
 if (printer.mock || (await ui.confirmDevice(printer))) {
   await client.print(pdf, printOptions);
 }
 ```
+
+`duplexEdge` 仅在 `duplex: true` 时可传。`longEdge` 为长边翻转，`shortEdge` 为短边翻转。省略时沿用长边，遇到仅支持短边的队列须显式选择短边。原卷套印请使用 `scaling: "none"`，先试印并核对翻边、偏移和页序。
 
 `mediaSize` 传 `{ widthMm, heightMm }`，`offsetMm` 两轴均用毫米（正方向为右、下）。请保留数字与布尔类型，不要将字符串 `"false"` 直接转为布尔值。
 

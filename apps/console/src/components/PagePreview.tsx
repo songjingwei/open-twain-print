@@ -16,6 +16,7 @@ export interface PagePreviewProps {
   mode: "scan" | "print";
   pdf: File | null;
   offsetMm: PrintOffsetMm;
+  media?: import("@open-twain-print/sdk").PrintMediaSize;
   /** Office home: no overlay; scan save/export. Defaults to debug-console overlay. */
   office?: boolean;
 }
@@ -581,7 +582,7 @@ export const PagePreview: Component<PagePreviewProps> = (props) => {
         {(file) => (
           <OverlayPreview file={file} jobId={props.c.selectedScanJobId()} job={selectedJob()}
             pages={sortedPages()} previewUrls={props.c.previewUrls()} pagesLoading={props.c.busy() === "pages"}
-            offsetMm={props.offsetMm} />
+            offsetMm={props.offsetMm} media={props.media} />
         )}
       </Show>
     </section>

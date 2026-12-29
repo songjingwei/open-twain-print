@@ -102,6 +102,13 @@ export interface ScanOptions {
   pageSize?: ScanPageSize | string | (PrintMediaSize & { name?: never });
   format?: string;
   jpegQuality?: number;
+  /** Maximum saved images, after filtering. Feeders may advance further. */
+  pageLimit?: number;
+  brightness?: number;
+  contrast?: number;
+  autoDeskew?: boolean;
+  autoCrop?: boolean;
+  skipBlankPages?: boolean;
 }
 
 export interface PrintMediaSize {
@@ -123,6 +130,7 @@ export interface PrintOptions {
   offsetMm?: PrintOffsetMm;
   copies?: number;
   duplex?: boolean;
+  duplexEdge?: "longEdge" | "shortEdge";
   color?: boolean;
 }
 
@@ -149,6 +157,7 @@ export interface PrintCapabilities {
   scalingModes: string[];
   copies: CapabilityRange;
   duplex: boolean[];
+  duplexEdges?: ("longEdge" | "shortEdge")[] | null;
   color: boolean[];
   /** Inclusive limits for each axis in millimetres. */
   offsetMm: CapabilityRange;
@@ -163,6 +172,14 @@ export interface Capabilities {
   scanPaperSizes?: PaperSizeCapabilities;
   printPaperSizes?: PaperSizeCapabilities;
   jpegQualityRange?: CapabilityRange;
+  scanControls?: {
+    pageLimit: CapabilityRange;
+    brightness?: CapabilityRange | null;
+    contrast?: CapabilityRange | null;
+    autoDeskew: boolean;
+    autoCrop: boolean;
+    skipBlankPages: boolean;
+  };
   paperTrays?: string[];
   printOptions?: PrintCapabilities;
   maxPages?: number;

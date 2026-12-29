@@ -34,7 +34,9 @@ internal sealed class Naps2ScannerAdapter : IScannerAdapter
             sources.Select(source => source.PaperSource).ToArray(),
             paperSizes?.Sizes.Select(size => size.Name).ToArray() ?? [],
             sources.Length > 0 ? ["jpeg"] : [], [], 0, ScanSources: sources,
-            JpegQualityRange: sources.Length > 0 ? new(1, 100) : null, ScanPaperSizes: paperSizes);
+            JpegQualityRange: sources.Length > 0 ? new(1, 100) : null, ScanPaperSizes: paperSizes,
+            ScanControls: sources.Length == 0 ? null : new(new(1, 1000), new(-1000, 1000), new(-1000, 1000),
+                AutoDeskew: true, AutoCrop: true, SkipBlankPages: true));
     }
 
     public DeviceCapabilities Capabilities { get; }
@@ -72,17 +74,20 @@ internal sealed class Naps2ScannerAdapter : IScannerAdapter
     public async IAsyncEnumerable<byte[]> ScanAsync(JsonElement request,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        var options = ReadOptions(request);
+        var (options, limit) = ReadOptions(request);
         cancellationToken.ThrowIfCancellationRequested();
         await using var pages = _backend.ScanAsync(options, cancellationToken).GetAsyncEnumerator();
-        var receivedPage = false;
+        var saved = 0;
         while (await ReadPageAsync(pages, options.Quality, cancellationToken).ConfigureAwait(false) is { } jpeg)
         {
-            receivedPage = true;
+            saved++;
             yield return jpeg;
+            if (saved == limit) yield break;
         }
-        if (!receivedPage)
+        if (saved == 0)
         {
+            if (options.ExcludeBlankPages)
+                throw new JobException(409, "scan.noPagesKept", "No images were returned with blank page filtering enabled.");
             throw options.PaperSource is PaperSource.Feeder or PaperSource.Duplex
                 ? new JobException(409, JobErrorCodes.DeviceOutOfPaper, "The scanner feeder contains no pages.")
                 : new JobException(500, JobErrorCodes.ScanFailed, "The scanner returned no image.");
@@ -126,9 +131,10 @@ internal sealed class Naps2ScannerAdapter : IScannerAdapter
         _ => new(500, JobErrorCodes.ScanFailed, "The scanner could not complete the scan."),
     };
 
-    private ScanOptions ReadOptions(JsonElement request)
+    private (ScanOptions Options, int Limit) ReadOptions(JsonElement request)
     {
-        var options = JobRequestFields.ReadOptions(request, "dpi", "colorMode", "paperSource", "pageSize", "format", "jpegQuality");
+        var options = JobRequestFields.ReadOptions(request, "dpi", "colorMode", "paperSource", "pageSize", "format", "jpegQuality",
+            "pageLimit", "brightness", "contrast", "autoDeskew", "autoCrop", "skipBlankPages");
 
         var sourceName = RequireString(options, "paperSource");
         var mode = RequireString(options, "colorMode");
@@ -148,8 +154,16 @@ internal sealed class Naps2ScannerAdapter : IScannerAdapter
             throw Invalid("jpegQuality must be between 1 and 100.");
         }
 
-        return new ScanOptions
+        var controls = Capabilities.ScanControls!;
+        var limit = ReadPageLimit(options, controls.PageLimit);
+        return (new ScanOptions
         {
+            Brightness = ReadAdjustment(options, "brightness", controls.Brightness!),
+            Contrast = ReadAdjustment(options, "contrast", controls.Contrast!),
+            BrightnessContrastAfterScan = true,
+            AutoDeskew = OptionalFlag(options, "autoDeskew"),
+            AutoCrop = OptionalFlag(options, "autoCrop"),
+            ExcludeBlankPages = OptionalFlag(options, "skipBlankPages"),
             Driver = _device.Driver,
             Device = _device,
             PaperSource = source.Source,
@@ -162,7 +176,7 @@ internal sealed class Naps2ScannerAdapter : IScannerAdapter
             // NAPS2 1.6.1 requests PNG or PDF for eSCL when MaxQuality is enabled.
             MaxQuality = _device.Driver != Driver.Escl || mode == "blackWhite",
             UseNativeUI = false,
-        };
+        }, limit);
     }
 
     private static JobException Mismatch(string message) => new(400, "device.capabilityMismatch", message);

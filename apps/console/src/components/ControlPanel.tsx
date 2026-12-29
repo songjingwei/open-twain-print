@@ -1,4 +1,4 @@
-import { createSignal, Show, type JSX, type Component } from "solid-js";
+import { createEffect, createSignal, on, Show, type JSX, type Component } from "solid-js";
 import type { ConsoleStore } from "../hooks/useConsole";
 import {
   ScanPanel,
@@ -7,11 +7,12 @@ import {
 } from "./ScanPanel";
 import {
   PrintPanel,
-  printOptionsFromForm,
+  printOptionsFromForm, validMedia,
   type PrintFormState,
 } from "./PrintPanel";
 import { requiresExplicitScannerSelection, scanSubmitBlockedReason } from "../lib/deviceOptions";
 import "./controls.css";
+import "./paper-settings.css";
 
 export type ControlMode = "scan" | "print";
 
@@ -101,6 +102,12 @@ export const ControlPanel: Component<{
   const [fileError, setFileError] = createSignal<string | null>(null);
   const [pdfValidating, setPdfValidating] = createSignal(false);
 
+  createEffect(on(() => props.c.device()?.deviceId, () => {
+    setScanForm(defaultScanForm());
+    props.onPrintChange({paperKey: undefined, widthMm: undefined, heightMm: undefined, duplexEdge: undefined,
+      scaling: "none", offsetX: 0, offsetY: 0});
+  }, {defer:true}));
+
   const patchScan = (patch: Partial<ScanFormState>) =>
     setScanForm((prev) => ({ ...prev, ...patch }));
 
@@ -110,10 +117,11 @@ export const ControlPanel: Component<{
 
   const isMockDevice = () => props.c.device()?.mock === true;
   const canSubmitScan = () => !props.c.refreshingDevices() &&
-    !scanSubmitBlockedReason(props.c.capabilities(), isMockDevice(), scanForm().paperSource);
-  const supportsA4 = () => props.c.device()?.mock !== false || props.c.capabilities()?.printOptions?.mediaSizes
-    .some(size => size.widthMm === 210 && size.heightMm === 297);
-  const canSubmitPrint = () => !props.c.refreshingDevices() && supportsA4() &&
+    !scanSubmitBlockedReason(props.c.capabilities(), isMockDevice(), scanForm().paperSource) &&
+    !!scanOptionsFromForm(scanForm(), props.c.capabilities()?.maxPages, mockCtx());
+  const hasMedia = () => props.c.device()?.mock !== false || !!props.c.capabilities()?.printOptions?.mediaSizes?.length ||
+    !!props.c.capabilities()?.printPaperSizes?.customRanges?.length;
+  const canSubmitPrint = () => !props.c.refreshingDevices() && hasMedia() && validMedia(props.printForm, props.c.capabilities()) &&
     !!props.pdf && !!props.c.capabilities() && !fileError() && !pdfValidating();
 
   const primaryDisabled = () => {
@@ -130,9 +138,9 @@ export const ControlPanel: Component<{
       return dev && requiresExplicitScannerSelection(dev) ? "开始真实扫描" : "开始扫描";
     }
     if (printBusy()) return "提交中…";
-    if (props.office) return isMockDevice() ? "模拟打印" : props.c.capabilities() && !supportsA4() ? "需要支持 A4 的打印机" : "开始打印";
+    if (props.office) return isMockDevice() ? "模拟打印" : props.c.capabilities() && !hasMedia() ? "缺少可用纸张" : "开始打印";
     if (jobUnavailable()) return "提交打印";
-    return isMockDevice() ? "提交模拟打印" : !supportsA4() ? "需要支持 A4 的设备" : "提交真实打印";
+    return isMockDevice() ? "提交模拟打印" : !hasMedia() ? "缺少可用纸张" : "提交真实打印";
   };
 
   const mockCtx = () => {
@@ -165,7 +173,7 @@ export const ControlPanel: Component<{
     if (!ctx.mockDevice) {
       const copies = options.copies ?? 1;
       const ok = window.confirm(
-        `将在 ${props.c.device()?.name ?? "所选打印机"} 打印 ${file.name}，共 ${copies} 份。确认后会实际出纸。`,
+        `将在 ${props.c.device()?.name ?? "所选打印机"} 打印 ${file.name}，共 ${copies} 份。\n${options.mediaSize?.widthMm} × ${options.mediaSize?.heightMm} mm · ${options.duplex ? (options.duplexEdge === "shortEdge" ? "双面短边" : "双面长边") : "单面"} · 偏移 ${options.offsetMm?.x} / ${options.offsetMm?.y} mm。确认后会实际出纸。`,
       );
       if (!ok) return;
     }

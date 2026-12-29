@@ -33,7 +33,8 @@ describe("scanChoices", () => {
       colorModes: ["blackWhite"],
       paperSources: ["flatbed"],
       paperSource: "flatbed",
-      pageSizes: ["A4"],
+      pageSizes: ["Letter", "A4"],
+      ranges: [],
     });
   });
 });
@@ -50,7 +51,7 @@ describe("scanSubmitBlockedReason", () => {
     [{ colorModes: ["auto"] }, "色彩"],
     [{ paperSources: [] }, "进纸"],
     [{ paperSources: ["unknown"] }, "进纸"],
-    [{ pageSizes: ["Letter"] }, "A4"],
+    [{ pageSizes: [] }, "纸张尺寸"],
   ])("blocks scanning when real capabilities are incomplete (%j)", (partial, label) => {
     expect(scanSubmitBlockedReason(caps(partial))).toContain(label);
   });

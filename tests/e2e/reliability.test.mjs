@@ -79,7 +79,11 @@ test('Mock Agent reliability', async t => {
         scanSources: [
           { paperSource: 'flatbed', dpi: [200], colorModes: ['color'] },
           { paperSource: 'feeder', dpi: [300], colorModes: ['grayscale'] },
+          { paperSource: 'duplex', dpi: [300], colorModes: ['grayscale'], paperSizes: {
+            sizes: [{ name: 'A3', widthMm: 297, heightMm: 420 }], customRanges: [{ maxWidthMm: 297, maxHeightMm: 420 }] } },
         ],
+        scanControls: { pageLimit: { min: 1, max: 1000 }, brightness: { min: -1000, max: 1000 },
+          contrast: { min: -1000, max: 1000 }, autoDeskew: true, autoCrop: true, skipBlankPages: true },
         formats: ['jpeg'], paperTrays: [], maxPages: 1,
       } }));
       await page.route('**/scan/jobs', route => route.request().method() === 'POST'
@@ -100,6 +104,19 @@ test('Mock Agent reliability', async t => {
       assert.equal(options.colorMode, 'color');
       assert.equal(options.pageSize.name, 'A4');
       assert.equal(options.format, 'jpeg');
+      await page.getByRole('radio', {name:'双面进纸'}).click();
+      await page.locator('.ctl-scan select').selectOption('custom:0');
+      await page.locator('.ctl-scan .paper-pair input').first().fill('220');
+      await page.getByLabel('最多保存（面）').fill('32');
+      await page.locator('.ctl-scan summary').click();
+      await page.getByLabel('自动纠偏').check();
+      const next = page.waitForRequest(r => r.method() === 'POST' && r.url().endsWith('/scan/jobs'));
+      await submit.click();
+      const second = (await next).postDataJSON().options;
+      assert.equal(second.paperSource, 'duplex');
+      assert.equal(second.pageLimit, 32);
+      assert.equal(second.autoDeskew, true);
+      assert.deepEqual(second.pageSize, { widthMm: 220, heightMm: 297 });
       await page.close();
     });
 
@@ -111,7 +128,8 @@ test('Mock Agent reliability', async t => {
         await route.fulfill({ response, json: [queue, ...await response.json()] });
       });
       await page.route('**/devices/test-real/capabilities', route => route.fulfill({ json: {
-        paperTrays: ['default'], printOptions: { mediaSizes: [{ widthMm: 210, heightMm: 297 }], color: [false] },
+        paperTrays: ['default'], printOptions: { mediaSizes: [{ widthMm: 210, heightMm: 297 }, { widthMm: 297, heightMm: 420 }],
+          duplex: [false,true], duplexEdges: ['longEdge','shortEdge'], color: [false] },
       } }));
       const posts = [];
       await page.route('**/print/jobs', route => {
@@ -129,6 +147,9 @@ test('Mock Agent reliability', async t => {
         name: 'sample.pdf', mimeType: pdf.type, buffer: Buffer.from(await pdf.arrayBuffer()),
       });
       const submit = page.getByRole('button', { name: '提交真实打印', disabled: false });
+      await page.locator('.ctl-print').getByRole('radio', {name:'双面', exact:true}).click();
+      await page.getByLabel('双面翻转').selectOption('shortEdge');
+      await page.locator('.ctl-print').getByLabel('纸张大小').selectOption('297×420');
       let message;
       page.once('dialog', dialog => { message = dialog.message(); return dialog.dismiss(); });
       await submit.click();
@@ -141,6 +162,8 @@ test('Mock Agent reliability', async t => {
       assert.equal(posts.length, 1);
       assert.match(posts[0], /"paperTray":"default"/);
       assert.match(posts[0], /"color":false/);
+      assert.match(posts[0], /"duplexEdge":"shortEdge"/);
+      assert.match(posts[0], /"widthMm":297/);
       assert.doesNotMatch(posts[0], /mockScenario/);
       await page.close();
     });

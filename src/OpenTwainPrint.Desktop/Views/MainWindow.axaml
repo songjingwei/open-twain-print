@@ -143,7 +143,7 @@
                     <TextBlock Text="2" FontSize="11" FontWeight="SemiBold" Foreground="White"
                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
                   </Border>
-                  <TextBlock Grid.Row="0" Grid.Column="1" Classes="section" VerticalAlignment="Center" Text="扫描设置"/>
+                  <TextBlock Grid.Row="0" Grid.Column="1" Classes="section" VerticalAlignment="Center" Text="进纸与图像"/>
                   <StackPanel Grid.Row="1" Grid.Column="1" Spacing="8" IsEnabled="{Binding CapabilitiesReady}">
                     <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="6">
                       <TextBlock Grid.Row="0" Grid.Column="0" Classes="field" VerticalAlignment="Center" Text="进纸方式"/>
@@ -158,13 +158,39 @@
                                 ItemTemplate="{StaticResource ChoiceTpl}" PlaceholderText="色彩"/>
                       <ComboBox Grid.Row="3" Grid.Column="1" VerticalAlignment="Center" ItemsSource="{Binding DpiChoices}" SelectedItem="{Binding SelectedDpi}"
                                 ItemTemplate="{StaticResource ChoiceTpl}" PlaceholderText="分辨率"/>
-                      <Expander Grid.Row="4" Grid.Column="0" Grid.ColumnSpan="2" Header="高级" IsExpanded="False"
-                                HorizontalAlignment="Stretch">
-                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Margin="0,8,0,0">
-                          <TextBlock Classes="field" Margin="0" VerticalAlignment="Center" Text="JPEG 质量"/>
-                          <NumericUpDown Grid.Column="1" VerticalAlignment="Center" Minimum="1" Maximum="100" Value="{Binding JpegQuality}"/>
+                      <StackPanel Grid.Row="4" Grid.ColumnSpan="2" Spacing="10" Margin="0,6,0,0">
+                        <StackPanel IsVisible="{Binding ShowCustomScan}" Spacing="4">
+                          <TextBlock Classes="field" Text="自定义宽 × 高（毫米）"/>
+                          <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                            <NumericUpDown Minimum="0" Value="{Binding ScanWidth}" AutomationProperties.Name="扫描宽度"/>
+                            <NumericUpDown Grid.Column="1" Minimum="0" Value="{Binding ScanHeight}" AutomationProperties.Name="扫描高度"/>
+                          </Grid>
+                          <TextBlock Text="{Binding RangeHint}" TextWrapping="Wrap" FontSize="12"/>
+                        </StackPanel>
+                        <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="4">
+                          <TextBlock Classes="field" Text="JPEG 质量"/>
+                          <NumericUpDown Grid.Row="1" Minimum="1" Maximum="100" Value="{Binding JpegQuality}" AutomationProperties.Name="JPEG 质量"/>
+                          <TextBlock Grid.Column="1" Classes="field" Text="最多保存（面）" IsVisible="{Binding HasLimit}"/>
+                          <NumericUpDown Grid.Row="1" Grid.Column="1" Minimum="0" Maximum="{Binding LimitMaximum}" Value="{Binding PageLimit}" IsVisible="{Binding HasLimit}" AutomationProperties.Name="最多保存面数"/>
                         </Grid>
-                      </Expander>
+                        <TextBlock IsVisible="{Binding HasLimit}" Text="0 表示不限。双面每张计两面，进纸器可能预取后续纸张。" TextWrapping="Wrap" FontSize="12" Foreground="#475569"/>
+                        <Border IsVisible="{Binding HasEnhancements}" Background="#EFF8F6" CornerRadius="10" Padding="12">
+                          <StackPanel Spacing="6">
+                            <TextBlock Classes="section" Text="图像处理"/>
+                            <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="4">
+                              <TextBlock Classes="field" Text="亮度"/><TextBlock Grid.Column="1" Classes="field" Text="对比度"/>
+                              <NumericUpDown Grid.Row="1" Minimum="-1000" Maximum="1000" Increment="25" Value="{Binding Brightness}" AutomationProperties.Name="亮度"/>
+                              <NumericUpDown Grid.Row="1" Grid.Column="1" Minimum="-1000" Maximum="1000" Increment="25" Value="{Binding Contrast}" AutomationProperties.Name="对比度"/>
+                            </Grid>
+                            <WrapPanel>
+                              <CheckBox Content="自动纠偏" IsChecked="{Binding AutoDeskew}" Margin="0,0,12,0"/>
+                              <CheckBox Content="自动裁切" IsChecked="{Binding AutoCrop}"/>
+                              <CheckBox Content="跳过空白页" IsChecked="{Binding SkipBlankPages}"/>
+                            </WrapPanel>
+                            <TextBlock FontSize="12" Foreground="#92400E" TextWrapping="Wrap" Text="原卷套印建议关闭这三项，以保留坐标和页序。"/>
+                          </StackPanel>
+                        </Border>
+                      </StackPanel>
                     </Grid>
                   </StackPanel>
                 </Grid>
@@ -251,8 +277,8 @@
                     <TextBlock Text="3" FontSize="11" FontWeight="SemiBold" Foreground="White"
                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
                   </Border>
-                  <TextBlock Grid.Row="0" Grid.Column="1" Classes="section" VerticalAlignment="Center" Text="打印参数"/>
-                  <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="3"
+                  <TextBlock Grid.Row="0" Grid.Column="1" Classes="section" VerticalAlignment="Center" Text="纸张与版式"/>
+                  <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="3"
                         IsEnabled="{Binding CapabilitiesReady}">
                     <TextBlock Grid.Row="0" Grid.Column="0" Classes="field" VerticalAlignment="Center" Text="份数"/>
                     <TextBlock Grid.Row="0" Grid.Column="1" Classes="field" VerticalAlignment="Center" Text="纸张"/>
@@ -266,9 +292,18 @@
                     </StackPanel>
                     <ComboBox Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" ItemsSource="{Binding PrintSizeChoices}" SelectedItem="{Binding SelectedPrintSize}"
                               ItemTemplate="{StaticResource ChoiceTpl}" PlaceholderText="纸张"/>
-                    <TextBlock Grid.Row="2" Grid.Column="0" Classes="field" VerticalAlignment="Center" Text="单双面"/>
-                    <TextBlock Grid.Row="2" Grid.Column="1" Classes="field" VerticalAlignment="Center" Text="彩色黑白"/>
-                    <CheckBox Grid.Row="3" Grid.Column="0" VerticalAlignment="Center" HorizontalAlignment="Left" Content="双面" IsChecked="{Binding Duplex}" IsEnabled="{Binding CanToggleDuplex}"/>
+                    <StackPanel Grid.Row="2" Grid.ColumnSpan="2" IsVisible="{Binding ShowCustomPrint}" Spacing="5" Margin="0,6">
+                      <TextBlock Classes="field" Text="竖向纸张 · 宽 × 高（毫米）"/>
+                      <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                        <NumericUpDown Minimum="0" Value="{Binding PrintWidth}" AutomationProperties.Name="打印宽度"/>
+                        <NumericUpDown Grid.Column="1" Minimum="0" Value="{Binding PrintHeight}" AutomationProperties.Name="打印高度"/>
+                      </Grid>
+                      <TextBlock Text="{Binding PrintRangeHint}" FontSize="12" TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <StackPanel Grid.Row="3" Grid.Column="0">
+                      <CheckBox Content="双面" IsChecked="{Binding Duplex}" IsEnabled="{Binding CanToggleDuplex}"/>
+                      <ComboBox IsVisible="{Binding ShowEdge}" ItemsSource="{Binding EdgeChoices}" SelectedItem="{Binding SelectedEdge}" ItemTemplate="{StaticResource ChoiceTpl}" AutomationProperties.Name="翻转方式"/>
+                    </StackPanel>
                     <CheckBox Grid.Row="3" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Left" Content="彩色" IsChecked="{Binding Color}" IsEnabled="{Binding CanToggleColor}"/>
                     <TextBlock Grid.Row="4" Grid.Column="0" Classes="field" VerticalAlignment="Center" Text="纸盒"/>
                     <TextBlock Grid.Row="4" Grid.Column="1" Classes="field" VerticalAlignment="Center" Text="缩放"/>
@@ -286,6 +321,19 @@
                     <ComboBox Grid.Row="10" ItemsSource="{Binding NUpChoices}" SelectedItem="{Binding SelectedNUp}" ItemTemplate="{StaticResource ChoiceTpl}"/>
                     <NumericUpDown Grid.Row="10" Grid.Column="1" IsVisible="{Binding ShowCurrentSourcePage}" IsEnabled="{Binding HasPdf}"
                                    Minimum="1" Maximum="{Binding SourcePageMaximum}" Value="{Binding CurrentSourcePage}" AutomationProperties.Name="当前源页"/>
+                    <StackPanel Grid.Row="11" Grid.ColumnSpan="2" Spacing="8" Margin="0,8,0,0">
+                      <Border Background="#EFF8F6" CornerRadius="10" Padding="12">
+                        <StackPanel Spacing="6">
+                          <TextBlock Classes="section" Text="套印校准 · 毫米"/>
+                          <Grid ColumnDefinitions="*,*" ColumnSpacing="8" RowDefinitions="Auto,Auto" RowSpacing="4">
+                            <TextBlock Classes="field" Text="水平 · 向右为正"/><TextBlock Grid.Column="1" Classes="field" Text="垂直 · 向下为正"/>
+                            <NumericUpDown Grid.Row="1" Minimum="-10" Maximum="10" Increment="0.1" Value="{Binding OffsetX}" AutomationProperties.Name="水平偏移"/>
+                            <NumericUpDown Grid.Row="1" Grid.Column="1" Minimum="-10" Maximum="10" Increment="0.1" Value="{Binding OffsetY}" AutomationProperties.Name="垂直偏移"/>
+                          </Grid>
+                          <TextBlock FontSize="12" Foreground="#475569" TextWrapping="Wrap" Text="偏移在打印时应用，预览显示原稿。套印请选择原始大小，先试印一张。"/>
+                        </StackPanel>
+                      </Border>
+                    </StackPanel>
                   </Grid>
                 </Grid>
               </StackPanel>

@@ -7,7 +7,7 @@ internal sealed record MockScanOptions(
     int Dpi, string ColorMode, int MockPages, int MockFaultPage, int JpegQuality, string MockScenario, MediaSize PageSize);
 
 internal sealed record PrintRequest(string PaperTray, MediaSize MediaSize, string Scaling,
-    (double X, double Y) OffsetMm, int Copies, bool Duplex, bool Color, string MockScenario);
+    (double X, double Y) OffsetMm, int Copies, bool Duplex, bool Color, string MockScenario, string DuplexEdge = "longEdge");
 
 internal static class RequestValidation
 {
@@ -17,7 +17,7 @@ internal static class RequestValidation
     public static MockScanOptions GetScanOptions(JsonElement request, DeviceCapabilities caps)
     {
         var options = ReadOptions(request, "dpi", "colorMode", "paperSource", "pageSize", "format",
-            "mockPages", "mockFaultPage", "jpegQuality", "mockScenario");
+            "mockPages", "mockFaultPage", "jpegQuality", "mockScenario", "pageLimit");
         var dpi = RequireInt(options, "dpi");
         var colorMode = RequireString(options, "colorMode");
         RequireSupported(caps.Dpi.Contains(dpi), "dpi");
@@ -52,13 +52,14 @@ internal static class RequestValidation
         {
             throw new JobException(409, JobErrorCodes.DeviceBusy, "Mock scanner is busy.");
         }
-        return new MockScanOptions(dpi, colorMode, mockPages, mockFaultPage, jpegQuality, scenario, pageSize);
+        var limit = ReadPageLimit(options, new(1, caps.MaxPages));
+        return new MockScanOptions(dpi, colorMode, limit > 0 ? Math.Min(limit, mockPages) : mockPages, mockFaultPage, jpegQuality, scenario, pageSize);
     }
 
     public static PrintRequest GetPrintOptions(JsonElement request, DeviceCapabilities caps)
     {
         var options = ReadOptions(request, "paperTray", "mediaSize", "scaling", "offsetMm", "copies",
-            "duplex", "color", "mockScenario");
+            "duplex", "color", "mockScenario", "duplexEdge");
         var media = RequireObject(options, "mediaSize", "widthMm", "heightMm");
         var offset = RequireObject(options, "offsetMm", "x", "y");
         if (caps.MockPrintScenarios is null && options.TryGetProperty("mockScenario", out _))
@@ -69,7 +70,8 @@ internal static class RequestValidation
             RequireString(options, "scaling"),
             (RequireDouble(offset, "x"), RequireDouble(offset, "y")),
             RequireInt(options, "copies"), RequireBool(options, "duplex"), RequireBool(options, "color"),
-            ParseScenario(options, caps.MockPrintScenarios ?? []));
+            ParseScenario(options, caps.MockPrintScenarios ?? []),
+            options.TryGetProperty("duplexEdge", out _) ? RequireString(options, "duplexEdge") : "longEdge");
 
         var print = caps.PrintOptions!;
         RequireSupported(caps.PaperTrays.Contains(settings.PaperTray), "paperTray");
@@ -79,6 +81,10 @@ internal static class RequestValidation
         RequireSupported(print.Copies.Contains(settings.Copies), "copies");
         RequireSupported(print.Duplex.Contains(settings.Duplex), "duplex");
         RequireSupported(print.Color.Contains(settings.Color), "color");
+        if (!settings.Duplex && options.TryGetProperty("duplexEdge", out _))
+            throw Invalid("duplexEdge requires duplex printing.");
+        if (settings.Duplex)
+            RequireSupported((print.DuplexEdges ?? ["longEdge"]).Contains(settings.DuplexEdge), "duplexEdge");
         if (settings.MockScenario == "busy")
         {
             throw new JobException(409, JobErrorCodes.DeviceBusy, "Mock printer is busy.");

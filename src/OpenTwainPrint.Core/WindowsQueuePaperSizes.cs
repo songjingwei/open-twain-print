@@ -63,6 +63,12 @@ public sealed class WindowsQueuePaperSizes
     private const int MaxForms = ushort.MaxValue + 1; // DC_PAPERS uses WORD identifiers
     private const int NameBytes = 64 * sizeof(char);
 
+    internal static CustomPaperSizeRange[] PrintableRanges(DeviceAdapter queue)
+    {
+        int Query(ushort field) => DeviceCapabilitiesW(queue.Name, queue.QueuePort, field, null, IntPtr.Zero);
+        return CustomRanges(Query(Fields), Query(MinExtent), Query(MaxExtent));
+    }
+
     private static PaperSizeCapabilities? ReadDriver(DeviceAdapter queue)
     {
         if (!OperatingSystem.IsWindows()) return null;

@@ -34,7 +34,8 @@ public sealed class PaperSizeTests
         Assert.Null(printer.Capabilities.ScanSources);
         var sizes = scanner.Capabilities.ScanPaperSizes!;
         Assert.Equal("mock", sizes.Source);
-        Assert.Equal(sizes, Assert.Single(scanner.Capabilities.ScanSources!).PaperSizes);
+        Assert.Equal(new[] { "feeder", "duplex" }, scanner.Capabilities.PaperSources);
+        Assert.All(scanner.Capabilities.ScanSources!, source => Assert.Equal(sizes, source.PaperSizes));
         Assert.Equal(sizes.Sizes.Select(s => s.Name), scanner.Capabilities.PageSizes);
         Assert.Equal(sizes.Sizes, printer.Capabilities.PrintPaperSizes!.Sizes);
         Assert.Equal(sizes.Sizes.Select(s => new MediaSize(s.WidthMm, s.HeightMm)), printer.Capabilities.PrintOptions!.MediaSizes);

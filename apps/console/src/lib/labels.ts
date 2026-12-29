@@ -16,6 +16,7 @@ const PROTO_LABELS: Record<string, string> = {
   color: "彩色",
   blackWhite: "黑白",
   feeder: "自动进纸器（ADF）",
+  duplex: "双面进纸",
   flatbed: "平板",
   twain: "TWAIN",
   wia: "WIA",

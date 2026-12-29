@@ -36,15 +36,16 @@ export function scanChoices(caps: Capabilities, mockDevice: boolean, selectedSou
   const reportedSources = hasSourceCapabilities
     ? sourceCapabilities.map((source) => source?.paperSource)
     : caps.paperSources;
-  const paperSources = mockDevice
-    ? [pickPaperSource(caps.paperSources)]
-    : [...new Set(reportedSources.filter((value): value is ScanPaperSource =>
-      value === "feeder" || value === "flatbed",
+  const paperSources = [...new Set(reportedSources.filter((value): value is ScanPaperSource =>
+      value === "feeder" || value === "flatbed" || value === "duplex",
     ))];
-  const paperSource = pickOption(selectedSource, paperSources, "flatbed");
+  const paperSource = pickOption(selectedSource, paperSources, mockDevice ? "feeder" : "flatbed");
   const source = hasSourceCapabilities
     ? sourceCapabilities.find((entry) => entry?.paperSource === paperSource)
     : caps;
+  const selected = sourceCapabilities.find(s => s.paperSource === paperSource);
+  const paper = selected?.paperSizes ?? (sourceCapabilities.length > 1 ? undefined : caps.scanPaperSizes);
+  const names = selected?.paperSizes?.sizes.map(s => s.name) ?? selected?.pageSizes ?? paper?.sizes.map(s => s.name) ?? caps.pageSizes;
   const dpi = Array.isArray(source?.dpi) ? source.dpi : [];
   const colorModes = Array.isArray(source?.colorModes) ? source.colorModes : [];
   return {
@@ -54,7 +55,8 @@ export function scanChoices(caps: Capabilities, mockDevice: boolean, selectedSou
     ))],
     paperSources,
     paperSource,
-    pageSizes: mockDevice ? [pickPageSizeName(caps.pageSizes)] : caps.pageSizes.includes("A4") ? ["A4"] : [],
+    pageSizes: [...new Set(names)],
+    ranges: paper?.customRanges ?? [],
   };
 }
 
@@ -69,8 +71,18 @@ export function scanSubmitBlockedReason(
   if (!choices.paperSources.length) return "设备未报告受支持的进纸方式";
   if (!choices.dpi.length) return "当前进纸方式未报告受支持的分辨率";
   if (!choices.colorModes.length) return "当前进纸方式未报告受支持的色彩模式";
-  if (!choices.pageSizes.length) return "设备未报告支持 A4 页尺寸";
+  if (!choices.pageSizes.length && !choices.ranges.length) return "该纸源未报告纸张尺寸";
   return null;
+}
+
+export function fitsRange(r: ReturnType<typeof scanChoices>["ranges"][number], width: number, height: number) {
+  const axis = (v: number, min = 0, max: number, step?: number) => {
+    if (!Number.isFinite(v) || v <= 0 || v < min || v > max) return false;
+    if (!step) return true;
+    const aligned = min + Math.round((v - min) / step) * step;
+    return Math.abs(v - aligned) <= Number.EPSILON * v * 2;
+  };
+  return axis(width, r.minWidthMm, r.maxWidthMm, r.stepWidthMm) && axis(height, r.minHeightMm, r.maxHeightMm, r.stepHeightMm);
 }
 
 export function supportsRealScanOptions(caps: Capabilities, options: ScanOptions): boolean {
@@ -80,7 +92,10 @@ export function supportsRealScanOptions(caps: Capabilities, options: ScanOptions
     choices.dpi.some((value) => value === options.dpi) &&
     choices.colorModes.some((value) => value === options.colorMode) &&
     choices.paperSources.some((value) => value === options.paperSource) &&
-    choices.pageSizes.some((value) => value === pageSize);
+    (pageSize ? choices.pageSizes.includes(pageSize) : choices.ranges.some(r => {
+      const size = options.pageSize;
+      return size && typeof size === "object" && "widthMm" in size && fitsRange(r, size.widthMm, size.heightMm);
+    }));
 }
 
 export function resolvedPrintPaperTray(caps: Capabilities | null): string {

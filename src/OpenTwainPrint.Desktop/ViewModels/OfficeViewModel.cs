@@ -152,6 +152,9 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
 
     partial void OnSelectedDeviceChanged(DeviceRow? value)
     {
+        PageLimit = Brightness = Contrast = 0;
+        SkipBlankPages = AutoDeskew = AutoCrop = false;
+        OffsetX = OffsetY = 0;
         if (!_suppressDeviceMemory)
         {
             if (IsScanTab)
@@ -319,7 +322,14 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
             Dpi = Dpi,
             ColorMode = ColorMode,
             PaperSource = PaperSource,
-            PageSize = new ScanPageSize { Name = scanSizeName },
+            PageSize = ShowCustomScan ? new ScanPageSize { WidthMm = (double)ScanWidth, HeightMm = (double)ScanHeight }
+                : new ScanPageSize { Name = scanSizeName },
+            PageLimit = HasLimit && PageLimit > 0 ? PageLimit : null,
+            Brightness = HasEnhancements ? Brightness : null,
+            Contrast = HasEnhancements ? Contrast : null,
+            AutoDeskew = Capabilities.ScanControls?.AutoDeskew == true ? AutoDeskew : null,
+            AutoCrop = Capabilities.ScanControls?.AutoCrop == true ? AutoCrop : null,
+            SkipBlankPages = Capabilities.ScanControls?.SkipBlankPages == true ? SkipBlankPages : null,
             Format = "jpeg",
             JpegQuality = JpegQuality,
         };
@@ -327,7 +337,7 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
         {
             var ok = await _dialogs.ConfirmAsync(
                 "开始扫描",
-                $"将使用「{device.Name}」扫描。\n纸型 {SelectedScanSize!.Label}，{UiText.Dpi(Dpi ?? 0)}，{UiText.Protocol(ColorMode)}，{UiText.Protocol(PaperSource)}。\n请确认纸张已就位。是否继续？").ConfigureAwait(true);
+                $"将使用「{device.Name}」扫描。\n纸型 {(ShowCustomScan ? $"{ScanWidth} × {ScanHeight} mm" : SelectedScanSize!.Label)}，{UiText.Dpi(Dpi ?? 0)}，{UiText.Protocol(ColorMode)}，{UiText.Protocol(PaperSource)}。\n{(options.PageLimit is int n ? $"最多保存 {n} 面。" : "")}{(options.SkipBlankPages == true ? "已开启跳过空白页，请核对页序。" : "")}请确认纸张已就位。是否继续？").ConfigureAwait(true);
             if (!ok || !CanStartScan || generation != _capabilitiesGeneration)
                 return;
         }
@@ -624,7 +634,7 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
         {
             _applyingChoices = false;
         }
-        ScanBlockReason = DeviceChoices.ScanBlockedReason(Capabilities, SelectedDevice.IsMock, PaperSource);
+        RefreshScanParameters();
         SyncBindables();
     }
 
@@ -644,6 +654,10 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
         _applyingChoices = true;
         try
         {
+            Replace(EdgeChoices, (Capabilities.PrintOptions?.DuplexEdges ?? []).Select(edge =>
+                new ChoiceOption(edge, edge == "shortEdge" ? "短边翻转" : "长边翻转")));
+            SelectedEdge = EdgeChoices.FirstOrDefault();
+            OnPropertyChanged(nameof(ShowEdge));
             Replace(TrayChoices, print.Trays.Select(v => new ChoiceOption(v, UiText.Tray(v))));
             Replace(PrintSizeChoices, print.Sizes.Select(s => new ChoiceOption(s.Key, s.Label)));
             PaperTray = print.PaperTray;
@@ -673,7 +687,7 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
         if (!_applyingChoices && IsScanTab && SelectedDevice is { } device && PaperSource is { } source &&
             value is not null && ScanSizeChoices.Contains(value))
             _scanSizes[(device.DeviceId, source)] = value.Value;
-        NotifySubmitState();
+        RefreshScanParameters();
     }
 
     private async Task ReloadJobsAsync(CancellationToken ct)

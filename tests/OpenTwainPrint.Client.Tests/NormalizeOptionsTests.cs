@@ -6,6 +6,22 @@ namespace OpenTwainPrint.Client.Tests;
 public sealed class NormalizeOptionsTests
 {
     [Fact]
+    public void OptionalControls_AreOmittedByDefaultAndForwardedWhenSet()
+    {
+        Assert.DoesNotContain("pageLimit", AgentHttp.NormalizeScan(new()).Options.Keys);
+        Assert.DoesNotContain("duplexEdge", AgentHttp.NormalizePrint(new()).Options.Keys);
+        var scan = AgentHttp.NormalizeScan(new() { PageLimit = 32, Brightness = -100, Contrast = 125,
+            AutoCrop = false, AutoDeskew = true, SkipBlankPages = true }).Options;
+        Assert.Equal(32, scan["pageLimit"]);
+        Assert.Equal(-100, scan["brightness"]);
+        Assert.Equal(125, scan["contrast"]);
+        Assert.Equal(false, scan["autoCrop"]);
+        Assert.Equal(true, scan["autoDeskew"]);
+        Assert.Equal(true, scan["skipBlankPages"]);
+        Assert.Equal("shortEdge", AgentHttp.NormalizePrint(new() { Duplex = true, DuplexEdge = "shortEdge" }).Options["duplexEdge"]);
+    }
+
+    [Fact]
     public void ScanDefaultsMatchTsSdk()
     {
         var (deviceId, options) = AgentHttp.NormalizeScan(new ScanOptions());

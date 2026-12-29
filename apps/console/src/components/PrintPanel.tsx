@@ -1,7 +1,7 @@
 import { createEffect, createSignal, For, onCleanup, Show, type Component } from "solid-js";
 import type { PrintOffsetMm } from "@open-twain-print/sdk";
 import type { ConsoleStore } from "../hooks/useConsole";
-import { resolvedPrintPaperTray } from "../lib/deviceOptions";
+import { fitsRange, resolvedPrintPaperTray } from "../lib/deviceOptions";
 import { protocolLabel } from "../lib/labels";
 import {
   declaredMockScenarios,
@@ -15,6 +15,11 @@ import { formatUserError } from "../lib/errors";
 import { A4 } from "../lib/overlayGeometry";
 
 export type PrintFormState = {
+  paperKey?: string;
+  widthMm?: number;
+  heightMm?: number;
+  duplexEdge?: "shortEdge" | "longEdge";
+  scaling?: "none" | "fit";
   offsetX: number;
   offsetY: number;
   paperTray?: string;
@@ -85,6 +90,27 @@ function pickBoolean(preferred: boolean | undefined, allowed: boolean[] | undefi
   return preferred ?? fallback;
 }
 
+const mediaKey = (s: typeof A4 | {widthMm:number; heightMm:number}) => `${s.widthMm}×${s.heightMm}`;
+
+type PrintCaps = import("../hooks/useConsole").Capabilities | null;
+
+function selectedRange(form: PrintFormState, caps: PrintCaps) {
+  const ranges = caps?.printPaperSizes?.customRanges ?? [];
+  return ranges.find((_, i) => form.paperKey === `custom:${i}`) ?? (!caps?.printOptions?.mediaSizes?.length ? ranges[0] : undefined);
+}
+
+export function validMedia(form: PrintFormState, caps: PrintCaps) {
+  const range = selectedRange(form, caps);
+  const width = form.widthMm ?? 210, height = form.heightMm ?? 297;
+  return !range || (width <= height && fitsRange(range, width, height));
+}
+
+export function printMedia(form: PrintFormState, caps: PrintCaps) {
+  if (selectedRange(form, caps) && validMedia(form, caps)) return {widthMm: form.widthMm ?? 210, heightMm: form.heightMm ?? 297};
+  const sizes = caps?.printOptions?.mediaSizes ?? [];
+  return sizes.find(s => mediaKey(s) === form.paperKey) ?? sizes.find(s => mediaKey(s) === mediaKey(A4)) ?? sizes[0] ?? A4;
+}
+
 export function printOptionsFromForm(
   form: PrintFormState,
   ctx?: {
@@ -96,13 +122,15 @@ export function printOptionsFromForm(
   const printCaps = ctx?.caps?.printOptions;
   const base: ConsolePrintOptions = {
     paperTray: selectedPaperTray(form, ctx?.caps ?? null),
-    mediaSize: { ...A4 },
-    scaling: "none",
+    mediaSize: printMedia(form, ctx?.caps ?? null),
+    scaling: form.scaling === "fit" && printCaps?.scalingModes?.includes("fit") ? "fit" : "none",
     offsetMm: printOffsetFromForm(form),
     copies: clampCopies(form.copies, printCaps?.copies),
     duplex: pickBoolean(form.duplex, printCaps?.duplex, false),
     color: pickBoolean(form.color, printCaps?.color, printCaps?.color?.includes(true) ?? true),
   };
+  const edges = printCaps?.duplexEdges;
+  if (base.duplex && edges?.length) base.duplexEdge = form.duplexEdge && edges.includes(form.duplexEdge) ? form.duplexEdge : edges[0];
   if (!ctx?.mockDevice) return base;
   const scenarios = declaredMockScenarios(ctx.mockPrintScenarios);
   const scenario = form.mockScenario || "normal";
@@ -139,6 +167,9 @@ export const PrintPanel: Component<{
       : null;
 
   const printCaps = () => props.c.capabilities()?.printOptions;
+  const range = () => selectedRange(props.form, props.c.capabilities());
+  const selectedKey = () => range() ? `custom:${props.c.capabilities()?.printPaperSizes?.customRanges.indexOf(range()!)}`
+    : mediaKey(printMedia(props.form, props.c.capabilities()));
   const copyRange = () => printCaps()?.copies;
   const showCopies = () => {
     const range = copyRange();
@@ -252,17 +283,17 @@ export const PrintPanel: Component<{
           when={props.office}
           fallback={
             <>
-              A4 原尺寸、单面{colorChoices().includes(true) === false ? "黑白" : "彩色"}，纸盒 {trayLabel()}。偏移 ±10 mm。
+              纸盒 {trayLabel()}。套印时请核对纸张尺寸和进纸方向。
             </>
           }
         >
-          A4 原尺寸。按打印机能力选择份数、色彩、单双面和纸盒。不会自动提交。
+          套印请使用原尺寸，并核对原卷顺序和进纸方向。
           <Show when={props.c.device()?.mock}>
             {" "}当前为模拟打印，不会实际出纸。
           </Show>
         </Show>
         <Show when={props.c.device()?.mock === false && !props.c.device()?.discoveryOnly}>
-          {" "}仅支持 1–50 页竖版 A4。任务完成表示系统已接收，请核对实际出纸。
+          {" "}请使用 1–50 页与纸张同尺寸的竖版 PDF。任务完成表示系统已接收，请核对实际出纸。
         </Show>
       </p>
 
@@ -466,6 +497,36 @@ export const PrintPanel: Component<{
         </div>
       </Show>
 
+      <fieldset class="paper-settings" disabled={props.disabled}>
+        <legend>纸张与翻转</legend>
+        <label>纸张大小
+          <select value={selectedKey()} onChange={e => props.onChange({paperKey:e.currentTarget.value, widthMm:undefined, heightMm:undefined})}>
+            <For each={printCaps()?.mediaSizes ?? [A4]}>{size => <option value={mediaKey(size)}>
+              {props.c.capabilities()?.printPaperSizes?.sizes.find(s => mediaKey(s) === mediaKey(size))?.name} {mediaKey(size)} mm
+            </option>}</For>
+            <For each={props.c.capabilities()?.printPaperSizes?.customRanges}>{(_, i) => <option value={`custom:${i()}`}>自定义尺寸 {i()+1}</option>}</For>
+          </select>
+        </label>
+        <Show when={range()}>{r => <>
+          <div class="paper-pair">
+            <label>宽（mm）<input type="number" step={r().stepWidthMm ?? "any"} min={r().minWidthMm ?? 0} max={r().maxWidthMm} value={props.form.widthMm ?? 210} onInput={e => props.onChange({widthMm:e.currentTarget.valueAsNumber})}/></label>
+            <label>高（mm）<input type="number" step={r().stepHeightMm ?? "any"} min={r().minHeightMm ?? 0} max={r().maxHeightMm} value={props.form.heightMm ?? 297} onInput={e => props.onChange({heightMm:e.currentTarget.valueAsNumber})}/></label>
+          </div>
+          <small>竖向 · 宽 {r().minWidthMm ?? 0}–{r().maxWidthMm} · 高 {r().minHeightMm ?? 0}–{r().maxHeightMm} mm</small>
+          <Show when={!validMedia(props.form, props.c.capabilities())}><small role="alert">请检查尺寸和步长，宽度不能大于高度。</small></Show>
+        </>}</Show>
+        <Show when={printCaps()?.scalingModes?.includes("fit")}>
+          <label>缩放<select value={props.form.scaling ?? "none"} onChange={e => props.onChange({scaling:e.currentTarget.value === "fit" ? "fit" : "none"})}>
+            <option value="none">原尺寸</option><option value="fit">适合纸张</option>
+          </select></label>
+          <Show when={props.form.scaling === "fit"}><small>缩放可能改变套印位置，预览不含驱动缩放。</small></Show>
+        </Show>
+        <Show when={duplexValue() && printCaps()?.duplexEdges?.length}>
+          <label>双面翻转<select value={printCaps()?.duplexEdges?.includes(props.form.duplexEdge ?? "longEdge") ? props.form.duplexEdge ?? "longEdge" : printCaps()?.duplexEdges?.[0]} onChange={e => props.onChange({duplexEdge:e.currentTarget.value === "shortEdge" ? "shortEdge" : "longEdge"})}>
+            <For each={printCaps()?.duplexEdges}>{edge => <option value={edge}>{edge === "shortEdge" ? "短边翻转" : "长边翻转"}</option>}</For>
+          </select></label>
+        </Show>
+      </fieldset>
       <Show when={trayChoices().length > 1}>
         <div class="ctl-field">
           <label class="ctl-label" for="ctl-print-tray">
@@ -486,9 +547,10 @@ export const PrintPanel: Component<{
         </div>
       </Show>
 
-      <Show when={!props.office}>
-      <div class="ctl-field">
-        <span class="ctl-label">套印偏移 (mm)</span>
+      <Show when={printCaps()?.offsetMm || !props.office}>
+      <div class="ctl-field paper-settings">
+        <strong>套印偏移 (mm)</strong>
+        <small>向右、向下为正。建议先试印一张。</small>
         <div class="ctl-offset-row">
           <div>
             <label class="ctl-label" for="ctl-off-x">

@@ -24,7 +24,7 @@ internal sealed class MacPdfPrinter(string queueName, string status, DeviceCapab
                 new(1, 99),
                 cupsOptions.CanDuplex ? [false, true] : [false],
                 cupsOptions.ColorModes,
-                new(-10, 10))
+                new(-10, 10), cupsOptions.DuplexEdges)
         };
 
         return queue with
@@ -64,7 +64,8 @@ internal sealed class MacPdfPrinter(string queueName, string status, DeviceCapab
         }
 
         args.Add("-o");
-        args.Add(options.Duplex ? "sides=two-sided-long-edge" : "sides=one-sided");
+        args.Add(!options.Duplex ? "sides=one-sided" : options.DuplexEdge == "shortEdge"
+            ? "sides=two-sided-short-edge" : "sides=two-sided-long-edge");
 
         if (string.Equals(options.Scaling, "fit", StringComparison.OrdinalIgnoreCase))
         {

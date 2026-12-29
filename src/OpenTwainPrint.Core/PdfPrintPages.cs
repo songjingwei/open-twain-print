@@ -16,7 +16,9 @@ internal sealed class PdfPrintPages : IDisposable
 
     static PdfPrintPages() => FPDF_InitLibrary();
 
-    public PdfPrintPages(byte[] data, MediaSize media)
+    private readonly (int X, int Y, int Width, int Height)[] _targets;
+
+    public PdfPrintPages(byte[] data, MediaSize media, bool fit = false)
     {
         Width = (int)Math.Round(media.WidthMm * 300 / 25.4);
         Height = (int)Math.Round(media.HeightMm * 300 / 25.4);
@@ -28,13 +30,20 @@ internal sealed class PdfPrintPages : IDisposable
                 _document = FPDF_LoadMemDocument(_input.AddrOfPinnedObject(), data.Length, 0);
                 if (_document == 0 || (Count = FPDF_GetPageCount(_document)) is < 1 or > 50)
                     throw InvalidPdf();
+                _targets = new (int, int, int, int)[Count];
                 // Validate every page before starting a spool job, including mixed-size PDFs.
                 for (int i = 0; i < Count; i++)
                 {
                     if (FPDF_GetPageSizeByIndexF(_document, i, out var size) == 0 ||
-                        !(Math.Abs(size.Width * 25.4 / 72 - media.WidthMm) <= 0.5 &&
+                        !float.IsFinite(size.Width) || !float.IsFinite(size.Height) || size.Width <= 0 || size.Height <= 0)
+                        throw InvalidPdf();
+                    if (!fit && !(Math.Abs(size.Width * 25.4 / 72 - media.WidthMm) <= 0.5 &&
                           Math.Abs(size.Height * 25.4 / 72 - media.HeightMm) <= 0.5))
                         throw new JobException(400, "print.pageSizeMismatch", "PDF pages must match the selected portrait paper size.");
+                    var scale = Math.Min(Width / (double)size.Width, Height / (double)size.Height);
+                    var w = fit ? Math.Max(1, (int)Math.Round(size.Width * scale)) : Width;
+                    var h = fit ? Math.Max(1, (int)Math.Round(size.Height * scale)) : Height;
+                    _targets[i] = ((Width - w) / 2, (Height - h) / 2, w, h);
                 }
             }
             catch { Dispose(); throw; }
@@ -57,7 +66,8 @@ internal sealed class PdfPrintPages : IDisposable
                 {
                     FPDFBitmap_FillRect(bitmap, 0, 0, Width, Height, 0xffffffff);
                     const int printingWithAnnotations = 0x800 | 1;
-                    FPDF_RenderPageBitmap(bitmap, page, 0, 0, Width, Height, 0, printingWithAnnotations);
+                    var target = _targets[index];
+                    FPDF_RenderPageBitmap(bitmap, page, target.X, target.Y, target.Width, target.Height, 0, printingWithAnnotations);
                     draw(FPDFBitmap_GetBuffer(bitmap));
                 }
                 finally { FPDFBitmap_Destroy(bitmap); }

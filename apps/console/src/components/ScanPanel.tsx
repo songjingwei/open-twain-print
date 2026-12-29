@@ -11,7 +11,7 @@ import {
   type MockScanScenario,
 } from "../lib/mockScenarios";
 import {
-  scanChoices,
+  scanChoices, fitsRange,
   scanSubmitBlockedReason,
   supportsJpegScan,
 } from "../lib/deviceOptions";
@@ -21,6 +21,15 @@ export type ScanFormState = {
   dpi: number;
   colorMode: ConsoleScanOptions["colorMode"];
   paperSource?: string;
+  paper?: string;
+  width?: number;
+  height?: number;
+  pageLimit?: number;
+  brightness?: number;
+  contrast?: number;
+  autoDeskew?: boolean;
+  autoCrop?: boolean;
+  skipBlankPages?: boolean;
   mockPages: number;
   jpegQuality: number;
   mockScenario: MockScanScenario | "";
@@ -78,6 +87,9 @@ export const ScanPanel: Component<{
   const setPages = (n: number) =>
     props.onChange({ mockPages: clampPages(n) });
 
+  const controls = () => caps()?.scanControls;
+  const sizeKey = () => choices() && selectedSize(props.form, choices()!);
+  const range = () => choices()?.ranges[Number(sizeKey()?.split(":")[1])];
   const scanBlockReason = () => scanSubmitBlockedReason(caps(), isMockDevice(), props.form.paperSource);
 
   return (
@@ -92,6 +104,22 @@ export const ScanPanel: Component<{
               {reason()}
             </p>
           )}
+        </Show>
+        <Show when={!isMockDevice() || (choices()?.paperSources.length ?? 0) > 1}>
+          <div class="ctl-row">
+            <span class="ctl-row-label" id="ctl-scan-source-label">进纸方式</span>
+            <div class="ctl-row-ctrl" role="radiogroup" aria-labelledby="ctl-scan-source-label">
+              <For each={choices()?.paperSources}>{value => (
+                <button type="button" role="radio" disabled={props.disabled}
+                  class={`ctl-opt ${selected()?.paperSource === value ? "ctl-opt--on" : ""}`}
+                  aria-checked={selected()?.paperSource === value}
+                  aria-label={protocolLabel(value)}
+                  onClick={() => props.onChange({ paperSource: value, paper: undefined, width: undefined, height: undefined })}>
+                  {value === "feeder" && props.office ? "单面进纸" : protocolLabel(value)}
+                </button>
+              )}</For>
+            </div>
+          </div>
         </Show>
         <div class="ctl-row">
           <span class="ctl-row-label" id="ctl-scan-dpi-label">
@@ -145,27 +173,6 @@ export const ScanPanel: Component<{
           </div>
         </div>
 
-        <Show when={!isMockDevice()}>
-          <div class="ctl-row">
-            <span class="ctl-row-label" id="ctl-scan-source-label">进纸方式</span>
-            <div class="ctl-row-ctrl" role="radiogroup" aria-labelledby="ctl-scan-source-label">
-              <For each={choices()?.paperSources}>
-                {(value) => (
-                  <button
-                    type="button"
-                    class={`ctl-opt ${selected()?.paperSource === value ? "ctl-opt--on" : ""}`}
-                    disabled={props.disabled}
-                    role="radio"
-                    aria-checked={selected()?.paperSource === value}
-                    onClick={() => props.onChange({ paperSource: value })}
-                  >
-                    {protocolLabel(value)}
-                  </button>
-                )}
-              </For>
-            </div>
-          </div>
-        </Show>
 
         <Show when={isMockDevice()}>
         <div class="ctl-row">
@@ -290,10 +297,34 @@ export const ScanPanel: Component<{
           </Show>
         </Show>
 
+        <fieldset class="paper-settings" disabled={props.disabled}>
+          <legend>纸张与批量扫描</legend>
+          <label>纸张大小
+            <select value={sizeKey() ?? ""} onChange={e => props.onChange({ paper: e.currentTarget.value, width: undefined, height: undefined })}>
+              <For each={choices()?.pageSizes}>{name => <option value={name}>{name}</option>}</For>
+              <For each={choices()?.ranges}>{(_, i) => <option value={`custom:${i()}`}>自定义尺寸 {i()+1}</option>}</For>
+            </select>
+          </label>
+          <Show when={range()}>{r => <>
+            <div class="paper-pair">
+              <label>宽（mm）<input type="number" step={r().stepWidthMm ?? "any"} min={r().minWidthMm ?? 0} max={r().maxWidthMm} value={props.form.width ?? 210} onInput={e => props.onChange({width:e.currentTarget.valueAsNumber})}/></label>
+              <label>高（mm）<input type="number" step={r().stepHeightMm ?? "any"} min={r().minHeightMm ?? 0} max={r().maxHeightMm} value={props.form.height ?? 297} onInput={e => props.onChange({height:e.currentTarget.valueAsNumber})}/></label>
+            </div>
+            <small>宽 {r().minWidthMm ?? 0}–{r().maxWidthMm} · 高 {r().minHeightMm ?? 0}–{r().maxHeightMm} mm</small>
+            <Show when={!fitsRange(r(), props.form.width ?? 210, props.form.height ?? 297)}><small role="alert">尺寸超出范围或不符合步长（宽 {r().stepWidthMm ?? "不限"}，高 {r().stepHeightMm ?? "不限"}）</small></Show>
+          </>}</Show>
+          <Show when={controls() && selected()?.paperSource !== "flatbed"}>
+            <label>最多保存（面）<input type="number" min="0" max={controls()?.pageLimit.max} value={props.form.pageLimit ?? 0} onInput={e => props.onChange({pageLimit:e.currentTarget.valueAsNumber})}/></label>
+            <small>0 表示不限。双面每张计两面，进纸器可能预取后续纸张。</small>
+            <Show when={!Number.isInteger(props.form.pageLimit ?? 0) || (props.form.pageLimit ?? 0) < 0 || (props.form.pageLimit ?? 0) > controls()!.pageLimit.max}>
+              <small role="alert">请输入 0 至 {controls()!.pageLimit.max} 的整数。</small>
+            </Show>
+          </Show>
+        </fieldset>
         <Show when={!scanBlockReason() && selected()}>
           {(fields) => (
             <p class="ctl-summary-line" aria-label="扫描页尺寸与格式">
-              <strong>{fields().pageSize.name}</strong>
+              <strong>{fields().pageSize.name ?? `${props.form.width ?? 210} × ${props.form.height ?? 297} mm`}</strong>
               <Show when={isMockDevice()}> · {protocolLabel(fields().paperSource)}</Show>
               {" · "}<strong>JPEG</strong>
             </p>
@@ -301,7 +332,20 @@ export const ScanPanel: Component<{
         </Show>
 
         <details class="ctl-advanced">
-          <summary>高级选项</summary>
+          <summary>图像处理与 JPEG 质量</summary>
+          <Show when={controls()?.brightness}>
+            <fieldset class="paper-settings" disabled={props.disabled}>
+              <For each={["brightness", "contrast"] as const}>{key => <label>
+                {key === "brightness" ? "亮度" : "对比度"} · {props.form[key] ?? 0}
+                <input type="range" min={controls()?.[key]?.min} max={controls()?.[key]?.max} step="25" value={props.form[key] ?? 0} onInput={e => props.onChange({[key]:e.currentTarget.valueAsNumber})}/>
+              </label>}</For>
+              <For each={["autoDeskew", "autoCrop", "skipBlankPages"] as const}>{key => <Show when={controls()?.[key]}>
+                <label class="paper-flag"><input type="checkbox" checked={props.form[key] ?? false} onChange={e => props.onChange({[key]:e.currentTarget.checked})}/>
+                  {{autoDeskew:"自动纠偏",autoCrop:"自动裁切",skipBlankPages:"跳过空白页"}[key]}</label>
+              </Show>}</For>
+              <small>原卷套印建议关闭这三项，以保留坐标和页序。</small>
+            </fieldset>
+          </Show>
           <div class="ctl-advanced-body">
             <Show when={supportsJpegScan(props.c.capabilities()!.formats)}>
             <label class="ctl-inline-label" for="ctl-scan-quality">
@@ -334,12 +378,18 @@ export const ScanPanel: Component<{
   );
 };
 
+function selectedSize(form: ScanFormState, choices: ReturnType<typeof scanChoices>) {
+  if (form.paper && (choices.pageSizes.includes(form.paper) || choices.ranges.some((_, i) => form.paper === `custom:${i}`))) return form.paper;
+  return choices.pageSizes.includes("A4") ? "A4" : choices.pageSizes[0] ?? "custom:0";
+}
+
 function selectedScanFields(form: ScanFormState, choices: ReturnType<typeof scanChoices>) {
+  const key = selectedSize(form, choices);
   return {
     dpi: pickOption(form.dpi, choices.dpi, 300),
     colorMode: pickOption(form.colorMode ?? "grayscale", choices.colorModes, "grayscale"),
     paperSource: choices.paperSource,
-    pageSize: { name: choices.pageSizes[0] ?? "" },
+    pageSize: key.startsWith("custom:") ? { widthMm: form.width ?? 210, heightMm: form.height ?? 297 } : { name: key },
   };
 }
 
@@ -359,6 +409,19 @@ export function scanOptionsFromForm(
     format: "jpeg",
     jpegQuality: quality,
   };
+  const choices = scanChoices(ctx.caps, ctx.mockDevice, form.paperSource);
+  const range = choices.ranges[Number(selectedSize(form, choices).split(":")[1])];
+  if (range && !fitsRange(range, form.width ?? 210, form.height ?? 297)) return null;
+  const controls = ctx.caps.scanControls;
+  if (controls && base.paperSource !== "flatbed" && form.pageLimit !== undefined && form.pageLimit !== 0) {
+    if (!Number.isInteger(form.pageLimit) || form.pageLimit < controls.pageLimit.min || form.pageLimit > controls.pageLimit.max) return null;
+    base.pageLimit = form.pageLimit;
+  }
+  if (controls?.brightness && form.brightness) base.brightness = form.brightness;
+  if (controls?.contrast && form.contrast) base.contrast = form.contrast;
+  if (controls?.autoDeskew && form.autoDeskew) base.autoDeskew = true;
+  if (controls?.autoCrop && form.autoCrop) base.autoCrop = true;
+  if (controls?.skipBlankPages && form.skipBlankPages) base.skipBlankPages = true;
   if (!ctx.mockDevice) return base;
   const cap = Math.min(50, Math.max(1, maxPages));
   const pages = Math.min(cap, Math.max(1, Math.floor(form.mockPages) || 1));

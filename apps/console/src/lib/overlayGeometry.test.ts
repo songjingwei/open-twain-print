@@ -1,6 +1,6 @@
 import type { Job } from "@open-twain-print/sdk";
 import { describe, expect, it } from "vitest";
-import { a4LayerOffset, a4LayerSize, hasA4AspectRatio, overlayPairingWarning } from "./overlayGeometry";
+import { layerOffset as a4LayerOffset, layerSize as a4LayerSize, hasPaperAspectRatio as hasA4AspectRatio, overlayPairingWarning } from "./overlayGeometry";
 
 const job: Job = {
   jobId: "job-1",
@@ -26,9 +26,14 @@ describe("overlay pairing", () => {
   });
 });
 
-describe("A4 overlay geometry", () => {
+describe("overlay geometry", () => {
+  const points = (mm: number) => mm * 72 / 25.4;
+  it("uses the selected A3 sheet for position and scale", () => {
+    const media = {widthMm:297, heightMm:420};
+    expect(a4LayerSize(points(297), points(420), media)).not.toBeNull();
+    expect(a4LayerOffset({x:0, y:4.2}, media).top).toBe("1%");
+  });
   it("uses 72 PDF points per inch and keeps accepted pages at actual size", () => {
-    const points = (mm: number) => mm * 72 / 25.4;
     const size = a4LayerSize(points(210), points(297));
     expect(parseFloat(size!.width)).toBeCloseTo(100);
     expect(parseFloat(size!.height)).toBeCloseTo(100);

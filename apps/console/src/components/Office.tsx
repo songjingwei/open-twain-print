@@ -7,7 +7,7 @@ import { StatusBar } from "./StatusBar";
 import { ControlPanel } from "./ControlPanel";
 import { PagePreview } from "./PagePreview";
 import { JobHistory } from "./JobHistory";
-import { printOffsetFromForm, type PrintFormState } from "./PrintPanel";
+import { printMedia, printOffsetFromForm, type PrintFormState } from "./PrintPanel";
 import "./office.css";
 
 type OfficeView = "scan" | "print" | "jobs";
@@ -318,6 +318,7 @@ export const Office: Component<{ c: ConsoleStore }> = (props) => {
               c={props.c}
               mode={mode()}
               pdf={pdf()}
+              media={printMedia(printForm(), props.c.capabilities())}
               offsetMm={printOffsetFromForm(printForm())}
             />
           </div>

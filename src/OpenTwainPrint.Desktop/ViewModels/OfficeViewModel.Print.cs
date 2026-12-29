@@ -137,6 +137,13 @@ public sealed partial class OfficeViewModel
     {
         var paper = DeviceChoices.TryParseMediaKey(SelectedPrintSize?.Value, out var w, out var h)
             ? new PaperMm(w, h) : PaperMm.A4;
+        if (PrintRange is { } range)
+        {
+            if (PrintWidth > PrintHeight || !Fits(PrintWidth, range.MinWidthMm, range.MaxWidthMm, range.StepWidthMm) ||
+                !Fits(PrintHeight, range.MinHeightMm, range.MaxHeightMm, range.StepHeightMm))
+                throw new DocumentException("请按所选范围填写竖向纸张尺寸，宽度不能大于高度。");
+            paper = new PaperMm((double)PrintWidth, (double)PrintHeight);
+        }
         var custom = SelectedPageRange?.Value == "custom";
         if (custom && string.IsNullOrWhiteSpace(CustomPageRange))
             throw new DocumentException("请输入页码，例如 1,3-5。");
@@ -259,15 +266,15 @@ public sealed partial class OfficeViewModel
         var device = SelectedDevice?.DisplayName ?? "未选打印机";
         if (SelectedDevice?.IsMock == true)
             device += "（模拟，不会出纸）";
-        var paper = SelectedPrintSize?.Label ?? "A4 预览";
-        var sides = Duplex ? "双面" : "单面";
+        var paper = ShowCustomPrint ? $"{PrintWidth} × {PrintHeight} mm" : SelectedPrintSize?.Label ?? "A4 预览";
+        var sides = Duplex ? $"双面 {SelectedEdge?.Label}" : "单面";
         var ink = Color ? "彩色" : "黑白";
         var counts = _renderedLayout is null ? "" :
             $" · 选中 {_renderedPages.Count}/{SourcePageCount} 页 · 共 {((Duplex ? (_renderedSides + 1) / 2 : _renderedSides) * (long)Copies)} 张";
         var orientation = SelectedOrientation?.Label ?? "纵向";
         var fit = SelectedScaling?.Label ?? "适合纸张";
         var tray = SelectedTray?.Label ?? "默认纸盒";
-        return $"{device} · {paper} · {Copies} 份 · {sides} · {ink}{counts}\n{orientation} · {fit} · {SelectedNUp?.Label} · {tray}";
+        return $"{device} · {paper} · {Copies} 份 · {sides} · {ink}{counts}\n{orientation} · {fit} · {SelectedNUp?.Label} · {tray}\n套印偏移 X {OffsetX} / Y {OffsetY} mm";
     }
 
     [RelayCommand(CanExecute = nameof(CanStartPrint))]
@@ -279,11 +286,15 @@ public sealed partial class OfficeViewModel
         var capabilities = _capabilitiesGeneration;
         var copies = Copies;
         var duplex = Duplex;
+        var edge = SelectedEdge?.Value;
+        var x = OffsetX;
+        var y = OffsetY;
         var color = Color;
         var tray = PaperTray;
         var name = PdfName;
         var summary = PrintSummary;
         var matches = () => CanStartPrint && revision == _printRevision && capabilities == _capabilitiesGeneration &&
+            edge == SelectedEdge?.Value && x == OffsetX && y == OffsetY &&
             copies == Copies && duplex == Duplex && color == Color && tray == PaperTray;
 
         try
@@ -314,7 +325,8 @@ public sealed partial class OfficeViewModel
                 PaperTray = tray,
                 MediaSize = new PrintMediaSize { WidthMm = composed.PhysicalPaper.WidthMm, HeightMm = composed.PhysicalPaper.HeightMm },
                 Scaling = "none",
-                OffsetMm = new PrintOffsetMm(),
+                OffsetMm = new PrintOffsetMm { X = (double)x, Y = (double)y },
+                DuplexEdge = duplex ? edge : null,
                 Copies = copies,
                 Duplex = duplex,
                 Color = color,
@@ -337,7 +349,11 @@ public sealed partial class OfficeViewModel
         catch (OperationCanceledException) when (_disposed) { }
     }
 
-    partial void OnDuplexChanged(bool value) => SyncBindables();
+    partial void OnDuplexChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowEdge));
+        SyncBindables();
+    }
     partial void OnColorChanged(bool value) => SyncBindables();
     partial void OnCustomPageRangeChanged(string value) { if (ShowCustomRange) QueuePrintPreview(); }
     partial void OnCurrentSourcePageChanged(int value) { if (ShowCurrentSourcePage) QueuePrintPreview(); }
@@ -352,6 +368,8 @@ public sealed partial class OfficeViewModel
     partial void OnSelectedScalingChanged(ChoiceOption? value) => QueuePrintPreview();
     partial void OnSelectedPrintSizeChanged(ChoiceOption? value)
     {
+        OnPropertyChanged(nameof(ShowCustomPrint));
+        OnPropertyChanged(nameof(PrintRangeHint));
         if (!_applyingChoices && IsPrintTab && SelectedDevice is { } device && value is not null && PrintSizeChoices.Contains(value))
             _printSizes[device.DeviceId] = value.Value;
         QueuePrintPreview();

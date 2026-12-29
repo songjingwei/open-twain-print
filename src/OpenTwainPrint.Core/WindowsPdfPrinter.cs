@@ -16,6 +16,13 @@ internal sealed class WindowsPdfPrinter(string name, string status, DeviceCapabi
         (PaperKind.A5, new("A5", 148, 210)), (PaperKind.Letter, new("Letter", 215.9, 279.4))
     ];
 
+    // Bound the 300 dpi BGRA render surface to roughly 144 MiB per page.
+    private const int MaxWidthMm = 450, MaxHeightMm = 600;
+
+    private static PaperSizeInfo Describe(PaperSize paper) =>
+        Supported.FirstOrDefault(s => s.Kind == paper.Kind).Size ??
+        new(paper.PaperName, Math.Round(paper.Width * 0.254, 2), Math.Round(paper.Height * 0.254, 2));
+
     internal static string[] NormalizePaperTrays(IEnumerable<string?> sourceNames)
     {
         var trays = new List<string> { DefaultTray };
@@ -35,24 +42,34 @@ internal sealed class WindowsPdfPrinter(string name, string status, DeviceCapabi
         {
             var printer = new PrinterSettings { PrinterName = queue.Name };
             if (!printer.IsValid) return queue;
-            var papers = printer.PaperSizes.Cast<PaperSize>().Select(p => p.Kind).ToHashSet();
-            var sizes = Supported.Where(p => papers.Contains(p.Kind)).Select(p => p.Size).ToArray();
-            if (sizes.Length == 0) return queue;
+            var sizes = printer.PaperSizes.Cast<PaperSize>().Select(Describe)
+                .Where(s => s.WidthMm is > 0 and <= MaxWidthMm && s.HeightMm <= MaxHeightMm && s.HeightMm >= s.WidthMm)
+                .DistinctBy(s => (s.WidthMm, s.HeightMm)).ToArray();
+            var ranges = WindowsQueuePaperSizes.PrintableRanges(queue).Select(r => r with
+            {
+                MaxWidthMm = Math.Min(r.MaxWidthMm, MaxWidthMm), MaxHeightMm = Math.Min(r.MaxHeightMm, MaxHeightMm)
+            }).Where(r => r.MinWidthMm <= r.MaxWidthMm && r.MinHeightMm <= r.MaxHeightMm).ToArray();
+            if (sizes.Length == 0 && ranges.Length == 0) return queue;
             var trays = NormalizePaperTrays(printer.PaperSources.Cast<PaperSource>().Select(s => s.SourceName));
             var caps = queue.Capabilities with
             {
                 PaperTrays = trays,
-                PrintPaperSizes = new(sizes, [], "driver"),
+                PrintPaperSizes = new(sizes, ranges, "driver"),
                 PrintOptions = new(sizes.Select(p => new MediaSize(p.WidthMm, p.HeightMm)).ToArray(),
-                    ["none"], new(1, ReportedCopiesMax(printer)), printer.CanDuplex ? [false, true] : [false],
-                    printer.SupportsColor ? [true, false] : [false], new(-10, 10))
+                    ["none", "fit"], new(1, ReportedCopiesMax(printer)), printer.CanDuplex ? [false, true] : [false],
+                    printer.SupportsColor ? [true, false] : [false], new(-10, 10),
+                    printer.CanDuplex ? ["longEdge", "shortEdge"] : [])
             };
             return queue with { DiscoveryOnly = false, Capabilities = caps, Printer = new WindowsPdfPrinter(queue.Name, queue.Status, caps) };
         }
         catch (Exception) { return queue; } // A driver failure must not hide the other queues.
     }
 
-    public void Validate(JsonElement request) => _ = RequestValidation.GetPrintOptions(request, caps);
+    public void Validate(JsonElement request)
+    {
+        var media = RequestValidation.GetPrintOptions(request, caps).MediaSize;
+        if (media.WidthMm > media.HeightMm) throw JobRequestFields.Invalid("Use portrait paper dimensions.");
+    }
 
     internal static int ReportedCopiesMax(PrinterSettings printer) => ReportedCopiesMax(printer.MaximumCopies);
 
@@ -66,10 +83,15 @@ internal sealed class WindowsPdfPrinter(string name, string status, DeviceCapabi
             options.Copies < 1 || options.Copies > ReportedCopiesMax(printer))
             throw new JobException(409, "device.capabilityMismatch", "Printer settings changed.");
         printer.Copies = (short)options.Copies;
-        var kind = Supported.Single(p => p.Size.WidthMm == options.MediaSize.WidthMm && p.Size.HeightMm == options.MediaSize.HeightMm).Kind;
-        printer.Duplex = options.Duplex ? Duplex.Vertical : Duplex.Simplex;
+        var media = options.MediaSize;
+        printer.Duplex = !options.Duplex ? Duplex.Simplex :
+            options.DuplexEdge == "shortEdge" ? Duplex.Horizontal : Duplex.Vertical;
         var page = printer.DefaultPageSettings;
-        page.PaperSize = printer.PaperSizes.Cast<PaperSize>().First(p => p.Kind == kind);
+        page.PaperSize = printer.PaperSizes.Cast<PaperSize>().FirstOrDefault(p =>
+        {
+            var size = Describe(p);
+            return size.WidthMm == media.WidthMm && size.HeightMm == media.HeightMm;
+        }) ?? new PaperSize("Custom", (int)Math.Round(media.WidthMm / 0.254), (int)Math.Round(media.HeightMm / 0.254));
         if (!string.Equals(options.PaperTray, DefaultTray, StringComparison.OrdinalIgnoreCase))
         {
             var source = printer.PaperSources.Cast<PaperSource>()
@@ -87,7 +109,7 @@ internal sealed class WindowsPdfPrinter(string name, string status, DeviceCapabi
         var options = RequestValidation.GetPrintOptions(request, caps);
         if (status is "offline" or "error" or "paused")
             throw new JobException(409, status == "offline" ? JobErrorCodes.DeviceOffline : "print.queueUnavailable", "Check the Windows print queue.");
-        using var pdf = new PdfPrintPages(File.ReadAllBytes(pdfPath), options.MediaSize);
+        using var pdf = new PdfPrintPages(File.ReadAllBytes(pdfPath), options.MediaSize, options.Scaling == "fit");
         using var output = new WindowsPrintContext(Settings(name, options));
         output.Submit(pdf, options, cancellationToken);
         return Task.CompletedTask;

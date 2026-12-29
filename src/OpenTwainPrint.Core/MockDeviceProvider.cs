@@ -20,17 +20,18 @@ public sealed class MockDeviceProvider : IDeviceProvider
         var capabilities = new DeviceCapabilities(
             Dpi: feeder.Dpi,
             ColorModes: feeder.ColorModes,
-            PaperSources: [feeder.PaperSource],
+            PaperSources: [feeder.PaperSource, "duplex"],
             PageSizes: names,
             Formats: ["jpeg"],
             PaperTrays: ["byPassTray", "tray-1"],
             MaxPages: MockWorksheet.MaxPages,
             MockScanScenarios: RequestValidation.AllowedScanScenarios,
             MockPrintScenarios: RequestValidation.AllowedPrintScenarios,
-            ScanSources: [feeder],
+            ScanSources: [feeder, feeder with { PaperSource = "duplex" }],
+            ScanControls: new(new(1, MockWorksheet.MaxPages)),
             JpegQualityRange: new(1, 100),
             PrintOptions: new(media, ["none", "fit"], new(1, 99),
-                [false, true], [true, false], new(-10, 10)),
+                [false, true], [true, false], new(-10, 10), ["longEdge", "shortEdge"]),
             ScanPaperSizes: paperSizes, PrintPaperSizes: paperSizes);
 
         var scanner = new MockScannerAdapter(capabilities);
@@ -46,7 +47,7 @@ public sealed class MockDeviceProvider : IDeviceProvider
                 capabilities with
                 {
                     Dpi = [], ColorModes = [], PaperSources = [], PageSizes = [], Formats = [],
-                    MaxPages = 0, MockScanScenarios = null, JpegQualityRange = null, ScanSources = null, ScanPaperSizes = null,
+                    MaxPages = 0, ScanControls = null, MockScanScenarios = null, JpegQualityRange = null, ScanSources = null, ScanPaperSizes = null,
                 },
                 null, printer, ConnectionType: "virtual"),
         ];

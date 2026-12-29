@@ -8,6 +8,7 @@ const API_CODE_ZH: Record<string, string> = {
   "device.notFound": "找不到设备，请刷新设备列表后重新选择",
   "device.capabilityMismatch": "当前设备不支持所选参数，请刷新设备并检查设置",
   "device.discoveryOnly": "此设备仅供查看，无法提交作业",
+  "scan.noPagesKept": "开启空白页过滤后没有收到图像，请检查进纸情况或关闭过滤后再试",
   "scan.failed": "扫描失败，请检查设备后重试",
   "validation.invalidRequest": "提交的参数无效，请检查设置",
 };

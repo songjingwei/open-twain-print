@@ -287,8 +287,8 @@
 
 .pp-overlay-paper {
   position: relative;
-  width: min(calc(100cqw - 24px), calc((100cqh - 24px) * 210 / 297));
-  aspect-ratio: 210 / 297;
+  width: min(calc(100cqw - 24px), calc((100cqh - 24px) * var(--paper-ratio)));
+  aspect-ratio: var(--paper-ratio);
   overflow: hidden;
   background: white;
   box-shadow: 0 2px 12px #23345426;

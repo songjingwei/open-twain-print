@@ -213,6 +213,20 @@ public class WindowsPrintingTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void FlipEdge_RequiresDuplexAndAnAdvertisedEdge()
+    {
+        var caps = new MockDeviceProvider().Find(MockDeviceProvider.PrinterId)!.Capabilities;
+        PrintRequest Parse(bool duplex, string duplexEdge) => RequestValidation.GetPrintOptions(
+            JsonSerializer.SerializeToElement(new { options = new { paperTray = "byPassTray", mediaSize = new { widthMm = 210, heightMm = 297 },
+                scaling = "none", offsetMm = new { x = 0, y = 0 }, copies = 1, duplex, duplexEdge, color = true } }), caps);
+        Assert.Equal("shortEdge", Parse(true, "shortEdge").DuplexEdge);
+        Assert.Throws<JobException>(() => Parse(false, "longEdge"));
+        Assert.Throws<JobException>(() => Parse(true, "other"));
+        caps = caps with { PrintOptions = caps.PrintOptions! with { DuplexEdges = ["longEdge"] } };
+        Assert.Throws<JobException>(() => Parse(true, "shortEdge"));
+    }
+
+    [Fact]
     public void RendersMarksAndRejectsInvalidOrWrongSizeBeforeSpooling()
     {
         if (!OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64) return;
@@ -225,6 +239,11 @@ public class WindowsPrintingTests(ITestOutputHelper output)
         var bytes = MockWorksheet.CreateMarksPdf(2);
         Assert.Throws<JobException>(() => new PdfPrintPages([1, 2], A4));
         Assert.Throws<JobException>(() => new PdfPrintPages(bytes, new(297, 420)));
+        using (var fitted = new PdfPrintPages(bytes, new(100, 200), fit: true))
+        {
+            Assert.Equal(2, fitted.Count);
+            fitted.Render(0, ptr => Assert.NotEqual(IntPtr.Zero, ptr));
+        }
         using var pdf = new PdfPrintPages(bytes, A4);
         Assert.Equal(2, pdf.Count);
         Assert.Equal(2480, pdf.Width);

@@ -107,7 +107,8 @@ it("exposes copies, color and duplex only when the printer advertises a choice",
   ), document.body);
   try {
     expect(document.querySelector(".ctl-sample")).toBeNull();
-    expect(document.querySelector("#ctl-off-x")).toBeNull();
+    expect(document.querySelector("#ctl-off-x")).not.toBeNull();
+    expect(document.querySelector("#ctl-off-y")).not.toBeNull();
     expect(document.querySelector("#ctl-print-scenario-label")).toBeNull();
     expect(document.querySelector<HTMLInputElement>("#ctl-print-copies")!.value).toBe("2");
     expect(document.body.textContent).toContain("彩色");

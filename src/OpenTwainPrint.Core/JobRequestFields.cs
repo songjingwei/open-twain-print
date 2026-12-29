@@ -39,6 +39,23 @@ internal static class JobRequestFields
             ? number : throw Invalid($"{name} must be an integer.");
     }
 
+    public static int ReadPageLimit(JsonElement options, CapabilityRange range) =>
+        options.TryGetProperty("pageLimit", out _) ? ReadAdjustment(options, "pageLimit", range) : 0;
+
+    public static int ReadAdjustment(JsonElement options, string field, CapabilityRange range)
+    {
+        var value = RequireInt(options, field, 0);
+        return range.Contains(value) ? value : throw Invalid($"{field} must be between {range.Min} and {range.Max}.");
+    }
+
+    public static bool OptionalFlag(JsonElement options, string field) =>
+        options.TryGetProperty(field, out var value) && (value.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            _ => throw Invalid($"{field} must be a boolean.")
+        });
+
     public static (string? Name, MediaSize Size) ReadScanSize(JsonElement options, PaperSizeCapabilities caps)
     {
         var page = RequireObject(options, "pageSize", "name", "widthMm", "heightMm");

@@ -63,6 +63,10 @@ public static class DeviceChoices
                 : new NamedPaperSize(info.Name, UiText.PaperSize(info.Name, info.WidthMm, info.HeightMm), info.WidthMm, info.HeightMm));
         }
 
+        var ranges = source?.PaperSizes?.CustomRanges ??
+            (caps.ScanSources is { Length: > 1 } ? [] : caps.ScanPaperSizes?.CustomRanges ?? []);
+        for (var i = 0; i < ranges.Length; i++)
+            list.Add(new($"custom:{i}", ranges.Length == 1 ? "自定义尺寸" : $"自定义范围 {i + 1}", 0, 0));
         return list;
     }
 
@@ -149,6 +153,9 @@ public static class DeviceChoices
             }
         }
 
+        var ranges = caps.PrintPaperSizes?.CustomRanges ?? [];
+        for (var i = 0; i < ranges.Length; i++)
+            list.Add(new($"custom:{i}", ranges.Length == 1 ? "自定义尺寸" : $"自定义范围 {i + 1}", 0, 0));
         return list;
     }
 

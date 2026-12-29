@@ -158,6 +158,12 @@ internal sealed class AgentHttp(HttpClient http)
             ["jpegQuality"] = options.JpegQuality ?? 85,
             ["pageSize"] = pageSize,
         };
+        if (options.PageLimit is int limit) payload["pageLimit"] = limit;
+        if (options.Brightness is int brightness) payload["brightness"] = brightness;
+        if (options.Contrast is int contrast) payload["contrast"] = contrast;
+        if (options.AutoDeskew is bool deskew) payload["autoDeskew"] = deskew;
+        if (options.AutoCrop is bool crop) payload["autoCrop"] = crop;
+        if (options.SkipBlankPages is bool skip) payload["skipBlankPages"] = skip;
         return (options.DeviceId ?? Loopback.MockDeviceId, payload);
     }
 
@@ -173,6 +179,7 @@ internal sealed class AgentHttp(HttpClient http)
             ["duplex"] = options.Duplex ?? false,
             ["color"] = options.Color ?? true,
         };
+        if (options.DuplexEdge is string edge) payload["duplexEdge"] = edge;
         return (options.DeviceId ?? Loopback.MockDeviceId, payload);
     }
 

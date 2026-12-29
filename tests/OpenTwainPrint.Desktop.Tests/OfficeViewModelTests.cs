@@ -164,6 +164,10 @@ public sealed class OfficeViewModelTests
             vm.SelectedOrientation = vm.OrientationChoices.Single(c => c.Value == "landscape");
             vm.Copies = 2;
             vm.Duplex = true;
+            Assert.True(vm.ShowEdge);
+            vm.SelectedEdge = vm.EdgeChoices.Single(c => c.Value == "shortEdge");
+            vm.OffsetX = -1.2m;
+            vm.OffsetY = 0.8m;
             await WaitForPreviewAsync(vm);
             Assert.True(vm.CanStartPrint, vm.Error ?? vm.PrintPreviewError);
             Assert.Contains("选中 2/3 页 · 共 2 张", vm.PrintSummary);
@@ -173,6 +177,9 @@ public sealed class OfficeViewModelTests
             Assert.Equal("none", agent.Printed?.Scaling);
             Assert.Equal(2, agent.Printed?.Copies);
             Assert.True(agent.Printed?.Duplex);
+            Assert.Equal("shortEdge", agent.Printed?.DuplexEdge);
+            Assert.Equal(-1.2, agent.Printed?.OffsetMm?.X);
+            Assert.Equal(0.8, agent.Printed?.OffsetMm?.Y);
             Assert.NotNull(agent.PrintedPdf);
             Assert.Contains("打印已提交", vm.Progress);
             await File.WriteAllBytesAsync(pdfPath, agent.PrintedPdf);
@@ -289,6 +296,7 @@ public sealed class OfficeViewModelTests
                 {
                     MediaSizes = sizes.Select(s => new PrintMediaSize { WidthMm = s.WidthMm, HeightMm = s.HeightMm }).ToArray(),
                     ScalingModes = letter ? ["none"] : ["none", "fit"],
+                    DuplexEdges = letter ? [] : ["longEdge", "shortEdge"],
                     Copies = new() { Min = 1, Max = letter ? 1 : 5 }, Duplex = letter ? [false] : [false, true], Color = letter ? [false] : [true, false],
                 },
             });
