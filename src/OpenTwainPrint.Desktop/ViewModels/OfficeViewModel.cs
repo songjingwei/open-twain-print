@@ -161,7 +161,9 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
             $"发现 {latest}。将下载安装包并校验 SHA256，再静默覆盖当前用户安装。进行中的任务会中断。",
         _ => "从 GitHub Releases 检查同一平台、同一完整/无窗口包。",
     };
-    [ObservableProperty] private string _deviceStatusDetails = "";
+    [ObservableProperty] private IReadOnlyList<string> _deviceStatusDetails = [];
+    [ObservableProperty] private bool _deviceNeedsAttention;
+    [ObservableProperty] private bool _deviceIsOnline;
     [ObservableProperty] private bool _hasDeviceStatusDetails;
     private int _statusGeneration;
     [ObservableProperty] private PrintTrackingDto? _printTracking;
@@ -1127,7 +1129,10 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
         var mode = IsPrintTab ? "print" : IsScanTab ? "scan" : Tab;
         DeviceStatusSummary = live is null ? "" : DeviceStatusText.Summary(live, mode);
         var details = DeviceStatusText.Details(live, mode);
-        DeviceStatusDetails = string.Join(Environment.NewLine, details);
+        DeviceNeedsAttention = DeviceStatusText.NeedsAttention(live, mode);
+        DeviceIsOnline = !DeviceNeedsAttention && live?.Telemetry?.Live != false && live?.Status is "online" or "ready" or "idle" or "loaded";
+        if (!DeviceStatusDetails.SequenceEqual(details))
+            DeviceStatusDetails = details;
         HasDeviceStatusDetails = details.Count > 0;
     }
 

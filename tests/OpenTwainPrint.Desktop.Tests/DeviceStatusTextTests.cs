@@ -42,6 +42,7 @@ public sealed class DeviceStatusTextTests
             },
         };
 
+        Assert.True(DeviceStatusText.NeedsAttention(device, "print"));
         var summary = DeviceStatusText.Summary(device, "print");
         Assert.Contains("空闲", summary);
         Assert.DoesNotContain("idle", summary);
@@ -83,6 +84,8 @@ public sealed class DeviceStatusTextTests
                 FeederHasPaper = hasPaper,
             },
         };
+        Assert.Equal(!hasPaper, DeviceStatusText.NeedsAttention(device, "scan"));
+        Assert.False(DeviceStatusText.NeedsAttention(device, "print"));
         Assert.Equal($"就绪 · {label}", DeviceStatusText.Summary(device, "scan"));
         Assert.DoesNotContain("loaded", DeviceStatusText.Summary(device, "scan"));
         var details = DeviceStatusText.Details(device, "scan");
@@ -108,6 +111,7 @@ public sealed class DeviceStatusTextTests
                 Reasons = [],
             },
         };
+        Assert.False(DeviceStatusText.NeedsAttention(device, "print"));
         Assert.Equal("非实时 · 在线", DeviceStatusText.Summary(device, "print"));
         Assert.DoesNotContain("online", DeviceStatusText.Summary(device, "print"));
         Assert.StartsWith("缓存", DeviceStatusText.Details(device, "print")[0]);

@@ -29,20 +29,38 @@
       </StackPanel>
     </DataTemplate>
     <DataTemplate x:Key="DeviceStatusTpl" x:DataType="vm:OfficeViewModel">
-      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8"
-            IsVisible="{Binding DeviceStatusSummary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-        <TextBlock Classes="caption" Text="{Binding DeviceStatusSummary}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-        <Button Grid.Column="1" Classes="ghost" Content="详情" MinWidth="52" Padding="10,0"
-                IsVisible="{Binding HasDeviceStatusDetails}" AutomationProperties.Name="设备详情">
+      <Panel IsVisible="{Binding DeviceStatusSummary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+        <TextBlock Classes="caption" IsVisible="{Binding !HasDeviceStatusDetails}" Text="{Binding DeviceStatusSummary}" TextWrapping="Wrap"/>
+        <Button Classes="status-row" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                IsVisible="{Binding HasDeviceStatusDetails}" AutomationProperties.Name="设备详情"
+                AutomationProperties.HelpText="{Binding DeviceStatusSummary}">
           <Button.Flyout>
             <Flyout Placement="BottomEdgeAlignedRight">
-              <ScrollViewer MaxHeight="240" MaxWidth="280" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                <TextBlock Classes="caption" Text="{Binding DeviceStatusDetails}" TextWrapping="Wrap"/>
-              </ScrollViewer>
+              <StackPanel Width="260" Spacing="10">
+                <TextBlock FontSize="15" FontWeight="SemiBold" Text="设备状态"/>
+                <TextBlock FontSize="13" Text="{Binding DeviceStatusSummary}" TextWrapping="Wrap"/>
+                <Border Height="1" Background="#E1E3E7"/>
+                <ScrollViewer MaxHeight="232" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                  <ItemsControl ItemsSource="{Binding DeviceStatusDetails}" Margin="0,0,12,0">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="x:String">
+                        <TextBlock Text="{Binding}" FontSize="13" Margin="0,4" Foreground="#4B5056" TextWrapping="Wrap"/>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+              </StackPanel>
             </Flyout>
           </Button.Flyout>
+          <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="7">
+            <Ellipse Classes="status-dot" Classes.online="{Binding DeviceIsOnline}" Classes.attention="{Binding DeviceNeedsAttention}"
+                     Width="7" Height="7" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="1" FontSize="12" Foreground="#62666D" Text="{Binding DeviceStatusSummary}" TextTrimming="CharacterEllipsis"/>
+            <TextBlock Grid.Column="2" FontSize="12" FontWeight="Medium" Foreground="#0F766E" Text="详情"/>
+            <Path Grid.Column="3" Data="M1,1 L5,5 L1,9" Stroke="#0F766E" StrokeThickness="1.4" StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center"/>
+          </Grid>
         </Button>
-      </Grid>
+      </Panel>
     </DataTemplate>
   </Window.Resources>
 
@@ -351,11 +369,19 @@
                 DragDrop.DragLeave="OnPrintDragLeave" DragDrop.Drop="OnPrintDrop">
           <Grid>
             <StackPanel IsVisible="{Binding !HasPdf}" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="14" Margin="16">
-              <Canvas Width="96" Height="96" HorizontalAlignment="Center" IsHitTestVisible="False">
-                <Ellipse Canvas.Left="7" Canvas.Top="7" Width="82" Height="82" Fill="#ECFDF5"/>
-                <Path Canvas.Left="25" Canvas.Top="16" Data="M6,0 H34 L47,13 V58 Q47,64 41,64 H6 Q0,64 0,58 V6 Q0,0 6,0 Z" Fill="#CDEDE7"/>
-                <Path Canvas.Left="17" Canvas.Top="23" Data="M6,0 H33 L47,14 V57 Q47,64 40,64 H6 Q0,64 0,58 V6 Q0,0 6,0 Z" Fill="White" Stroke="#80BFB5" StrokeThickness="1.4"/>
-                <Path Canvas.Left="17" Canvas.Top="23" Data="M33,1 V9 Q33,14 38,14 H46 M10,27 H35 M10,36 H35 M10,45 H27" Stroke="#0F766E" StrokeThickness="1.7" StrokeLineCap="Round"/>
+              <Canvas Width="144" Height="104" HorizontalAlignment="Center" IsHitTestVisible="False">
+                <Ellipse Canvas.Left="12" Canvas.Top="88" Width="120" Height="8" Fill="#EEF0F1"/>
+                <Path Data="M22 42 L32 28 Q34 25 38 25 H106 Q110 25 112 28 L122 42 Z" Fill="#E8F5F2" Stroke="#76AFA6" StrokeThickness="1.5"/>
+                <Path Data="M43 31 V10 H101 V31 Z" Fill="White" Stroke="#619F96" StrokeThickness="1.5" StrokeJoin="Round"/>
+                <Path Data="M38 31 H106" Stroke="#0F766E" StrokeThickness="2" StrokeLineCap="Round"/>
+                <Rectangle Canvas.Left="19" Canvas.Top="38" Width="106" Height="39" RadiusX="7" RadiusY="7" Fill="#E8F5F2" Stroke="#76AFA6" StrokeThickness="1.5"/>
+                <Path Data="M29 48 H40" Stroke="#76AFA6" StrokeThickness="2" StrokeLineCap="Round"/>
+                <Ellipse Canvas.Left="104" Canvas.Top="46" Width="4" Height="4" Fill="#A7C6C1"/>
+                <Ellipse Canvas.Left="112" Canvas.Top="46" Width="4" Height="4" Fill="#0F766E"/>
+                <Rectangle Canvas.Left="34" Canvas.Top="57" Width="76" Height="13" RadiusX="3" RadiusY="3" Fill="#317F75"/>
+                <Path Data="M43 62 H101 V74 L106 92 H38 L43 74 Z" Fill="White" Stroke="#619F96" StrokeThickness="1.5" StrokeJoin="Round"/>
+                <Path Data="M53 69 H73" Stroke="#0F766E" StrokeThickness="2" StrokeLineCap="Round"/>
+                <Path Data="M52 76 H92 M50 82 H83" Stroke="#A7C6C1" StrokeThickness="1.5" StrokeLineCap="Round"/>
               </Canvas>
               <TextBlock Classes="print-title" Text="选择要打印的文件" HorizontalAlignment="Center" TextAlignment="Center" IsVisible="{Binding IsPlainPrint}"/>
               <TextBlock Classes="print-title" Text="选择批阅痕迹 PDF" HorizontalAlignment="Center" TextAlignment="Center" IsVisible="{Binding IsOverprint}"/>
@@ -416,7 +442,7 @@
                       <Button Grid.Column="1" Theme="{StaticResource StudioPrintButton}" Content="刷新" Command="{Binding RefreshDevicesCommand}" IsEnabled="{Binding !Busy}"/>
                     </Grid>
                     <TextBlock Classes="print-caption" Text="{Binding DeviceHint}" IsVisible="{Binding DeviceHintWarn}"/>
-                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource DeviceStatusTpl}"/>
+                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource DeviceStatusTpl}" HorizontalContentAlignment="Stretch"/>
                   </StackPanel>
 
                   <StackPanel Spacing="9" IsVisible="{Binding ShowPrintOptions}">

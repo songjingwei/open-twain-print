@@ -4,6 +4,15 @@ namespace OpenTwainPrint.Desktop.Services;
 
 public static class DeviceStatusText
 {
+    public static bool NeedsAttention(DeviceDto? device, string? mode = null)
+    {
+        if (device?.Status is "offline" or "error" or "paused") return true;
+        if (device?.Telemetry is not { } tel) return false;
+        return tel.AcceptingJobs == false || tel.Reasons.Any(r => IsFaultReason(r) || SplitReason(r).Severity == "warning") ||
+            (mode == "print" && tel.Trays?.Any(tray => tray.HasPaper == false) == true) ||
+            (mode == "scan" && tel.FeederHasPaper == false);
+    }
+
     public static string Summary(DeviceDto? device, string? mode = null)
     {
         if (device is null)
