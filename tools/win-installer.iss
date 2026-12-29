@@ -3,7 +3,9 @@
 ;   ISCC.exe /DMyAppVersion=0.1.0 /DSourceDir=C:\path\to\OpenTwainPrint win-installer.iss
 ;
 ; Silent (IT):  OpenTwainPrint-win-x64-setup.exe /VERYSILENT /NORESTART
-; Headless:     ... /VERYSILENT /NORESTART /TASKS="autostart,headless"
+; Headless mode of the full payload: ... /VERYSILENT /NORESTART /TASKS="autostart,headless"
+; Smaller headless installer (no desktop/): OpenTwainPrint-win-x64-headless-setup.exe
+;   /VERYSILENT /NORESTART /TASKS="autostart"
 
 #define MyAppName "OpenTwainPrint"
 #ifndef MyAppVersion
@@ -17,6 +19,13 @@
 #endif
 #ifndef OutputDir
   #define OutputDir "..\artifacts"
+#endif
+#ifndef OutputBaseFilename
+  #ifdef HeadlessFlavor
+    #define OutputBaseFilename "OpenTwainPrint-win-x64-headless-setup"
+  #else
+    #define OutputBaseFilename "OpenTwainPrint-win-x64-setup"
+  #endif
 #endif
 
 [Setup]
@@ -36,7 +45,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#OutputDir}
-OutputBaseFilename=OpenTwainPrint-win-x64-setup
+OutputBaseFilename={#OutputBaseFilename}
 SetupIconFile=..\src\OpenTwainPrint.Agent\assets\app.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName}
@@ -56,7 +65,9 @@ Name: "chinesesimplified"; MessagesFile: "ChineseSimplified.isl"
 
 [Tasks]
 Name: "autostart"; Description: "{cm:TaskAutostart}"; GroupDescription: "{cm:TaskGroupStartup}"; Flags: checkedonce
+#ifndef HeadlessFlavor
 Name: "headless"; Description: "{cm:TaskHeadless}"; GroupDescription: "{cm:TaskGroupStartup}"; Flags: unchecked
+#endif
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [CustomMessages]
@@ -71,6 +82,11 @@ chinesesimplified.LaunchAfterInstall=立即启动 OpenTwainPrint
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+#ifdef HeadlessFlavor
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\desktop"
+#endif
 
 [Icons]
 Name: "{group}\OpenTwainPrint"; Filename: "{sys}\wscript.exe"; Parameters: "//B //nologo ""{app}\start-agent.vbs"""; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; Comment: "OpenTwainPrint Agent"; Check: not IsHeadlessTask
@@ -99,5 +115,9 @@ Type: files; Name: "{app}\otp-user.env"
 [Code]
 function IsHeadlessTask: Boolean;
 begin
+#ifdef HeadlessFlavor
+  Result := True;
+#else
   Result := WizardIsTaskSelected('headless');
+#endif
 end;

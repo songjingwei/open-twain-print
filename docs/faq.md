@@ -34,7 +34,7 @@ HTTPS 页面默认不能打 `http://127.0.0.1`。通常要让本机 Agent 也提
 
 ## GUI 和 headless 有什么区别？没有窗口还能扫打吗？
 
-是**同一个** `OpenTwainPrint.Agent`，不是两套产品，也不拆两个安装包。Headless 只是不拉 Avalonia 窗口（Windows 安装向导勾选、`-Headless` / `--headless`，或 `OTP_HEADLESS=1`）。浏览器 <http://127.0.0.1:19876/> 仍是 UI / 调试入口；HTTP/WS 与任务引擎一样可用。
+是**同一个** `OpenTwainPrint.Agent`，不是两套扫打引擎。Headless 可以是：完整包里勾选「不打开桌面窗口」/ `-Headless` / `OTP_HEADLESS=1`；或安装更小的 **headless 包**（Windows `*-headless-setup.exe` / `*-headless.zip`，不含 `desktop/`，体积大约少一份 Avalonia 运行时）。浏览器 <http://127.0.0.1:19876/> 仍是 UI / 调试入口；HTTP/WS 与任务引擎一样可用。
 
 **能扫打**，但仍是用户交互会话里的本机 Agent。Headless ≠ Windows 服务 / Session 0。TWAIN 与打印驱动仍要登录后的交互桌面会话。
 

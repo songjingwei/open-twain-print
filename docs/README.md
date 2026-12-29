@@ -3,7 +3,7 @@
 OpenTwainPrint 是本机扫描 / 打印 Agent（环回 HTTP + WebSocket）和给教育业务站用的 TypeScript SDK。可以当普通扫打客户端，也可以让教育 Web 把现有复合机做成批阅一体机（扫原卷、痕迹 PDF 套印）。  
 先按角色选一篇；**当前实现以 overview 与仓库根 README 为准**，不要把早期评审稿当产品承诺。
 
-仓库尚未打 `v*` 标签。Windows 用户用 `OpenTwainPrint-win-x64-setup.exe`；其它平台用 zip。开发者从源码跑见 [building.md](building.md)。
+仓库尚未打 `v*` 标签。Windows 用户用 `OpenTwainPrint-win-x64-setup.exe`（或更小的 `*-headless-setup.exe`）；其它平台用 zip / `*-headless.zip`。开发者从源码跑见 [building.md](building.md)。
 
 ## 先读哪篇
 
@@ -14,7 +14,7 @@ OpenTwainPrint 是本机扫描 / 打印 Agent（环回 HTTP + WebSocket）和给
 3. [faq.md](faq.md) — 环回、出纸、`unknown`、GUI vs headless、Linux、Mock、HTTPS
 4. [试卷二次套印精度与偏移标定](overprint-calibration.md) — 配合 [A4 校准页](calibration-a4.pdf) 测量偏差、计算补偿、验证原卷回印
 
-控制台：<http://127.0.0.1:19876/>（浏览器始终可用；无桌面时的 UI / 调试入口）。**同一份 payload**：默认 GUI 可拉 Avalonia；headless 只不开窗，不是 Windows 服务 / Session 0。关 GUI 窗口 ≠ 停 Agent；若已有托盘，「退出」才停。进程必须跑在**交互用户会话**里，TWAIN / 打印驱动才能回调。
+控制台：<http://127.0.0.1:19876/>（浏览器始终可用；无桌面时的 UI / 调试入口）。完整包可拉 Avalonia；headless 包不含 `desktop/`，体积更小。两种都不是 Windows 服务 / Session 0。关 GUI 窗口 ≠ 停 Agent；若已有托盘，「退出」才停。进程必须跑在**交互用户会话**里，TWAIN / 打印驱动才能回调。
 
 ### 业务接入（教育站调 SDK）
 

@@ -63,6 +63,8 @@ jobs:
           path: |
             artifacts/OpenTwainPrint-win-x64.zip
             artifacts/OpenTwainPrint-win-x64-setup.exe
+            artifacts/OpenTwainPrint-win-x64-headless.zip
+            artifacts/OpenTwainPrint-win-x64-headless-setup.exe
           retention-days: 14
 
   build-test-package-macos:
@@ -144,12 +146,16 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: OpenTwainPrint-osx-arm64
-          path: artifacts/OpenTwainPrint-osx-arm64.zip
+          path: |
+            artifacts/OpenTwainPrint-osx-arm64.zip
+            artifacts/OpenTwainPrint-osx-arm64-headless.zip
           retention-days: 14
 
       - name: Upload macOS x64 artifact
         uses: actions/upload-artifact@v4
         with:
           name: OpenTwainPrint-osx-x64
-          path: artifacts/OpenTwainPrint-osx-x64.zip
+          path: |
+            artifacts/OpenTwainPrint-osx-x64.zip
+            artifacts/OpenTwainPrint-osx-x64-headless.zip
           retention-days: 14

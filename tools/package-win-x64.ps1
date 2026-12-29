@@ -104,6 +104,10 @@ if (-not $pdfium) {
     exit 1
 }
 
+$stripScript = Join-Path $repoRoot "tools\strip-publish-dir.ps1"
+Write-Host "Stripping debug symbols, dump helpers, and console source maps from publish dir..."
+& $stripScript -Path $publishDir
+
 Write-Host "Verified: OpenTwainPrint.Agent.exe, desktop/OpenTwainPrint.Desktop.exe, wwwroot/index.html, NAPS2.Worker.exe, $($pdfium.FullName)"
 
 $signScript = Join-Path $repoRoot "tools\sign-win.ps1"
@@ -119,6 +123,26 @@ Compress-Archive -Path (Join-Path $publishDir "*") -DestinationPath $zipPath -Fo
 $zip = Get-Item -LiteralPath $zipPath
 Write-Host "Package: $($zip.FullName)"
 Write-Host ("Size: {0:N2} MB ({1} bytes)" -f ($zip.Length / 1MB), $zip.Length)
+
+$headlessPublishDir = Join-Path $OutputDir "win-x64-headless\OpenTwainPrint"
+$headlessZipPath = Join-Path $OutputDir "OpenTwainPrint-win-x64-headless.zip"
+if (Test-Path -LiteralPath $headlessPublishDir) {
+    Remove-Item -LiteralPath $headlessPublishDir -Recurse -Force
+}
+New-Item -ItemType Directory -Force -Path $headlessPublishDir | Out-Null
+Write-Host "Copying Agent payload without desktop/ for headless package..."
+Copy-Item -Path (Join-Path $publishDir "*") -Destination $headlessPublishDir -Recurse -Force
+$headlessDesktop = Join-Path $headlessPublishDir "desktop"
+if (Test-Path -LiteralPath $headlessDesktop) {
+    Remove-Item -LiteralPath $headlessDesktop -Recurse -Force
+}
+if (Test-Path -LiteralPath $headlessDesktop) {
+    throw "Headless payload still contains desktop/"
+}
+Compress-Archive -Path (Join-Path $headlessPublishDir "*") -DestinationPath $headlessZipPath -Force
+$headlessZip = Get-Item -LiteralPath $headlessZipPath
+Write-Host "Package: $($headlessZip.FullName)"
+Write-Host ("Size: {0:N2} MB ({1} bytes)" -f ($headlessZip.Length / 1MB), $headlessZip.Length)
 
 if ($SkipInstaller) {
     Write-Host "Skipping Inno Setup installer (-SkipInstaller)."
@@ -166,21 +190,26 @@ if (-not $iscc) {
 
 $version = Resolve-PackagedVersion
 $iss = Join-Path $repoRoot "tools\win-installer.iss"
-$setupPath = Join-Path $OutputDir "OpenTwainPrint-win-x64-setup.exe"
-Write-Host "Compiling installer with $iscc (version $version)..."
-& $iscc "/DMyAppVersion=$version" "/DSourceDir=$publishDir" "/DOutputDir=$OutputDir" $iss
-if ($LASTEXITCODE -ne 0) {
-    throw "ISCC failed with exit code $LASTEXITCODE"
-}
-if (-not (Test-Path -LiteralPath $setupPath -PathType Leaf)) {
-    throw "Installer was not produced: $setupPath"
+
+function Invoke-ISCC([string]$Source, [string]$BaseName, [string[]]$Defines) {
+    $setupPath = Join-Path $OutputDir "$BaseName.exe"
+    Write-Host "Compiling $BaseName.exe with $iscc (version $version)..."
+    $args = @("/DMyAppVersion=$version", "/DSourceDir=$Source", "/DOutputDir=$OutputDir") + $Defines + @($iss)
+    & $iscc @args
+    if ($LASTEXITCODE -ne 0) {
+        throw "ISCC failed with exit code $LASTEXITCODE ($BaseName)"
+    }
+    if (-not (Test-Path -LiteralPath $setupPath -PathType Leaf)) {
+        throw "Installer was not produced: $setupPath"
+    }
+    & $signScript -Path @($setupPath)
+    if ($LASTEXITCODE -ne 0) {
+        throw "sign-win.ps1 failed for installer with exit code $LASTEXITCODE ($BaseName)"
+    }
+    $setup = Get-Item -LiteralPath $setupPath
+    Write-Host "Installer: $($setup.FullName)"
+    Write-Host ("Size: {0:N2} MB ({1} bytes)" -f ($setup.Length / 1MB), $setup.Length)
 }
 
-& $signScript -Path @($setupPath)
-if ($LASTEXITCODE -ne 0) {
-    throw "sign-win.ps1 failed for installer with exit code $LASTEXITCODE"
-}
-
-$setup = Get-Item -LiteralPath $setupPath
-Write-Host "Installer: $($setup.FullName)"
-Write-Host ("Size: {0:N2} MB ({1} bytes)" -f ($setup.Length / 1MB), $setup.Length)
+Invoke-ISCC -Source $publishDir -BaseName "OpenTwainPrint-win-x64-setup" -Defines @()
+Invoke-ISCC -Source $headlessPublishDir -BaseName "OpenTwainPrint-win-x64-headless-setup" -Defines @("/DHeadlessFlavor=1")

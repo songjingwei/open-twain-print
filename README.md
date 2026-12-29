@@ -50,25 +50,27 @@ Linux 可打包 Agent + 桌面，只有 Mock 与 HTTP，没有真机驱动。
 
 不需要 Node 或 .NET。进程必须跑在**当前登录用户**的会话里（不是 Windows 服务），扫描仪和打印机才能回调。
 
-同一份安装包，两种用法：
+Agent 是同一套。教室用桌面窗口请装**完整包**；机房 / 业务站只走浏览器或 SDK 可用更小的 **headless 包**（不含 `desktop/`，少一份 Avalonia 运行时）。
 
-| | 默认（桌面窗口） | Headless |
+| | 完整包 | Headless 包 |
 | --- | --- | --- |
-| 窗口 | 有 `desktop/` 时拉起 Avalonia | 不拉窗口 |
+| Windows | `OpenTwainPrint-win-x64-setup.exe` / `.zip` | `OpenTwainPrint-win-x64-headless-setup.exe` / `-headless.zip` |
+| 窗口 | 有 `desktop/` 时拉起 Avalonia | 没有桌面文件，不拉窗口 |
 | 浏览器 | 始终 [http://127.0.0.1:19876/](http://127.0.0.1:19876/) | 同样 |
-| 怎么开 | 默认安装 | 向导勾选「不打开桌面窗口」，或 `-Headless` / `OTP_HEADLESS=1` |
+| 完整包上不开窗 | 向导勾选「不打开桌面窗口」，或 `-Headless` / `OTP_HEADLESS=1` | 不需要 |
 
 **关窗口 ≠ 停 Agent。** 调试控制台：[http://127.0.0.1:19876/#console](http://127.0.0.1:19876/#console)。
 
 ### Windows
 
-双击 `OpenTwainPrint-win-x64-setup.exe`（当前用户安装，无需管理员）。默认装到 `%LOCALAPPDATA%\OpenTwainPrint\app`，可勾选登录自启。卸载用开始菜单或「应用和功能」。
+双击 `OpenTwainPrint-win-x64-setup.exe`（当前用户安装，无需管理员）。默认装到 `%LOCALAPPDATA%\OpenTwainPrint\app`，可勾选登录自启。只要浏览器控制台、不要 Avalonia 窗口时，改用 `OpenTwainPrint-win-x64-headless-setup.exe`（同一安装目录与卸载项，从完整包改 headless 会删掉残留的 `desktop/`）。卸载用开始菜单或「应用和功能」。
 
 没有代码签名时 SmartScreen 可能提示「仍要运行」。IT 静默安装：
 
 ```text
 OpenTwainPrint-win-x64-setup.exe /VERYSILENT /NORESTART
 OpenTwainPrint-win-x64-setup.exe /VERYSILENT /NORESTART /TASKS="autostart,headless"
+OpenTwainPrint-win-x64-headless-setup.exe /VERYSILENT /NORESTART /TASKS="autostart"
 ```
 
 便携 zip 也可用登录自启脚本：
@@ -80,7 +82,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install-autostart.ps1
 
 卸载：`uninstall-autostart.ps1`（可选 `-RemoveFiles` / `-RemoveData`）。
 
-仓库尚未打 `v*` 标签，[Releases](https://github.com/songjingwei/open-twain-print/releases) 目前是空的。请用本地打包出的 `OpenTwainPrint-win-x64-setup.exe`。
+仓库尚未打 `v*` 标签，[Releases](https://github.com/songjingwei/open-twain-print/releases) 目前是空的。请用本地打包出的 `OpenTwainPrint-win-x64-setup.exe` 或 `OpenTwainPrint-win-x64-headless-setup.exe`。
 
 ### macOS
 
@@ -169,7 +171,7 @@ mise exec -- pnpm test:e2e   # 需要 Edge，或 OTP_BROWSER=chrome
 本地打包：
 
 ```bash
-mise exec -- pnpm package:win-x64     # zip + setup.exe（本机有 Inno Setup 6）
+mise exec -- pnpm package:win-x64     # 完整 + headless 的 zip / setup.exe（本机有 Inno Setup 6）
 mise exec -- pnpm package:mac         # arm64 + x64
 mise exec -- pnpm package:linux       # 仅 Agent + 桌面，无真机驱动
 ```

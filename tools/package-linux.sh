@@ -54,6 +54,8 @@ package_one() {
   local target_rid="$1"
   local publish_dir="$OUTPUT_DIR/$target_rid/OpenTwainPrint"
   local zip_path="$OUTPUT_DIR/OpenTwainPrint-${target_rid}.zip"
+  local headless_dir="$OUTPUT_DIR/${target_rid}-headless/OpenTwainPrint"
+  local headless_zip="$OUTPUT_DIR/OpenTwainPrint-${target_rid}-headless.zip"
 
   rm -rf "$publish_dir"
   mkdir -p "$publish_dir"
@@ -74,6 +76,10 @@ package_one() {
     --self-contained \
     -o "$publish_dir/desktop"
 
+  bash "$REPO_ROOT/tools/strip-publish-dir.sh" "$publish_dir"
+
+  cp "$REPO_ROOT/LICENSE" "$publish_dir/"
+  cp "$REPO_ROOT/NOTICE" "$publish_dir/"
   cp "$REPO_ROOT/THIRD-PARTY-NOTICES.md" "$publish_dir/"
   chmod +x "$publish_dir/OpenTwainPrint.Agent" \
            "$publish_dir/desktop/OpenTwainPrint.Desktop"
@@ -82,6 +88,8 @@ package_one() {
     "$publish_dir/OpenTwainPrint.Agent" \
     "$publish_dir/desktop/OpenTwainPrint.Desktop" \
     "$publish_dir/wwwroot/index.html" \
+    "$publish_dir/LICENSE" \
+    "$publish_dir/NOTICE" \
     "$publish_dir/THIRD-PARTY-NOTICES.md"; do
     if [[ ! -f "$required" ]]; then
       echo "Missing required file: $required" >&2
@@ -96,6 +104,15 @@ package_one() {
   local size_bytes
   size_bytes="$(wc -c < "$zip_path" | tr -d ' ')"
   echo "Package: $zip_path ($size_bytes bytes)"
+
+  rm -rf "$headless_dir"
+  mkdir -p "$headless_dir"
+  cp -R "$publish_dir/." "$headless_dir/"
+  rm -rf "$headless_dir/desktop"
+  rm -f "$headless_zip"
+  (cd "$(dirname "$headless_dir")" && zip -qr "$headless_zip" "$(basename "$headless_dir")")
+  size_bytes="$(wc -c < "$headless_zip" | tr -d ' ')"
+  echo "Package: $headless_zip ($size_bytes bytes)"
 }
 
 if [[ "$RID" == "all" ]]; then

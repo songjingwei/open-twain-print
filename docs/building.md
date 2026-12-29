@@ -35,7 +35,7 @@ OTP_HEADLESS=1 mise exec -- dotnet run --project src/OpenTwainPrint.Agent
 # mise exec -- dotnet run --project src/OpenTwainPrint.Desktop -- --agent-url http://127.0.0.1:19876 --parent-pid <pid>
 ```
 
-Agent 与 Desktop 都是 `net10.0`。**打包仍是一个 zip**，Desktop 放在 Agent 旁的 `desktop/`，不拆 GUI / headless 两个包。无桌面文件、`OTP_HEADLESS=1`、非交互、或 Linux 无 `DISPLAY` 时只跑 HTTP/WS（headless）。关掉桌面窗口不会停已提交任务。`dotnet run` 默认没有 `desktop/`，开发直跑通常等于 headless。
+Agent 与 Desktop 都是 `net10.0`。完整 zip 把 Desktop 放在 Agent 旁的 `desktop/`；另打一份 **headless zip**（无 `desktop/`）。无桌面文件、`OTP_HEADLESS=1`、非交互、或 Linux 无 `DISPLAY` 时只跑 HTTP/WS。关掉桌面窗口不会停已提交任务。`dotnet run` 默认没有 `desktop/`，开发直跑通常等于 headless。
 
 `pnpm build` 只编 `@open-twain-print/sdk` 和 `@open-twain-print/console`。Agent 本体用 `dotnet run` / `dotnet publish`。
 
@@ -47,7 +47,7 @@ Agent 与 Desktop 都是 `net10.0`。**打包仍是一个 zip**，Desktop 放在
 | `pnpm typecheck` | 前端类型检查 |
 | `pnpm test` | SDK / 控制台单测 |
 | `pnpm test:e2e` | Playwright 可靠性用例（见下；**不在 CI**） |
-| `pnpm package:win-x64` | `tools/package-win-x64.ps1` → zip +（有 Inno Setup 6 时）`OpenTwainPrint-win-x64-setup.exe` |
+| `pnpm package:win-x64` | `tools/package-win-x64.ps1` → 完整 + headless 的 zip；（有 Inno Setup 6 时）两份 setup.exe |
 | `pnpm package:mac` | `tools/package-mac.sh --rid all --auto-sign`（arm64 + x64） |
 | `pnpm package:mac-arm64` / `package:mac-x64` | 单架构 mac 包 |
 | `pnpm package:linux` | `tools/package-linux.sh --rid all`（无真机驱动） |
@@ -72,7 +72,7 @@ OTP_BROWSER=chrome mise exec -- pnpm test:e2e
 
 产物进 `artifacts/`。前端会先 `pnpm build`，除非脚本加了 skip。
 
-**Windows x64**（在 Windows 上跑；self-contained `win-x64`，`net10.0` Agent + `desktop/OpenTwainPrint.Desktop.exe`）：
+**Windows x64**（在 Windows 上跑；self-contained `win-x64`，`net10.0` Agent + `desktop/OpenTwainPrint.Desktop.exe`）。发布后会去掉 pdb / dump helper / 控制台 source map，不把调试符号打进 zip 和 setup.exe。Agent 与 Desktop 仍各带一份运行时：桌面 Avalonia 用 Skia 2.88，扫描栈用 Skia 4.x，不能合并到同一目录。
 
 ```bash
 mise exec -- pnpm package:win-x64
@@ -81,10 +81,10 @@ mise exec -- pnpm package:win-x64
 
 得到：
 
-- `artifacts/OpenTwainPrint-win-x64.zip`（便携 / IT）
-- `artifacts/OpenTwainPrint-win-x64-setup.exe`（给普通用户；本机或 CI 需 [Inno Setup 6](https://jrsoftware.org/isinfo.php) 的 `ISCC.exe`。没有 ISCC 时只打 zip 并警告）
+- `artifacts/OpenTwainPrint-win-x64.zip` 与 `-setup.exe`（完整，含 `desktop/`）
+- `artifacts/OpenTwainPrint-win-x64-headless.zip` 与 `-headless-setup.exe`（无 `desktop/`；本机或 CI 需 [Inno Setup 6](https://jrsoftware.org/isinfo.php) 的 `ISCC.exe`。没有 ISCC 时只打 zip 并警告）
 
-zip 内必须有 `OpenTwainPrint.Agent.exe`、`desktop/OpenTwainPrint.Desktop.exe`、`wwwroot/index.html`、**`NAPS2.Worker.exe`**、**`pdfium.dll`**（静默打印）、`LICENSE`、`NOTICE`、`THIRD-PARTY-NOTICES.md`、`start-agent.vbs`、`install-autostart.ps1`、`uninstall-autostart.ps1`。安装程序把同一目录装到 `%LOCALAPPDATA%\OpenTwainPrint\app`，写当前用户 `Run` 键（`wscript.exe` 调 `start-agent.vbs`，不经过 PowerShell 执行策略）。CI 在已 `pnpm build` 后会传 `-SkipFrontendBuild`，并用 Chocolatey 装 Inno Setup。
+完整 zip 内必须有 `OpenTwainPrint.Agent.exe`、`desktop/OpenTwainPrint.Desktop.exe`、`wwwroot/index.html`、**`NAPS2.Worker.exe`**、**`pdfium.dll`**（静默打印）、`LICENSE`、`NOTICE`、`THIRD-PARTY-NOTICES.md`、`start-agent.vbs`、`install-autostart.ps1`、`uninstall-autostart.ps1`。headless zip 同样，但**没有** `desktop/`。两套安装程序共用 AppId，装到 `%LOCALAPPDATA%\OpenTwainPrint\app`；headless 安装会删除旧完整包留下的 `desktop/`。写当前用户 `Run` 键（`wscript.exe` 调 `start-agent.vbs`，不经过 PowerShell 执行策略）。CI 在已 `pnpm build` 后会传 `-SkipFrontendBuild`，并用 Chocolatey 装 Inno Setup。
 
 **Windows Authenticode（可选，现在可以没有证书）**：`tools/sign-win.ps1` 在打 zip 前签 Agent / Desktop / `NAPS2.Worker.exe`，编译安装包后再签 `setup.exe`。未配置证书时只警告、产物未签名。不要提交 `.pfx` / `.p12`。本机或 CI 环境变量（只列名字）：
 
@@ -107,7 +107,7 @@ mise exec -- pnpm package:mac-x64
 # 等价：bash tools/package-mac.sh --rid all --auto-sign
 ```
 
-得到 `OpenTwainPrint-osx-arm64.zip` / `OpenTwainPrint-osx-x64.zip`。包内含 Agent、控制台、许可文件、`install-autostart-mac.sh`、`uninstall-autostart-mac.sh`。
+得到 `OpenTwainPrint-osx-arm64.zip` / `OpenTwainPrint-osx-x64.zip`（含 `desktop/`），以及对应的 `*-headless.zip`（无桌面）。包内含 Agent、控制台、许可文件、`install-autostart-mac.sh`、`uninstall-autostart-mac.sh`。
 
 本机公证（可选，不要把密码写进仓库）：
 
@@ -116,11 +116,11 @@ mise exec -- pnpm package:mac-x64
 
 签名身份：`APPLE_SIGN_IDENTITY` 或 `--sign-identity`；`--auto-sign` 会从钥匙串猜 `Developer ID Application: …`。没有证书时脚本会警告并打出未签名包。
 
-推送 `v*` 标签或手动跑 Actions 里的 **Release** 工作流，会挂 Windows `setup.exe` + zip、两个 macOS zip 和 `SHA256SUMS.txt`。当前仓库还没有 `v*` 标签。
+推送 `v*` 标签或手动跑 Actions 里的 **Release** 工作流，会挂 Windows 完整/headless 的 setup.exe + zip、macOS 完整/headless zip 和 `SHA256SUMS.txt`。当前仓库还没有 `v*` 标签。
 
 ## 登录自启脚本
 
-打进发行目录的脚本在 `tools/`。进程必须在用户登录后的交互会话里跑（不是 Session 0 / 系统服务），否则 TWAIN 与打印驱动无法回调。不需要管理员。GUI 与 headless 用**同一 payload**；headless 只表示不拉桌面窗口（`OTP_HEADLESS`），不是改成服务。
+打进发行目录的脚本在 `tools/`。进程必须在用户登录后的交互会话里跑（不是 Session 0 / 系统服务），否则 TWAIN 与打印驱动无法回调。不需要管理员。完整包与 headless 包是同一 Agent；headless 包只是不带 Avalonia。`OTP_HEADLESS` 仍可在完整包上不开窗。都不是 Windows 服务。
 
 **Windows 用户**用 `OpenTwainPrint-win-x64-setup.exe`（向导勾选自启 / headless）。便携 zip 或脚本安装（解压后在包目录）：
 
@@ -153,7 +153,7 @@ macOS **日志**在 `~/Library/Logs/OpenTwainPrint/`，不是数据目录。终�
 
 工作流：
 
-- [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) — `main` 的 push / PR：Win 打 zip + setup.exe（有 Windows 证书则 Authenticode）；macOS 打两个 zip，有证书则签名（三项公证凭据齐全才公证）
+- [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) — `main` 的 push / PR：Win 打完整 + headless 的 zip / setup.exe（有 Windows 证书则 Authenticode）；macOS 打 arm64/x64 完整与 headless zip，有证书则签名（三项公证凭据齐全才公证）
 - [`.github/workflows/release.yml`](../.github/workflows/release.yml) — `v*` 标签或 `workflow_dispatch`：同样打包并发布 GitHub Release
 
 CI 用 Node **22** + `global.json` 里的 SDK。前端 `pnpm install --frozen-lockfile`。

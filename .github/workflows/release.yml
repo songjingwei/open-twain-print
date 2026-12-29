@@ -69,6 +69,8 @@ jobs:
           path: |
             artifacts/OpenTwainPrint-win-x64.zip
             artifacts/OpenTwainPrint-win-x64-setup.exe
+            artifacts/OpenTwainPrint-win-x64-headless.zip
+            artifacts/OpenTwainPrint-win-x64-headless-setup.exe
           retention-days: 7
 
   build-macos:
@@ -147,14 +149,18 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: release-osx-arm64
-          path: artifacts/OpenTwainPrint-osx-arm64.zip
+          path: |
+            artifacts/OpenTwainPrint-osx-arm64.zip
+            artifacts/OpenTwainPrint-osx-arm64-headless.zip
           retention-days: 7
 
       - name: Upload macOS x64 artifact
         uses: actions/upload-artifact@v4
         with:
           name: release-osx-x64
-          path: artifacts/OpenTwainPrint-osx-x64.zip
+          path: |
+            artifacts/OpenTwainPrint-osx-x64.zip
+            artifacts/OpenTwainPrint-osx-x64-headless.zip
           retention-days: 7
 
   publish-release:
@@ -173,7 +179,7 @@ jobs:
         working-directory: release-assets
         run: |
           set -euo pipefail
-          sha256sum OpenTwainPrint-win-x64-setup.exe OpenTwainPrint-win-x64.zip OpenTwainPrint-osx-arm64.zip OpenTwainPrint-osx-x64.zip > SHA256SUMS.txt
+          sha256sum OpenTwainPrint-win-x64-setup.exe OpenTwainPrint-win-x64.zip OpenTwainPrint-win-x64-headless-setup.exe OpenTwainPrint-win-x64-headless.zip OpenTwainPrint-osx-arm64.zip OpenTwainPrint-osx-arm64-headless.zip OpenTwainPrint-osx-x64.zip OpenTwainPrint-osx-x64-headless.zip > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Create or update GitHub Release
@@ -186,8 +192,12 @@ jobs:
           FILES=(
             release-assets/OpenTwainPrint-win-x64-setup.exe
             release-assets/OpenTwainPrint-win-x64.zip
+            release-assets/OpenTwainPrint-win-x64-headless-setup.exe
+            release-assets/OpenTwainPrint-win-x64-headless.zip
             release-assets/OpenTwainPrint-osx-arm64.zip
+            release-assets/OpenTwainPrint-osx-arm64-headless.zip
             release-assets/OpenTwainPrint-osx-x64.zip
+            release-assets/OpenTwainPrint-osx-x64-headless.zip
             release-assets/SHA256SUMS.txt
           )
 
