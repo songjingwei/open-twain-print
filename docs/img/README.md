@@ -3,7 +3,7 @@
 | 文件 | 用途 |
 | --- | --- |
 | [logo.svg](./logo.svg) | 主标志（矢量）。README 顶栏优先用它。 |
-| [logo.png](./logo.png) | 从 SVG 栅格出的 512×512 PNG。 |
+| [logo.png](./logo.png) | 与 Agent / 桌面相同的打印机标志 PNG（256×256）。 |
 | [logo-128.png](./logo-128.png) | 小图 / 生成 `app.ico`。 |
 | [scan.png](./scan.png) / [print.png](./print.png) / [jobs.png](./jobs.png) | README 里的桌面截图（青绿主题，真实界面）。 |
 | `src/OpenTwainPrint.Agent/assets/app.ico` | 由 `logo-128.png` 打成的托盘 / 窗口图标。 |
