@@ -4,7 +4,7 @@
 
 <h1 align="center">OpenTwainPrint</h1>
 
-<p align="center">本机扫描 / 打印 Agent：环回 HTTP API、WebSocket 通知、桌面窗口与浏览器控制台，外加 TypeScript SDK。</p>
+<p align="center">本机扫描 / 打印 Agent：教室里当普通扫打客户端用；教育 Web 接上 SDK，就能把现有复合机做成批阅一体机。</p>
 
 <div align="center">
 
@@ -17,13 +17,19 @@
 
 只监听 `http://127.0.0.1:19876`，不对外网口。任务由 HTTP 提交与查询，WebSocket 只推变更。关掉窗口或浏览器后，已提交任务仍由本机进程继续跑。
 
+## 能用在哪
+
+**日常扫打客户端。** 装上就能选本机 / 网络扫描仪和打印机，预览扫描页，把 PDF 或图片打出去。桌面窗口和浏览器控制台都有，用法接近市面上常见的扫描打印软件，不依赖教育业务站。
+
+**批阅一体机的本机底座。** 教育 Web 不自己对接 TWAIN / 驱动，只调本机 SDK：进纸器扫原卷、收 JPEG，再把只含红勾和分数的痕迹 PDF **原尺寸套印**回同一张纸。纸盒、双面翻边、毫米级偏移都可以指定。OCR、对卷、批阅仍在业务站；本仓库只负责扫打和套印落点。标定步骤见 [套印标定](docs/overprint-calibration.md)，接入见 [业务接入](docs/business-integration.md)。
+
 | 平台 | 扫描 | 打印 |
 | --- | --- | --- |
-| **Windows x64** | TWAIN / WIA / eSCL | 系统队列静默打 PDF |
+| **Windows x64** | TWAIN / WIA / eSCL | 系统队列静默打 PDF，支持原尺寸与偏移 |
 | **macOS arm64 / x64** | eSCL | CUPS `lp` |
 | 无硬件 / 开发 | 内置 Mock | 内置 Mock |
 
-Linux 可打包 Agent + 桌面，只有 Mock 与 HTTP，没有真机驱动。OCR、批阅、试卷对应不在本仓库。
+Linux 可打包 Agent + 桌面，只有 Mock 与 HTTP，没有真机驱动。
 
 <p align="center">
   <img src="docs/img/scan.png" alt="扫描预览" width="720">

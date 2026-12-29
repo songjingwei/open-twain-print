@@ -1,6 +1,6 @@
 # 文档
 
-OpenTwainPrint 是本机扫描 / 打印 Agent（环回 HTTP + WebSocket）和给教育业务站用的 TypeScript SDK。  
+OpenTwainPrint 是本机扫描 / 打印 Agent（环回 HTTP + WebSocket）和给教育业务站用的 TypeScript SDK。可以当普通扫打客户端，也可以让教育 Web 把现有复合机做成批阅一体机（扫原卷、痕迹 PDF 套印）。  
 先按角色选一篇；**当前实现以 overview 与仓库根 README 为准**，不要把早期评审稿当产品承诺。
 
 仓库尚未打 `v*` 标签。Windows 用户用 `OpenTwainPrint-win-x64-setup.exe`；其它平台用 zip。开发者从源码跑见 [building.md](building.md)。
@@ -9,7 +9,7 @@ OpenTwainPrint 是本机扫描 / 打印 Agent（环回 HTTP + WebSocket）和给
 
 ### 用户（装 Agent、开控制台）
 
-1. [仓库 README · 安装](../README.md#安装用户) — Windows 双击 setup.exe；macOS 解压 zip 后自启（默认 GUI，headless 不拉窗口）、打开控制台
+1. [仓库 README · 安装](../README.md#安装) — Windows 双击 setup.exe；macOS 解压 zip 后自启（默认 GUI，headless 不拉窗口）、打开控制台
 2. [overview.md](overview.md) — 做什么 / 不做什么、平台、运行形态（GUI / headless）、任务语义
 3. [faq.md](faq.md) — 环回、出纸、`unknown`、GUI vs headless、Linux、Mock、HTTPS
 4. [试卷二次套印精度与偏移标定](overprint-calibration.md) — 配合 [A4 校准页](calibration-a4.pdf) 测量偏差、计算补偿、验证原卷回印
@@ -56,6 +56,7 @@ SDK 包：`@open-twain-print/sdk`。Agent Skill：[skills/open-twain-print/SKILL
 | [building.md](building.md) | 开发者 | Node 22、mise、.NET 10.0.405、打包脚本、自启、CI Secrets **名**、e2e |
 | [faq.md](faq.md) | 所有人 | 环回、出纸、`unknown`、GUI vs headless、Linux、Mock、HTTPS、幂等、数据目录 |
 | [overprint-calibration.md](overprint-calibration.md) | 现场、接入方 | 试卷二次套印、坐标换算与验收记录 |
+| [overprint-design.md](overprint-design.md) | 产品、开发、接入方 | 试卷二次套印服务与客户端技术方案（设计草案） |
 | [calibration-a4.pdf](calibration-a4.pdf) | 现场 | A4 套印校准 |
 | [img/README.md](img/README.md) | 维护者 | logo / 控制台截图约定（禁止合成假图） |
 | [LICENSE](../LICENSE) | 法务 | Apache-2.0 |
