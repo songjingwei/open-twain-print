@@ -128,6 +128,33 @@ api.MapGet("/mock/marks.pdf", (int? pages) =>
     }
 });
 
+static bool LocalSettingsRequest(HttpRequest request)
+{
+    var origin = request.Headers.Origin.ToString();
+    return request.Headers["X-OTP-Local"].ToString() == "1" &&
+        (origin.Length == 0 || string.Equals(origin, $"{request.Scheme}://{request.Host}", StringComparison.OrdinalIgnoreCase)) &&
+        (!request.Headers.ContainsKey("Sec-Fetch-Site") || request.Headers["Sec-Fetch-Site"].ToString() == "same-origin");
+}
+
+var presets = new DevicePresets(options.DataDirectory);
+api.MapPost("/presets/{kind}/{action}", (string kind, string action, HttpRequest request, JsonElement body) =>
+{
+    if (!LocalSettingsRequest(request)) return Results.StatusCode(403);
+    try { return Results.Json(presets.Execute(kind, action, body)); }
+    catch (JobException ex) { return HttpErrors.FromException(ex); }
+});
+
+var calibrations = new PrintCalibrations(options.DataDirectory);
+api.MapPost("/print/calibrations/{action}", (string action, HttpRequest request, DeviceCatalog devices, JsonElement body) =>
+{
+    if (!LocalSettingsRequest(request)) return Results.StatusCode(403);
+    if (body.ValueKind != JsonValueKind.Object || !body.TryGetProperty("deviceId", out var id) ||
+        id.ValueKind != JsonValueKind.String || devices.Find(id.GetString()!) is not { } device)
+        return Results.BadRequest();
+    try { return Results.Json(calibrations.Execute(action, body, device)); }
+    catch (JobException ex) { return HttpErrors.FromException(ex); }
+});
+
 var scan = api.MapGroup("/scan/jobs");
 var print = api.MapGroup("/print/jobs");
 scan.MapPost("", async (HttpRequest request, JobService jobs) =>

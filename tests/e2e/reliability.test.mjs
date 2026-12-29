@@ -63,6 +63,66 @@ test('Mock Agent reliability', async t => {
     const pdf = await fetch(`${url}/api/v1/mock/marks.pdf?pages=1`).then(r => r.blob());
     const print = { deviceId: 'mock-printer', mockScenario: 'outOfPaper' };
 
+    await t.test('presets only edit the form and calibration is scoped to the selected tray', async () => {
+      const page = await browser.newPage();
+      page.setDefaultTimeout(8000);
+      page.on('dialog', dialog => dialog.accept());
+      const jobs = [];
+      page.on('request', r => { if (r.method() === 'POST' && r.url().endsWith('/jobs')) jobs.push(r.url()); });
+      await page.goto(url + '#console');
+      await page.getByLabel('选择扫描设备').selectOption('mock-scanner');
+      await page.getByRole('button', {name:'A3 双面试卷'}).click();
+      assert.equal(await page.locator('.ctl-scan').getByLabel('纸张大小').inputValue(), 'A3');
+      const bar = page.locator('.ctl-scan .preset-bar');
+      await bar.locator('summary').click();
+      await bar.getByLabel('预设名称').fill('期末考试');
+      await bar.getByRole('button', {name:'另存当前'}).click();
+      await bar.getByRole('button', {name:'期末考试'}).waitFor();
+      await page.reload();
+      await page.getByLabel('选择扫描设备').selectOption('mock-scanner');
+      await bar.getByRole('button', {name:'期末考试'}).click();
+      assert.equal(await page.locator('.ctl-scan').getByLabel('纸张大小').inputValue(), 'A3');
+      await bar.locator('summary').click();
+      const download = page.waitForEvent('download');
+      await bar.getByRole('button', {name:'导出', exact:true}).click();
+      const exported = await (await download).path();
+      await bar.getByLabel('预设名称').fill('期末备用');
+      await bar.getByRole('button', {name:'复制为新名称'}).click();
+      await bar.getByRole('button', {name:'期末备用'}).waitFor();
+      const choose = page.waitForEvent('filechooser');
+      await bar.getByRole('button', {name:'导入', exact:true}).click();
+      await (await choose).setFiles(exported);
+      await bar.getByRole('button', {name:'期末备用'}).waitFor({state:'detached'});
+      await bar.getByRole('button', {name:'恢复默认'}).click();
+      await bar.getByRole('button', {name:'期末考试'}).waitFor({state:'detached'});
+      await page.locator('#ctl-tab-print').click();
+      await page.getByLabel('选择打印设备').selectOption('mock-printer');
+      await page.getByRole('button', {name:/原卷红笔套印/}).click();
+      const x = page.locator('#ctl-off-x');
+      await x.fill('-1.2');
+      const act = async (label, action) => {
+        const response = page.waitForResponse(r => r.url().endsWith('/calibrations/' + action));
+        await page.getByRole('button', {name:label, exact:true}).click();
+        const result = await response;
+        assert.equal(result.status(), 200);
+        return result.json();
+      };
+      assert.equal((await act('保存', 'save')).x, -1.2);
+      await page.locator('#ctl-print-tray').selectOption('tray-1');
+      assert.equal(Number(await x.inputValue()), 0);
+      assert.equal((await act('读取并应用', 'read')).found, false);
+      await page.locator('#ctl-print-tray').selectOption('byPassTray');
+      assert.equal((await act('读取并应用', 'read')).x, -1.2);
+      await page.waitForFunction(() => Number(document.querySelector('#ctl-off-x').value) === -1.2);
+      await act('删除', 'delete');
+      assert.equal((await act('读取并应用', 'read')).found, false);
+      assert.deepEqual(jobs, []);
+      const blocked = await page.request.post(url + '/api/v1/print/calibrations/save', {
+        headers: {Origin:'https://example.org', 'X-OTP-Local':'1'}, data: {} });
+      assert.equal(blocked.status(), 403);
+      await page.close();
+    });
+
     await t.test('submit only advertised scanner options without mock parameters', async () => {
       const page = await browser.newPage();
       const scanner = {
@@ -105,10 +165,10 @@ test('Mock Agent reliability', async t => {
       assert.equal(options.pageSize.name, 'A4');
       assert.equal(options.format, 'jpeg');
       await page.getByRole('radio', {name:'双面进纸'}).click();
-      await page.locator('.ctl-scan select').selectOption('custom:0');
+      await page.locator('.ctl-scan').getByLabel('纸张大小').selectOption('custom:0');
       await page.locator('.ctl-scan .paper-pair input').first().fill('220');
       await page.getByLabel('最多保存（面）').fill('32');
-      await page.locator('.ctl-scan summary').click();
+      await page.locator('.ctl-scan .ctl-advanced summary').click();
       await page.getByLabel('自动纠偏').check();
       const next = page.waitForRequest(r => r.method() === 'POST' && r.url().endsWith('/scan/jobs'));
       await submit.click();

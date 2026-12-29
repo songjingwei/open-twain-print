@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, onCleanup, Show, type Component } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, type Component } from "solid-js";
 import type { PrintOffsetMm } from "@open-twain-print/sdk";
 import type { ConsoleStore } from "../hooks/useConsole";
 import { fitsRange, resolvedPrintPaperTray } from "../lib/deviceOptions";
@@ -12,6 +12,7 @@ import {
 } from "../lib/mockScenarios";
 import { pdfPrecheck, validatePdfFile } from "../lib/pdfFile";
 import { formatUserError } from "../lib/errors";
+import { PresetBar, type PresetValues } from "./PresetBar";
 import { A4 } from "../lib/overlayGeometry";
 
 export type PrintFormState = {
@@ -180,6 +181,74 @@ export const PrintPanel: Component<{
   const copiesValue = () => clampCopies(props.form.copies, copyRange());
   const duplexValue = () => pickBoolean(props.form.duplex, duplexChoices(), false);
   const colorValue = () => pickBoolean(props.form.color, colorChoices(), true);
+  const [notice, setNotice] = createSignal("");
+  const [saving, setSaving] = createSignal(false);
+  const actualSize = () => printOptionsFromForm(props.form, {caps:props.c.capabilities(), mockDevice:false}).scaling === "none";
+  function capturePreset(): PresetValues | undefined {
+    const caps = props.c.capabilities();
+    if (!caps?.printOptions || !validMedia(props.form, caps)) return;
+    const {paperTray, copies, color, duplex, duplexEdge, scaling, mediaSize} = printOptionsFromForm(props.form, {caps, mockDevice:false});
+    return {paperTray, copies, color, duplex, duplexEdge:duplex ? duplexEdge ?? "longEdge" : undefined, scaling:scaling === "fit" ? "fit" : "none",
+      widthMm:mediaSize!.widthMm, heightMm:mediaSize!.heightMm};
+  }
+  function applyPreset(p: PresetValues) {
+    const c = printCaps();
+    if (!c?.copies || !c.color?.includes(p.color!) || !c.duplex?.includes(p.duplex!) || !c.scalingModes?.includes(p.scaling!) ||
+        (p.paperTray && !trayChoices().includes(p.paperTray)) || p.copies! < c.copies.min || p.copies! > c.copies.max ||
+        (p.duplex && !(c.duplexEdges ?? ["longEdge"]).includes(p.duplexEdge!))) return false;
+    let paperKey = selectedKey();
+    if (p.widthMm && p.heightMm) {
+      const size = c.mediaSizes.find(m => m.widthMm === p.widthMm && m.heightMm === p.heightMm);
+      const i = props.c.capabilities()?.printPaperSizes?.customRanges.findIndex(r => fitsRange(r, p.widthMm!, p.heightMm!)) ?? -1;
+      if (!size && i < 0) return false;
+      paperKey = size ? mediaKey(size) : `custom:${i}`;
+    }
+    props.onChange({paperKey, widthMm:p.widthMm ?? props.form.widthMm, heightMm:p.heightMm ?? props.form.heightMm,
+      paperTray:p.paperTray ?? trayId(), copies:p.copies, color:p.color, duplex:p.duplex, duplexEdge:p.duplexEdge,
+      scaling:p.scaling, offsetX:0, offsetY:0});
+    return true;
+  }
+  let revision = 0;
+  onCleanup(() => revision++);
+  const pathKey = createMemo(() => JSON.stringify([props.c.device()?.deviceId, trayId(), selectedKey(), duplexValue(),
+    props.form.duplexEdge, props.form.widthMm, props.form.heightMm, actualSize()]));
+  createEffect(on([() => props.pdf, pathKey], () => {
+    revision++;
+    props.onChange({offsetX:0, offsetY:0});
+    setNotice("");
+  }, {defer:true}));
+  createEffect(on(createMemo(() => `${props.form.offsetX},${props.form.offsetY}`), () => {
+    revision++;
+    setNotice("");
+  }, {defer:true}));
+
+  async function calibrate(action: "read" | "save" | "delete") {
+    const device = props.c.device();
+    const caps = props.c.capabilities();
+    if (!device || !caps || saving() || !actualSize() || !validMedia(props.form, caps)) return;
+    const options = printOptionsFromForm(props.form, {caps, mockDevice:false});
+    const path = `${device.name} · ${options.paperTray} · ${mediaKey(options.mediaSize!)} mm · ${options.duplex ? (options.duplexEdge === "shortEdge" ? "双面短边" : "双面长边") : "单面"}`;
+    const change = action === "save" ? `保存并覆盖偏移 X ${options.offsetMm!.x} / Y ${options.offsetMm!.y} mm` : "删除已保存的偏移";
+    if (action !== "read" && !window.confirm(`${path}\n确认${change}？`)) return;
+    const start = revision;
+    setSaving(true);
+    try {
+      const response = await fetch(`/api/v1/print/calibrations/${action}`, {
+        method:"POST", credentials:"omit", redirect:"error", mode:"same-origin",
+        headers:{"Content-Type":"application/json", "X-OTP-Local":"1"},
+        body:JSON.stringify({deviceId:device.deviceId, options}),
+      });
+      if (!response.ok) throw new Error("无法处理校准值，请刷新设备并检查本机服务版本。");
+      const result = await response.json();
+      if (start !== revision) return;
+      if (action === "delete") props.onChange({offsetX:0, offsetY:0});
+      if (action === "read" && result.found) props.onChange({offsetX:result.x, offsetY:result.y});
+      setNotice(action === "save" ? "已保存到本机。" : action === "delete" ? "已删除，当前偏移已归零。" :
+        result.found ? "已应用保存的偏移，请试印核对。" : "此纸路还没有保存的偏移。");
+    } catch (error) {
+      if (start === revision) setNotice(formatUserError(error));
+    } finally { setSaving(false); }
+  }
 
   createEffect(() => {
     const trays = trayChoices();
@@ -499,6 +568,7 @@ export const PrintPanel: Component<{
 
       <fieldset class="paper-settings" disabled={props.disabled}>
         <legend>纸张与翻转</legend>
+        <PresetBar kind="print" disabled={props.disabled || !printCaps()} capture={capturePreset} apply={applyPreset}/>
         <label>纸张大小
           <select value={selectedKey()} onChange={e => props.onChange({paperKey:e.currentTarget.value, widthMm:undefined, heightMm:undefined})}>
             <For each={printCaps()?.mediaSizes ?? [A4]}>{size => <option value={mediaKey(size)}>
@@ -550,7 +620,7 @@ export const PrintPanel: Component<{
       <Show when={printCaps()?.offsetMm || !props.office}>
       <div class="ctl-field paper-settings">
         <strong>套印偏移 (mm)</strong>
-        <small>向右、向下为正。建议先试印一张。</small>
+        <small>向右、向下为正。换文件或纸路后偏移归零，请试印核对。</small>
         <div class="ctl-offset-row">
           <div>
             <label class="ctl-label" for="ctl-off-x">
@@ -589,6 +659,13 @@ export const PrintPanel: Component<{
             />
           </div>
         </div>
+        <fieldset class="preset-actions" disabled={props.disabled || saving() || !actualSize() || !validMedia(props.form, props.c.capabilities())}>
+          <button type="button" onClick={() => void calibrate("read")}>读取并应用</button>
+          <button type="button" onClick={() => void calibrate("save")}>保存</button>
+          <button type="button" onClick={() => void calibrate("delete")}>删除</button>
+        </fieldset>
+        <button type="button" class="ctl-opt" disabled={props.disabled || saving()} onClick={() => props.onChange({offsetX:0, offsetY:0})}>当前偏移归零</button>
+        <small role="status">{notice() || (actualSize() ? "按打印机、纸盒、纸型和翻边保存。" : "请先选择原尺寸，再管理校准值。")}</small>
       </div>
       </Show>
     </div>

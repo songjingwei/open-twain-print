@@ -157,6 +157,41 @@ if (printer.mock || (await ui.confirmDevice(printer))) {
 
 `mediaSize` 传 `{ widthMm, heightMm }`，`offsetMm` 两轴均用毫米（正方向为右、下）。请保留数字与布尔类型，不要将字符串 `"false"` 直接转为布尔值。
 
+#### 本机客户端的快捷预设与校准记录
+
+Web 控制台和桌面端的预设只填入参数，用户仍需点击开始按钮。默认扫描预设使用 300 DPI、JPEG 质量 90、不限制保存面数，关闭裁切、纠偏和空白页过滤，亮度和对比度归零。请按实际纸张数量进纸。
+
+| 预设 | 设置 |
+| --- | --- |
+| A4 单面作业 | 单面进纸、灰度、A4 |
+| A3 双面试卷 | 双面进纸、灰度、A3 |
+| 答题卡 | 单面进纸、黑白、A4。浅色铅笔建议先试扫，必要时改灰度 |
+| 原卷红笔套印 | 当前纸盒和纸型、原尺寸、单面、彩色、1 份，偏移归零。桌面端同时使用纵向、每张 1 页。请提供只含红色批注的 PDF，客户端不自动改色或去除底图 |
+
+打开「管理预设」，输入不重复的名称并选择「另存当前」。先应用再调整参数，使用「覆盖」更新原记录。「复制」保留原预设的参数，只采用输入的新名称。导入和恢复默认会整体替换当前组，建议先导出。扫描和打印分组独立，应用时若设备不支持某项参数，当前设置保持不变。打印预设只保存纸型、纸盒、份数、色彩、缩放和翻边，不含文件、页码或校准值。应用打印预设会将偏移归零，桌面端同时恢复纵向、每张 1 页。
+
+试印并核对后，使用「保存」将 X/Y 偏移写入本机 Agent 的 `config/calibrations.json`。每个队列、驱动名、纸盒、毫米尺寸和单双面翻边组合保存一组值，再次保存会覆盖。更换文件或纸路后请重新「读取并应用」。归零只清除本次偏移，删除会移除保存记录。若使用默认纸盒或打印队列改绑了设备，先重新试印核对。校准记录不含 PDF、学生信息或扫描页，也不随任务过期清理。
+
+本机管理操作使用 `POST /api/v1/print/calibrations/{read|save|delete}`，要求同源控制台或本机客户端、`X-OTP-Local: 1` 和 JSON 格式的打印 metadata。请求使用 `scaling: "none"`，响应包含 `found`、`x`、`y`。该接口不启动打印。业务站仍通过打印参数 `offsetMm` 指定最终偏移，Agent 不会隐式叠加任何已存校准值。
+
+#### 配置文件与迁移
+
+在 `OTP_DATA_DIR` 指向的数据目录下，Agent 首次访问时生成 `config/scan-presets.json`、`config/print-presets.json` 和 `config/calibrations.json`。两个客户端共用同一份配置，其他窗口保存后点击「刷新预设」即可重新加载。任务、页序、幂等记录仍保存在 `otp.db`。旧版 `print_offsets` 表在校准文件和备份均不存在时只读导入，保留旧表以便回退。不要同时删除校准文件和备份，否则会再次导入旧记录。
+
+每组预设是 UTF-8 JSON，文件上限 1 MiB，最多 100 项。名称最多 40 个字符，组内名称和 ID 各自唯一。可从客户端导出后编辑，换机导入后请重新验证设备纸型、纸盒和校准。示例是仅含一个预设的扫描配置。
+
+```json
+{
+  "version": 1,
+  "kind": "scan",
+  "presets": [
+    {"id":"weekly", "name":"周测", "paperSource":"feeder", "pageSize":"A4", "dpi":300, "colorMode":"grayscale", "jpegQuality":90}
+  ]
+}
+```
+
+本机 `POST /api/v1/presets/{scan|print}/{read|replace|reset}` 使用与校准相同的访问限制。读取提交 `{}`，响应含 `revision` 和 `config`。替换提交两者，恢复默认只需提交 `revision`。旧版本写入返回 409，请刷新后重新编辑。导出只含 `config`。写入时 Agent 在同目录生成临时文件并原子替换，上一份保留为 `.bak`。若 JSON 语法损坏且备份有效，会将损坏文件留作 `.invalid` 并恢复备份。版本或字段不受支持时拒绝加载，请修正文件后刷新。手动编辑数据目录前请先停止 Agent，避免与客户端写入冲突。
+
 #### 只读队列与兼容性
 
 过滤 `d.discoveryOnly` 后，用户选择只读队列时可按需调用 `client.capabilities(d.deviceId)` 展示 `printPaperSizes`（优先按 `printPaperSizes.sources` 分组），不要因为存在纸型就开放提交。对于绑定了 IPP/IPPS URI 或可通过 WSD 端口 UUID 定位局域网地址的队列，Agent 会只读查询 IPP `Get-Printer-Attributes`。

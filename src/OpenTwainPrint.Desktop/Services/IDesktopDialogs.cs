@@ -7,5 +7,7 @@ public interface IDesktopDialogs
     Task<IReadOnlyList<string>> PickPrintFilesAsync();
     Task<string?> PickSaveJpegAsync(string suggestedName);
     Task<string?> PickSavePngAsync(string suggestedName);
+    Task<string?> PickPresetFileAsync() => Task.FromResult<string?>(null);
+    Task<string?> SavePresetFileAsync(string name) => Task.FromResult<string?>(null);
     Task<string?> PickSavePdfAsync(string suggestedName);
 }

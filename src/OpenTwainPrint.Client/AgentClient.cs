@@ -1,6 +1,13 @@
 namespace OpenTwainPrint.Client;
 
-public sealed class AgentClient : IAgentClient, IDisposable
+public sealed record CalibrationDto(bool Found, double X, double Y);
+
+public interface ICalibrationClient
+{
+    Task<CalibrationDto> CalibrationAsync(string action, PrintOptions options, CancellationToken token);
+}
+
+public sealed class AgentClient : IAgentClient, ICalibrationClient, IPresetClient, IDisposable
 {
     private readonly HttpClient _httpClient;
     private readonly AgentHttp _http;
@@ -94,6 +101,12 @@ public sealed class AgentClient : IAgentClient, IDisposable
 
     public Task<JobDto> ResumePrintAsync(string jobId, CancellationToken cancellationToken = default) =>
         _http.ResumePrintAsync(jobId, cancellationToken);
+
+    public Task<PresetSnapshotDto> PresetsAsync(string kind, string action, string? revision, object? config, CancellationToken token) =>
+        _http.PresetsAsync(kind, action, revision, config, token);
+
+    public Task<CalibrationDto> CalibrationAsync(string action, PrintOptions options, CancellationToken token) =>
+        _http.CalibrationAsync(action, options, token);
 
     public IDisposable Watch(Action<JobEvent> onEvent, Action<WatchState> onState)
     {

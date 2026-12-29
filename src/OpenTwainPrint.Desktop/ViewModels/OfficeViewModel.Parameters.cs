@@ -45,8 +45,8 @@ public sealed partial class OfficeViewModel
         int.TryParse(key.AsSpan(7), out var index) ? Capabilities?.PrintPaperSizes?.CustomRanges.ElementAtOrDefault(index) : null;
     public string PrintRangeHint => PrintRange is { } r
         ? $"宽 {r.MinWidthMm ?? 0}–{r.MaxWidthMm} mm · 高 {r.MinHeightMm ?? 0}–{r.MaxHeightMm} mm" : "";
-    partial void OnPrintWidthChanged(decimal value) => QueuePrintPreview();
-    partial void OnPrintHeightChanged(decimal value) => QueuePrintPreview();
+    partial void OnPrintWidthChanged(decimal value) { ResetCalibration(); QueuePrintPreview(); }
+    partial void OnPrintHeightChanged(decimal value) { ResetCalibration(); QueuePrintPreview(); }
 
     private static bool Fits(decimal raw, double? min, double max, double? step)
     {
@@ -74,7 +74,8 @@ public sealed partial class OfficeViewModel
 
     partial void OnScanWidthChanged(decimal value) => RefreshScanParameters();
     partial void OnScanHeightChanged(decimal value) => RefreshScanParameters();
-    partial void OnOffsetXChanged(decimal value) => SyncBindables();
-    partial void OnOffsetYChanged(decimal value) => SyncBindables();
-    partial void OnSelectedEdgeChanged(ChoiceOption? value) => SyncBindables();
+    partial void OnOffsetXChanged(decimal value) { CalibrationMessage = ""; SyncBindables(); }
+    partial void OnOffsetYChanged(decimal value) { CalibrationMessage = ""; SyncBindables(); }
+    partial void OnSelectedEdgeChanged(ChoiceOption? value) { ResetCalibration(); SyncBindables(); }
+    partial void OnPaperTrayChanged(string? value) => ResetCalibration();
 }

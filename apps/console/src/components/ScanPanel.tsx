@@ -15,6 +15,7 @@ import {
   scanSubmitBlockedReason,
   supportsJpegScan,
 } from "../lib/deviceOptions";
+import { PresetBar, type PresetValues } from "./PresetBar";
 import { pickOption } from "../lib/selectValue";
 
 export type ScanFormState = {
@@ -87,6 +88,30 @@ export const ScanPanel: Component<{
   const setPages = (n: number) =>
     props.onChange({ mockPages: clampPages(n) });
 
+  function capturePreset(): PresetValues | undefined {
+    const o = scanOptionsFromForm(props.form, caps()?.maxPages, {caps:caps(), mockDevice:isMockDevice()});
+    if (!o || !o.pageSize || typeof o.pageSize === "string") return;
+    const {paperSource, dpi, colorMode, jpegQuality, pageLimit, brightness, contrast, autoDeskew, autoCrop, skipBlankPages} = o;
+    const size = "widthMm" in o.pageSize ? {widthMm:o.pageSize.widthMm, heightMm:o.pageSize.heightMm} : {pageSize:o.pageSize.name};
+    return {...size, paperSource, dpi, colorMode, jpegQuality, pageLimit, brightness, contrast, autoDeskew, autoCrop, skipBlankPages};
+  }
+  function applyPreset(p: PresetValues) {
+    const c = caps();
+    if (!c || scanSubmitBlockedReason(c, isMockDevice(), p.paperSource)) return false;
+    const a = scanChoices(c, isMockDevice(), p.paperSource);
+    const i = a.ranges.findIndex(r => fitsRange(r, p.widthMm!, p.heightMm!));
+    const s = c.scanControls;
+    if (a.paperSource !== p.paperSource || !a.dpi.includes(p.dpi!) || !a.colorModes.includes(p.colorMode!) ||
+        (p.pageSize ? !a.pageSizes.includes(p.pageSize) : i < 0) ||
+        (p.pageLimit && (!s || p.pageLimit > s.pageLimit.max)) || (p.brightness && !s?.brightness) ||
+        (p.contrast && !s?.contrast) || (p.autoCrop && !s?.autoCrop) || (p.autoDeskew && !s?.autoDeskew) ||
+        (p.skipBlankPages && !s?.skipBlankPages)) return false;
+    props.onChange({paper:p.pageSize ?? `custom:${i}`, paperSource:p.paperSource, dpi:p.dpi!, colorMode:p.colorMode,
+      jpegQuality:p.jpegQuality!, width:p.widthMm, height:p.heightMm, pageLimit:p.pageLimit ?? 0,
+      brightness:p.brightness ?? 0, contrast:p.contrast ?? 0, autoDeskew:!!p.autoDeskew,
+      autoCrop:!!p.autoCrop, skipBlankPages:!!p.skipBlankPages});
+    return true;
+  }
   const controls = () => caps()?.scanControls;
   const sizeKey = () => choices() && selectedSize(props.form, choices()!);
   const range = () => choices()?.ranges[Number(sizeKey()?.split(":")[1])];
@@ -98,6 +123,7 @@ export const ScanPanel: Component<{
         when={props.c.capabilities()}
         fallback={<p class="ctl-hint">请先刷新设备后再配置扫描。</p>}
       >
+        <PresetBar kind="scan" disabled={props.disabled} capture={capturePreset} apply={applyPreset}/>
         <Show when={scanBlockReason()}>
           {(reason) => (
             <p class="ctl-err" role="alert">

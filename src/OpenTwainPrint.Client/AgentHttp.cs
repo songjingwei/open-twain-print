@@ -94,6 +94,30 @@ internal sealed class AgentHttp(HttpClient http)
         return WithKind(row, JobKinds.Print);
     }
 
+    public async Task<PresetSnapshotDto> PresetsAsync(string kind, string action, string? revision, object? config, CancellationToken token)
+    {
+        if (kind is not ("scan" or "print") || action is not ("read" or "replace" or "reset"))
+            throw new ArgumentException("Invalid preset request.");
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{Loopback.ApiPrefix}/presets/{kind}/{action}")
+        {
+            Content = JsonContent.Create(new { revision, config }, options: ClientJson.Options),
+        };
+        request.Headers.Add("X-OTP-Local", "1");
+        return await ReadAsync<PresetSnapshotDto>(request, token).ConfigureAwait(false);
+    }
+
+    public async Task<CalibrationDto> CalibrationAsync(string action, PrintOptions options, CancellationToken token)
+    {
+        if (action is not ("read" or "save" or "delete")) throw new ArgumentException(nameof(action));
+        var (deviceId, payload) = NormalizePrint(options);
+        using var request = new HttpRequestMessage(HttpMethod.Post, Loopback.ApiPrefix + "/print/calibrations/" + action)
+        {
+            Content = JsonContent.Create(new { deviceId, options = payload }, options: ClientJson.Options),
+        };
+        request.Headers.Add("X-OTP-Local", "1");
+        return await ReadAsync<CalibrationDto>(request, token).ConfigureAwait(false);
+    }
+
     public async Task<JobDto> ResumePrintAsync(string jobId, CancellationToken token)
     {
         var row = await ReadAsync<JobDto>(new HttpRequestMessage(

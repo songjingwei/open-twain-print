@@ -125,6 +125,18 @@ public sealed class AvaloniaDialogs(Window owner) : IDesktopDialogs
         return files.Select(f => f.TryGetLocalPath()).Where(p => !string.IsNullOrEmpty(p)).Cast<string>().ToArray();
     }
 
+    public async Task<string?> PickPresetFileAsync()
+    {
+        var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "导入预设", AllowMultiple = false,
+            FileTypeFilter = [new FilePickerFileType("JSON") { Patterns = ["*.json"] }]
+        });
+        return files.FirstOrDefault()?.TryGetLocalPath();
+    }
+
+    public Task<string?> SavePresetFileAsync(string name) => SaveAsync("导出预设", name, "json", "JSON", ["*.json"]);
+
     public Task<string?> PickSaveJpegAsync(string suggestedName) =>
         SaveAsync("保存当前扫描页 JPG", suggestedName, "jpg", "JPEG", ["*.jpg", "*.jpeg"]);
 

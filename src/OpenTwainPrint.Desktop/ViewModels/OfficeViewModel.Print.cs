@@ -63,6 +63,7 @@ public sealed partial class OfficeViewModel
                 });
                 if (!IsPrintTab || lifetime != _printLifetime || _disposed)
                     return;
+                ResetCalibration();
                 _suspendPrintPreview = true;
                 try
                 {
@@ -351,6 +352,7 @@ public sealed partial class OfficeViewModel
 
     partial void OnDuplexChanged(bool value)
     {
+        ResetCalibration();
         OnPropertyChanged(nameof(ShowEdge));
         SyncBindables();
     }
@@ -363,11 +365,12 @@ public sealed partial class OfficeViewModel
         ShowCustomRange = value?.Value == "custom";
         QueuePrintPreview();
     }
-    partial void OnSelectedOrientationChanged(ChoiceOption? value) => QueuePrintPreview();
-    partial void OnSelectedNUpChanged(ChoiceOption? value) => QueuePrintPreview();
-    partial void OnSelectedScalingChanged(ChoiceOption? value) => QueuePrintPreview();
+    partial void OnSelectedOrientationChanged(ChoiceOption? value) { ResetCalibration(); QueuePrintPreview(); }
+    partial void OnSelectedNUpChanged(ChoiceOption? value) { ResetCalibration(); QueuePrintPreview(); }
+    partial void OnSelectedScalingChanged(ChoiceOption? value) { ResetCalibration(); QueuePrintPreview(); }
     partial void OnSelectedPrintSizeChanged(ChoiceOption? value)
     {
+        ResetCalibration();
         OnPropertyChanged(nameof(ShowCustomPrint));
         OnPropertyChanged(nameof(PrintRangeHint));
         if (!_applyingChoices && IsPrintTab && SelectedDevice is { } device && value is not null && PrintSizeChoices.Contains(value))

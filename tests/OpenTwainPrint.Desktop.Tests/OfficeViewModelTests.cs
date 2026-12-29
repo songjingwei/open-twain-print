@@ -270,8 +270,44 @@ public sealed class OfficeViewModelTests
         private Task<string?> SavePath(string name) => Task.FromResult(SaveDirectory is null ? null : Path.Combine(SaveDirectory, name));
     }
 
-    private sealed class TestAgent : IAgentClient
+    [Fact]
+    public async Task PresetsApplyOnlySupportedChoicesAndResetCalibrationWhenPathChanges()
     {
+        var agent = new TestAgent();
+        await using var vm = new OfficeViewModel(agent, new TestDialogs());
+        await vm.RefreshDevicesCommand.ExecuteAsync(null);
+        vm.SelectedDevice = vm.Devices.Single(d => d.DeviceId == "combined");
+        vm.SelectedScanSize = vm.ScanSizeChoices.Single(s => s.Value == "A5");
+        vm.SelectedPreset = vm.PresetChoices.Single(p => p.Value == "exam");
+        vm.ApplyPresetCommand.Execute(null);
+        Assert.Contains("不支持", vm.PresetMessage);
+        Assert.Equal("A5", vm.SelectedScanSize.Value);
+        vm.SelectedPreset = vm.PresetChoices.Single(p => p.Value == "homework");
+        vm.ApplyPresetCommand.Execute(null);
+        Assert.Equal("A4", vm.SelectedScanSize.Value);
+        Assert.Equal(90, vm.JpegQuality);
+        vm.ShowPrintCommand.Execute(null);
+        vm.SelectedDevice = vm.Devices.Single(d => d.DeviceId == "combined");
+        vm.ApplyPresetCommand.Execute(null);
+        Assert.Equal("none", vm.SelectedScaling?.Value);
+        Assert.True(vm.Color);
+        Assert.False(vm.Duplex);
+        await vm.CalibrationCommand.ExecuteAsync("read");
+        Assert.Equal(-1.2m, vm.OffsetX);
+        vm.Duplex = true;
+        Assert.Equal(0m, vm.OffsetX);
+        Assert.Null(agent.Printed);
+    }
+
+    private sealed class TestAgent : IAgentClient, ICalibrationClient, IPresetClient
+    {
+        public Task<PresetSnapshotDto> PresetsAsync(string kind, string action, string? revision, object? config, CancellationToken token) =>
+            Task.FromResult(new PresetSnapshotDto("1", new(1, kind, kind == "scan" ?
+                [new("homework", "作业", "feeder", "A4", Dpi:300, ColorMode:"grayscale", JpegQuality:90),
+                 new("exam", "试卷", "duplex", "A3", Dpi:300, ColorMode:"grayscale", JpegQuality:90)] :
+                [new("red", "套印", Copies:1, Duplex:false, Color:true, Scaling:"none")])));
+        public Task<CalibrationDto> CalibrationAsync(string action, PrintOptions options, CancellationToken token) =>
+            Task.FromResult(new CalibrationDto(true, -1.2, 0.8));
         public Task<IReadOnlyList<DeviceDto>> DiscoverAsync(CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<DeviceDto>>([
                 new() { DeviceId = "combined", Name = "Combined", Status = "online", CanScan = true, CanPrint = true },

@@ -541,6 +541,7 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
         CapabilitiesReady = false;
         Capabilities = null;
         _capabilitiesDeviceId = device?.DeviceId;
+        ShowLibrary(null);
         DpiChoices.Clear();
         ColorChoices.Clear();
         SourceChoices.Clear();
@@ -589,6 +590,7 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
             }
             CapabilitiesReady = true;
             SyncBindables();
+            await ManagePresetsAsync("read");
         }
         catch (Exception ex)
         {
