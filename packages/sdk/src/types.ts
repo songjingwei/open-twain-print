@@ -9,6 +9,21 @@ export type JobStatus =
   | "failed"
   | "unknown";
 
+export type JobProgressStage =
+  | "scanning"
+  | "rendering"
+  | "spooling"
+  | "submitting"
+  | "submitted"
+  | (string & {});
+
+export interface JobProgress {
+  stage: JobProgressStage;
+  current: number;
+  /** Unknown totals are JSON `null` (or omitted by old Agents); do not treat as 0 or invent a percent. */
+  total?: number | null;
+}
+
 export interface Job {
   jobId: string;
   kind: Kind;
@@ -19,6 +34,7 @@ export interface Job {
   createdAt: string;
   /** Present on failed, paused, or unknown outcomes; cleared after successful resume. */
   errorCode?: string | null;
+  progress?: JobProgress | null;
 }
 
 export interface Page {
@@ -47,6 +63,33 @@ export type ScannerProtocol = "twain" | "wia" | "escl";
 export type ScanColorMode = "grayscale" | "color" | "blackWhite";
 export type ScanPaperSource = "feeder" | "flatbed" | "duplex";
 
+export interface DeviceTrayTelemetry {
+  id: string;
+  name: string;
+  hasPaper: boolean | null;
+  level?: number | null;
+  capacity?: number | null;
+}
+
+export interface DeviceSupplyTelemetry {
+  name: string;
+  percent: number | null;
+}
+
+export interface DeviceTelemetry {
+  observedAt: string;
+  source: string;
+  live: boolean;
+  reasons: string[];
+  queueDepth?: number | null;
+  localQueueDepth?: number | null;
+  feederHasPaper?: boolean | null;
+  /** IPP printer-is-accepting-jobs; null when the Agent did not observe it. */
+  acceptingJobs?: boolean | null;
+  trays: DeviceTrayTelemetry[];
+  supplies: DeviceSupplyTelemetry[];
+}
+
 export interface Device {
   deviceId: string;
   name: string;
@@ -63,6 +106,7 @@ export interface Device {
   driverName?: string;
   /** Visible in device discovery but cannot execute jobs. */
   discoveryOnly?: boolean;
+  telemetry?: DeviceTelemetry | null;
 }
 
 export interface PaperSizeInfo extends PrintMediaSize {

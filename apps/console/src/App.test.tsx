@@ -249,3 +249,54 @@ it("defaults to the office home and keeps print form mounted when opening jobs",
     dispose();
   }
 });
+
+it("keeps job progress next to jam, out-of-paper and resume actions", () => {
+  window.location.hash = "";
+  const mock = { deviceId: "mock-printer", name: "Mock printer", status: "online", mock: true, canPrint: true, canScan: true };
+  const failed: Job = {
+    jobId: "s-jam", kind: "scan", deviceId: mock.deviceId, status: "failed", pageCount: 3,
+    revision: 4, createdAt: "2026-01-02T00:00:00Z", errorCode: "device.paperJam",
+    progress: { stage: "scanning", current: 3, total: null },
+  };
+  const paused: Job = {
+    jobId: "p-pause", kind: "print", deviceId: mock.deviceId, status: "paused", pageCount: 1,
+    revision: 3, createdAt: "2026-01-02T00:01:00Z", errorCode: "device.outOfPaper",
+    progress: { stage: "spooling", current: 1, total: 4 },
+  };
+  const unknown: Job = {
+    ...paused, jobId: "p-unknown", status: "unknown", errorCode: "print.outcomeUnknown",
+    progress: { stage: "submitting", current: 0, total: null },
+  };
+  const resumePrint = vi.fn();
+  vi.mocked(useConsole).mockReturnValue({
+    mode: () => "print", setMode: vi.fn(),
+    device: () => mock, devices: () => [mock], availableDevices: () => [mock],
+    selectDevice: vi.fn(), refreshingDevices: () => false,
+    serviceOk: () => true, serviceMode: () => "mock", wsState: () => "connected",
+    busy: () => null, error: () => null, lastRefreshAt: () => null,
+    capabilities: () => null, selectedScanJobId: () => null,
+    pages: () => [], previewUrls: () => ({}), resumePrint, cancelJob: vi.fn(), deleteJob: vi.fn(),
+    scanJobs: () => [failed], printJobs: () => [paused, unknown],
+  } as unknown as ConsoleStore);
+
+  const dispose = render(() => <App />, document.body);
+  try {
+    expect(document.querySelector(".ofc-progress")?.textContent).toBe("打印已暂停 · 已送队列 1/4 页 · 缺纸");
+    document.querySelectorAll<HTMLButtonElement>(".ofc-navBtn")[2]!.click();
+    const rows = [...document.querySelectorAll(".jh-row")];
+    const scan = rows.find((row) => row.textContent?.includes("已扫描 3 面"));
+    expect(scan?.textContent).toContain("卡纸");
+    expect(scan?.textContent).toContain("删除");
+    const print = rows.find((row) => row.textContent?.includes("已送队列 1/4 页"));
+    expect(print?.textContent).toContain("缺纸");
+    const resume = [...print!.querySelectorAll("button")].find((button) => button.textContent?.includes("补纸继续"));
+    expect(resume).toBeDefined();
+    resume!.click();
+    expect(resumePrint).toHaveBeenCalledExactlyOnceWith(paused.jobId);
+    const unknownRow = rows.find((row) => row.textContent?.includes("正在提交（页数未知）"));
+    expect(unknownRow?.textContent).toContain("请勿重复提交");
+    expect(unknownRow?.textContent).not.toContain("补纸继续");
+  } finally {
+    dispose();
+  }
+});

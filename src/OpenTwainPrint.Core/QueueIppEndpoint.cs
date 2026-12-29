@@ -65,4 +65,30 @@ internal static class QueueIppEndpoint
             return null;
         }
     }
+
+    public static async Task<DeviceLiveSnapshot?> QueryTelemetryAsync(string? port, string[]? trayIds, CancellationToken token)
+    {
+        try
+        {
+            if (Resolve(port) is not { } printer) return null;
+            var target = new UriBuilder(printer)
+            {
+                Scheme = printer.Scheme == "ipps" ? "https" : "http",
+                Port = printer.Port == -1 ? 631 : printer.Port
+            };
+            using var body = new ByteArrayContent(IppAttributes.GetPrinterAttributes(printer, IppPrinterTelemetry.RequestedAttributes));
+            body.Headers.ContentType = new MediaTypeHeaderValue("application/ipp");
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(2));
+            using var response = await Client.PostAsync(target.Uri, body, timeout.Token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode || !string.Equals(response.Content.Headers.ContentType?.MediaType,
+                "application/ipp", StringComparison.OrdinalIgnoreCase)) return null;
+            return IppPrinterTelemetry.Parse(await response.Content.ReadAsByteArrayAsync(timeout.Token).ConfigureAwait(false), trayIds);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException or
+            UnauthorizedAccessException or System.Security.SecurityException or ArgumentException or FormatException)
+        {
+            return null;
+        }
+    }
 }

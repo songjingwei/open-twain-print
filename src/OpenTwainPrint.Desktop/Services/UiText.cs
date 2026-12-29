@@ -25,19 +25,24 @@ public static class UiText
         _ => state.ToString(),
     };
 
-    public static string Protocol(string? value) => value switch
+    public static string Protocol(string? value) => value?.ToLowerInvariant() switch
     {
         "grayscale" => "灰度",
         "color" => "彩色",
-        "blackWhite" => "黑白",
+        "blackwhite" => "黑白",
         "feeder" => "自动进纸",
         "flatbed" => "平板",
         "duplex" => "双面进纸",
         "twain" => "TWAIN",
         "wia" => "WIA",
         "escl" => "eSCL",
-        "byPassTray" => "手送纸盒",
+        "ipp" => "IPP",
+        "bypasstray" => "手送纸盒",
         "online" => "在线",
+        "idle" => "空闲",
+        "loaded" => "就绪",
+        "processing" => "处理中",
+        "stopped" => "已停止",
         "offline" => "离线",
         "busy" => "忙碌",
         "paused" => "已暂停",
@@ -59,7 +64,7 @@ public static class UiText
         if (value.ToLowerInvariant().Replace(" ", "").Replace("-", "").Replace("_", "") is
             "auto" or "autoselect" or "automaticallyselect" or "automatic" or "automaticselection" or "自动选择" or "自动选纸" or "自动选择纸盒" or "自動選擇") return "自动";
         if (value.Equals("default", StringComparison.OrdinalIgnoreCase)) return "自动（跟随驱动）";
-        if (value is "Manual Paper Feed" or "Manual" or "ManualFeed") return "手动送纸";
+        if (value.ToLowerInvariant() is "manual paper feed" or "manual" or "manualfeed" or "stack bypass" or "stack-bypass") return "手动送纸";
         if (value == "BypassTray") return "手送纸盒";
         var number = System.Text.RegularExpressions.Regex.Match(value, @"^(?:tray|drawer)[ -]?(\d+)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         if (number.Success) return $"纸盒 {number.Groups[1].Value}";

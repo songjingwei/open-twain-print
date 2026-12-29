@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Text.Json;
+using Microsoft.Data.Sqlite;
 
 namespace OpenTwainPrint.Core;
 
@@ -16,6 +18,7 @@ public sealed class JobService
         public CancellationTokenSource Cancellation { get; } = cancellation;
         public bool HandingOffToPrinter { get; set; }
         public TaskCompletionSource? PauseResume { get; set; }
+        public MockDeviceState? Mock { get; set; }
     }
 
     public JobService(string dataDirectory, IDeviceProvider? devices = null)
@@ -195,6 +198,7 @@ public sealed class JobService
 
             resumeSignal = signal;
             execution.PauseResume = null;
+            execution.Mock?.Start();
             resumed = job;
         }
 
@@ -401,7 +405,7 @@ public sealed class JobService
 
             try
             {
-                await ExecuteJobAsync(pending, execution.Cancellation.Token, hostToken).ConfigureAwait(false);
+                await ExecuteJobAsync(pending, execution, hostToken).ConfigureAwait(false);
             }
             catch (Exception)
             {
@@ -414,6 +418,7 @@ public sealed class JobService
                     _activeJobs.Remove(pending.JobId);
                 }
 
+                execution.Mock?.Finish();
                 execution.Cancellation.Dispose();
             }
         }
@@ -427,8 +432,9 @@ public sealed class JobService
         }
     }
 
-    private async Task ExecuteJobAsync(PendingJob pending, CancellationToken token, CancellationToken hostToken)
+    private async Task ExecuteJobAsync(PendingJob pending, ActiveExecution execution, CancellationToken hostToken)
     {
+        var token = execution.Cancellation.Token;
         if (_repository.GetJobStatus(pending.JobId) != JobStatuses.Running)
         {
             return;
@@ -446,11 +452,11 @@ public sealed class JobService
 
             if (pending.Kind == JobKinds.Scan)
             {
-                await ExecuteScanAsync(pending, token).ConfigureAwait(false);
+                await ExecuteScanAsync(pending, execution, token).ConfigureAwait(false);
             }
             else
             {
-                await ExecutePrintAsync(pending, token).ConfigureAwait(false);
+                await ExecutePrintAsync(pending, execution, token).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (hostToken.IsCancellationRequested)
@@ -463,6 +469,7 @@ public sealed class JobService
         }
         catch (JobException ex)
         {
+            execution.Mock?.Fault(ex.Code);
             ApplyExecutionFault(pending, ex.Code);
         }
         catch (Exception)
@@ -503,13 +510,15 @@ public sealed class JobService
         }
     }
 
-    private async Task ExecuteScanAsync(PendingJob pending, CancellationToken token)
+    private async Task ExecuteScanAsync(PendingJob pending, ActiveExecution execution, CancellationToken token)
     {
         var job = _repository.GetJobById(pending.JobId)
             ?? throw new InvalidOperationException("Pending scan job disappeared.");
         var device = _devices.Find(job.DeviceId)
             ?? throw new JobException(409, JobErrorCodes.DeviceOffline, "The scanner is unavailable.");
         EnsureExecutable(device);
+        execution.Mock = device.MockState;
+        execution.Mock?.Start();
         var scanner = device.Scanner
             ?? throw new InvalidOperationException("Device scanner is not available.");
 
@@ -532,12 +541,12 @@ public sealed class JobService
             var pagePath = SafePaths.PageFilePath(_dataDirectory, pending.JobId, pageId);
             await File.WriteAllBytesAsync(pagePath, jpeg, token).ConfigureAwait(false);
 
-            if (!_repository.TryRecordScanPage(pending.JobId, pageId, sequence, out var updated) || updated is null)
+            lock (_gate)
             {
-                return;
+                if (!_repository.TryRecordScanPage(pending.JobId, pageId, sequence, out var updated) || updated is null)
+                    return;
+                RaiseChanged(new JobEvent(EventTypes.ScanPageCompleted, pending.JobId, updated.Revision, pageId, sequence));
             }
-
-            RaiseChanged(new JobEvent(EventTypes.ScanPageCompleted, pending.JobId, updated.Revision, pageId, sequence));
         }
 
         if (_repository.GetJobStatus(pending.JobId) != JobStatuses.Running)
@@ -551,7 +560,7 @@ public sealed class JobService
         }
     }
 
-    private async Task ExecutePrintAsync(PendingJob pending, CancellationToken token)
+    private async Task ExecutePrintAsync(PendingJob pending, ActiveExecution execution, CancellationToken token)
     {
         var pdfPath = SafePaths.PrintPdfPath(_dataDirectory, pending.JobId);
         if (!File.Exists(pdfPath))
@@ -569,6 +578,8 @@ public sealed class JobService
         var device = _devices.Find(job.DeviceId)
             ?? throw new InvalidOperationException("Print device disappeared.");
         EnsureExecutable(device);
+        execution.Mock = device.MockState;
+        execution.Mock?.Start();
         var printer = device.Printer
             ?? throw new InvalidOperationException("Device printer is not available.");
 
@@ -584,24 +595,58 @@ public sealed class JobService
                 _activeJobs[pending.JobId].HandingOffToPrinter = true;
             }
         }
+        JobProgress? acknowledgement = null;
+        string? lastNotifiedStage = null;
+        long lastNotification = 0;
+        var mockTray = device.Mock && request.TryGetProperty("options", out var options) &&
+            options.TryGetProperty("paperTray", out var tray) && tray.ValueKind == JsonValueKind.String ? tray.GetString() : null;
+        var progress = new SynchronousProgress(value =>
+        {
+            // Store the acknowledgement with the terminal transition after the adapter returns.
+            if (value.Stage == JobProgressStages.Submitted)
+            {
+                acknowledgement = value;
+                return;
+            }
+            try
+            {
+                lock (_gate)
+                {
+                    if (_repository.UpdatePrintProgress(pending.JobId, value) is not { } revision) return;
+                    if (lastNotifiedStage == value.Stage && Stopwatch.GetElapsedTime(lastNotification) < TimeSpan.FromMilliseconds(250))
+                        return;
+                    lastNotifiedStage = value.Stage;
+                    lastNotification = Stopwatch.GetTimestamp();
+                    RaiseJobStatusChanged(JobKinds.Print, pending.JobId, revision);
+                }
+            }
+            catch (SqliteException)
+            {
+                // Progress persistence is best effort and cannot affect the printer handoff.
+            }
+        });
         await printer.PrintAsync(
             request,
             pdfPath,
-            errorCode => PausePrintAsync(pending.JobId, errorCode, token),
+            errorCode => PausePrintAsync(pending.JobId, errorCode, mockTray, token),
+            progress,
             token).ConfigureAwait(false);
 
-        if (_repository.GetJobStatus(pending.JobId) != JobStatuses.Running)
+        Job? completed;
+        try
         {
-            return;
+            var submitted = acknowledgement ?? new JobProgress(JobProgressStages.Submitted, 0, null);
+            _repository.TrySetTerminalStatus(pending.JobId, JobStatuses.Completed, null, null, out completed, submitted);
         }
-
-        if (_repository.TrySetTerminalStatus(pending.JobId, JobStatuses.Completed, null, null, out var completed) && completed is not null)
+        catch (SqliteException)
         {
-            RaiseChanged(new JobEvent(EventTypes.PrintJobStatusChanged, pending.JobId, completed.Revision));
+            throw new JobException(409, JobErrorCodes.PrintOutcomeUnknown, "Check the queue and printer output before retrying.");
         }
+        if (completed is not null)
+            RaiseJobStatusChanged(JobKinds.Print, pending.JobId, completed.Revision);
     }
 
-    private async Task PausePrintAsync(string jobId, string errorCode, CancellationToken token)
+    private async Task PausePrintAsync(string jobId, string errorCode, string? trayId, CancellationToken token)
     {
         TaskCompletionSource pauseResume;
         Job paused;
@@ -616,6 +661,7 @@ public sealed class JobService
 
             pauseResume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             execution.PauseResume = pauseResume;
+            execution.Mock?.Pause(errorCode, trayId);
             paused = job;
         }
 
@@ -701,5 +747,18 @@ public sealed class JobService
 
     private static string CreatePageId(string jobId, int sequence) => $"{jobId}-page-{sequence:D4}";
 
-    private void RaiseChanged(JobEvent jobEvent) => Changed?.Invoke(jobEvent);
+    private void RaiseChanged(JobEvent jobEvent)
+    {
+        if (Changed is not { } listeners) return;
+        foreach (Action<JobEvent> listener in listeners.GetInvocationList())
+        {
+            try { listener(jobEvent); }
+            catch (Exception) { /* Notifications do not determine the job outcome. */ }
+        }
+    }
+
+    private sealed class SynchronousProgress(Action<JobProgress> onReport) : IProgress<JobProgress>
+    {
+        public void Report(JobProgress value) => onReport(value);
+    }
 }

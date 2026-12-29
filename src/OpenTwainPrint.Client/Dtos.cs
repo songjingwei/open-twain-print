@@ -48,6 +48,15 @@ public static class JobEventTypes
     public const string PrintJobDeleted = "print.jobDeleted";
 }
 
+public sealed class JobProgressDto
+{
+    public required string Stage { get; init; }
+    public int Current { get; init; }
+    /// <summary>Unknown totals serialize as JSON <c>null</c>, matching the Agent; do not treat missing as 0.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public int? Total { get; init; }
+}
+
 public sealed class JobDto
 {
     public required string JobId { get; init; }
@@ -58,6 +67,7 @@ public sealed class JobDto
     public int PageCount { get; init; }
     public DateTimeOffset CreatedAt { get; init; }
     public string? ErrorCode { get; init; }
+    public JobProgressDto? Progress { get; init; }
 }
 
 public sealed class ScanPageDto
@@ -76,6 +86,35 @@ public sealed class JobEvent
     public DateTimeOffset? OccurredAt { get; init; }
 }
 
+public sealed class DeviceTrayTelemetryDto
+{
+    public required string Id { get; init; }
+    public required string Name { get; init; }
+    public bool? HasPaper { get; init; }
+    public double? Level { get; init; }
+    public double? Capacity { get; init; }
+}
+
+public sealed class DeviceSupplyTelemetryDto
+{
+    public required string Name { get; init; }
+    public double? Percent { get; init; }
+}
+
+public sealed class DeviceTelemetryDto
+{
+    public DateTimeOffset ObservedAt { get; init; }
+    public string Source { get; init; } = "";
+    public bool Live { get; init; }
+    public string[] Reasons { get; init; } = [];
+    public int? QueueDepth { get; init; }
+    public int? LocalQueueDepth { get; init; }
+    public bool? FeederHasPaper { get; init; }
+    public bool? AcceptingJobs { get; init; }
+    public DeviceTrayTelemetryDto[] Trays { get; init; } = [];
+    public DeviceSupplyTelemetryDto[] Supplies { get; init; } = [];
+}
+
 public sealed class DeviceDto
 {
     public required string DeviceId { get; init; }
@@ -90,6 +129,7 @@ public sealed class DeviceDto
     public string? Model { get; init; }
     public string? DriverName { get; init; }
     public bool? DiscoveryOnly { get; init; }
+    public DeviceTelemetryDto? Telemetry { get; init; }
 }
 
 public sealed class PaperSizeInfo

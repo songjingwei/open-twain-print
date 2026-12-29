@@ -80,5 +80,6 @@ describe("jobStatusDetail", () => {
       }),
     ).toBe("缺纸");
   });
+
 });
 

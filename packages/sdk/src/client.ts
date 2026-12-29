@@ -37,6 +37,7 @@ export interface OtpClient {
   devices(): ReturnType<ReturnType<typeof createHttp>["devices"]>;
   discover(): ReturnType<ReturnType<typeof createHttp>["discover"]>;
   capabilities(deviceId: string): ReturnType<ReturnType<typeof createHttp>["capabilities"]>;
+  deviceStatus(deviceId: string): ReturnType<ReturnType<typeof createHttp>["deviceStatus"]>;
   jobs(kind: Kind): ReturnType<ReturnType<typeof createHttp>["jobs"]>;
   job(kind: Kind, jobId: string): ReturnType<ReturnType<typeof createHttp>["job"]>;
   pages(jobId: string): ReturnType<ReturnType<typeof createHttp>["pages"]>;
@@ -86,6 +87,7 @@ export function createClient(options: ClientOptions = {}): OtpClient {
     devices: () => http.devices(),
     discover: () => http.discover(),
     capabilities: (deviceId) => http.capabilities(deviceId),
+    deviceStatus: (deviceId) => http.deviceStatus(deviceId),
     jobs: (kind) => http.jobs(kind),
     job: (kind, jobId) => http.job(kind, jobId),
     pages: (jobId) => http.pages(jobId),

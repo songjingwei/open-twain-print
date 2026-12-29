@@ -39,17 +39,29 @@ public sealed class MockDeviceProvider : IDeviceProvider
 
         _devices = [
             new(DefaultDeviceId, "模拟复合机", "online", true, capabilities,
-                scanner, printer, ConnectionType: "virtual"),
+                scanner, printer, ConnectionType: "virtual")
+            {
+                MockState = new MockDeviceState(FeederHasPaper: true, AcceptingJobs: true,
+                    Trays: [new("tray-1", "Tray 1", true, 200, 550), new("byPassTray", "Bypass", true, null, 100)],
+                    Supplies: [new("Black", 80)], QueueDepth: 0)
+            },
             new(ScannerId, "模拟 ADF 扫描仪", "online", true,
                 capabilities with { PaperTrays = [], MockPrintScenarios = null, PrintOptions = null, PrintPaperSizes = null },
-                scanner, null, ConnectionType: "virtual"),
+                scanner, null, ConnectionType: "virtual")
+            {
+                MockState = new MockDeviceState(FeederHasPaper: true)
+            },
             new(PrinterId, "模拟彩色打印机", "online", true,
                 capabilities with
                 {
                     Dpi = [], ColorModes = [], PaperSources = [], PageSizes = [], Formats = [],
                     MaxPages = 0, ScanControls = null, MockScanScenarios = null, JpegQualityRange = null, ScanSources = null, ScanPaperSizes = null,
                 },
-                null, printer, ConnectionType: "virtual"),
+                null, printer, ConnectionType: "virtual")
+            {
+                MockState = new MockDeviceState(AcceptingJobs: true,
+                    Trays: [new("tray-1", "Tray 1", true, 100, 550)], Supplies: [new("Cyan", null)], QueueDepth: 0)
+            },
         ];
     }
 
@@ -98,10 +110,14 @@ internal sealed class MockPrinterAdapter(DeviceCapabilities capabilities) : IPri
 {
     public void Validate(JsonElement request) => _ = RequestValidation.GetPrintOptions(request, capabilities);
 
+    public Task PrintAsync(JsonElement request, string pdfPath, Func<string, Task> pauseAsync, CancellationToken cancellationToken) =>
+        PrintAsync(request, pdfPath, pauseAsync, NullProgress.Instance, cancellationToken);
+
     public async Task PrintAsync(
         JsonElement request,
         string pdfPath,
         Func<string, Task> pauseAsync,
+        IProgress<JobProgress> progress,
         CancellationToken cancellationToken)
     {
         _ = pdfPath;
@@ -116,10 +132,12 @@ internal sealed class MockPrinterAdapter(DeviceCapabilities capabilities) : IPri
             throw new JobException(409, JobErrorCodes.PrintOutcomeUnknown, "Mock print outcome is unknown.");
         }
 
+        progress.Report(new(JobProgressStages.Submitting, 0, null));
         await Task.Delay(30 * options.Copies, cancellationToken).ConfigureAwait(false);
         if (options.MockScenario is "outOfPaper")
         {
             await pauseAsync(JobErrorCodes.DeviceOutOfPaper).ConfigureAwait(false);
         }
+        progress.Report(new(JobProgressStages.Submitted, 0, null));
     }
 }

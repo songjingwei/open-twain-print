@@ -34,10 +34,19 @@ public sealed class AgentClientMockAgentTests
             Assert.Equal("A4", options.GetProperty("pageSize").GetProperty("name").GetString());
         }
 
+        var status = await client.GetDeviceStatusAsync("mock-01");
+        Assert.Equal("idle", status.Status);
+        Assert.True(status.Telemetry?.AcceptingJobs);
+        Assert.Equal(0, status.Telemetry?.LocalQueueDepth);
+        Assert.True(status.Telemetry?.Trays[0].HasPaper);
+        Assert.Equal(200, status.Telemetry?.Trays[0].Level);
+
         var listed = await client.ListJobsAsync(JobKind.Scan);
         Assert.Equal("scan", listed[0].Kind);
         var job = await client.GetJobAsync(JobKind.Scan, "scan-1");
         Assert.Equal("completed", job.Status);
+        Assert.Equal("scanning", job.Progress?.Stage);
+        Assert.Null(job.Progress?.Total);
         var pages = await client.GetPagesAsync("scan-1");
         Assert.Equal("scan-1-page-0001", pages[0].PageId);
         var jpeg = await client.GetPageAsync("scan-1", "scan-1-page-0001");

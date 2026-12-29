@@ -94,6 +94,12 @@ internal sealed class MockAgentServer : IAsyncDisposable
                 return;
             }
 
+            if (path == "/api/v1/devices/mock-01/status" && method == "GET")
+            {
+                await WriteJson(ctx, 200, """{"deviceId":"mock-01","name":"Mock","status":"idle","mock":true,"canScan":true,"canPrint":true,"telemetry":{"observedAt":"2026-01-01T00:00:00.000Z","source":"ipp","live":true,"reasons":["media-empty-report"],"queueDepth":1,"localQueueDepth":0,"feederHasPaper":true,"acceptingJobs":true,"trays":[{"id":"byPassTray","name":"BypassTray","hasPaper":true,"level":200,"capacity":100}],"supplies":[{"name":"Black","percent":80}]}}""");
+                return;
+            }
+
             if (path == "/api/v1/devices/mock-01/capabilities" && method == "GET")
             {
                 await WriteJson(ctx, 200, """{"dpi":[300],"colorModes":["grayscale"],"paperSources":["feeder"],"pageSizes":["A4"],"formats":["jpeg"],"paperTrays":["byPassTray"],"maxPages":50}""");
@@ -118,7 +124,7 @@ internal sealed class MockAgentServer : IAsyncDisposable
 
             if (path == "/api/v1/scan/jobs/scan-1" && method == "GET")
             {
-                await WriteJson(ctx, 200, """{"jobId":"scan-1","deviceId":"mock-01","status":"completed","revision":4,"pageCount":1,"createdAt":"2026-03-22T08:00:00.000Z"}""");
+                await WriteJson(ctx, 200, """{"jobId":"scan-1","deviceId":"mock-01","status":"completed","revision":4,"pageCount":1,"createdAt":"2026-03-22T08:00:00.000Z","progress":{"stage":"scanning","current":1,"total":null}}""");
                 return;
             }
 

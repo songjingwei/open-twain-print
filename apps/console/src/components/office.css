@@ -205,6 +205,11 @@
   color: #255ddd;
 }
 
+.ofc-device .otp-tel {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
 .ofc-refresh {
   flex-shrink: 0;
   display: inline-flex;

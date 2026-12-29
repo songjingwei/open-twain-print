@@ -21,7 +21,11 @@ public static class JobProgress
 
     public static string Format(JobRow row)
     {
-        var pages = row.Job.PageCount > 0 ? $" · 已处理 {row.Job.PageCount} 页" : "";
-        return $"{row.KindLabel}{row.StatusLabel}{pages}";
+        var extra = DeviceStatusText.JobProgressLine(row.Job);
+        var error = DeviceStatusText.JobErrorLabel(row.Job);
+        var parts = new List<string> { $"{row.KindLabel}{row.StatusLabel}" };
+        if (!string.IsNullOrEmpty(extra)) parts.Add(extra);
+        if (!string.IsNullOrEmpty(error)) parts.Add(error);
+        return string.Join(" · ", parts);
     }
 }

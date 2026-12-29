@@ -44,6 +44,7 @@ builder.Services.AddSingleton(sp =>
         logger.LogWarning(error, "Device discovery failed for {Provider}", provider.GetType().Name), seed);
 });
 builder.Services.AddSingleton(sp => new JobService(options.DataDirectory, sp.GetRequiredService<DeviceCatalog>()));
+builder.Services.AddSingleton<DeviceTelemetryQuery>();
 builder.Services.AddSingleton<EventsHub>();
 builder.Services.AddHostedService<JobWorkerHostedService>();
 builder.Services.AddWebSockets(_ => { });
@@ -106,13 +107,17 @@ deviceApi.MapGet("/{deviceId}/capabilities", async (string deviceId, DeviceCatal
     return Results.Json(DeviceMapping.ToCapabilities(caps), OtpJsonContext.Default.CapabilitiesDto);
 });
 
-deviceApi.MapGet("/{deviceId}/status", (string deviceId, DeviceCatalog devices) =>
-    devices.Find(deviceId) is not { } device
-        ? Results.Json(
+deviceApi.MapGet("/{deviceId}/status", async (string deviceId, DeviceCatalog devices, DeviceTelemetryQuery telemetry,
+    CancellationToken token) =>
+{
+    if (devices.Find(deviceId) is not { } device)
+        return Results.Json(
             new ErrorEnvelope(new ErrorBody("device.notFound", "Device was not found.")),
             OtpJsonContext.Default.ErrorEnvelope,
-            statusCode: StatusCodes.Status404NotFound)
-        : Results.Json(DeviceMapping.ToDto(device), OtpJsonContext.Default.DeviceDto));
+            statusCode: StatusCodes.Status404NotFound);
+    var live = await telemetry.QueryAsync(device, token).ConfigureAwait(false);
+    return Results.Json(DeviceMapping.ToDto(device, live), OtpJsonContext.Default.DeviceDto);
+});
 
 api.MapGet("/mock/marks.pdf", (int? pages) =>
 {

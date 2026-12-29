@@ -128,6 +128,11 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
     [ObservableProperty] private string _pdfActionLabel = "选择文件";
     [ObservableProperty] private string _printSummary = "";
     [ObservableProperty] private bool _hasJobs;
+    [ObservableProperty] private DeviceDto? _deviceStatus;
+    [ObservableProperty] private string _deviceStatusSummary = "";
+    [ObservableProperty] private string _deviceStatusDetails = "";
+    [ObservableProperty] private bool _hasDeviceStatusDetails;
+    private int _statusGeneration;
 
     public bool IsScanTab => Tab == "scan";
     public bool IsPrintTab => Tab == "print";
@@ -146,6 +151,7 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
         Error = null;
         RebuildDeviceList();
         RefreshProgress();
+        ApplyStatusCopy();
         if (!IsPrintTab)
             _ = ResetPrintSessionAsync();
     }
@@ -164,6 +170,7 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
         }
         RefreshHint();
         _ = LoadCapabilitiesAsync();
+        RestartStatusPolling();
         SyncBindables();
     }
 
@@ -769,8 +776,139 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
         _ => ex.Message,
     };
 
+    private void RestartStatusPolling()
+    {
+        var device = SelectedDevice?.Device;
+        var generation = Interlocked.Increment(ref _statusGeneration);
+        if (device is null || DeviceStatus?.DeviceId != device.DeviceId)
+            DeviceStatus = null;
+        ApplyStatusCopy();
+        if (device is null)
+            return;
+
+        _ = PollDeviceStatusAsync(device.DeviceId, generation);
+    }
+
+    private async Task PollDeviceStatusAsync(string deviceId, int generation)
+    {
+        while (!_disposed && generation == Volatile.Read(ref _statusGeneration))
+        {
+            try
+            {
+                var snapshot = await _client.GetDeviceStatusAsync(deviceId, _cts.Token).ConfigureAwait(true);
+                if (generation != Volatile.Read(ref _statusGeneration) || SelectedDevice?.DeviceId != deviceId)
+                    return;
+                if (snapshot.DeviceId != deviceId)
+                    MarkCurrentStatusStale(deviceId);
+                else
+                    DeviceStatus = snapshot;
+            }
+            catch (OperationCanceledException) when (_cts.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (OtpException ex) when (ex.Status is 404 or 405)
+            {
+                if (generation != Volatile.Read(ref _statusGeneration) || SelectedDevice?.DeviceId != deviceId)
+                    return;
+                DeviceStatus = null;
+                ApplyStatusCopy();
+                return;
+            }
+            catch (Exception) when (!_cts.IsCancellationRequested)
+            {
+                if (generation != Volatile.Read(ref _statusGeneration) || SelectedDevice?.DeviceId != deviceId)
+                    return;
+                MarkCurrentStatusStale(deviceId);
+            }
+
+            if (generation != Volatile.Read(ref _statusGeneration))
+                return;
+            ApplyStatusCopy();
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(4), _cts.Token).ConfigureAwait(true);
+            }
+            catch (OperationCanceledException) when (_cts.IsCancellationRequested)
+            {
+                return;
+            }
+        }
+    }
+
+    private void MarkCurrentStatusStale(string deviceId)
+    {
+        if (DeviceStatus?.DeviceId == deviceId)
+            DeviceStatus = MarkStale(DeviceStatus);
+    }
+
+    private void ApplyStatusCopy()
+    {
+        var listed = SelectedDevice?.Device;
+        var live = DeviceStatus is { } snapshot && snapshot.DeviceId == listed?.DeviceId
+            ? MergeLive(listed, snapshot)
+            : listed;
+        var mode = IsPrintTab ? "print" : IsScanTab ? "scan" : Tab;
+        DeviceStatusSummary = live is null ? "" : DeviceStatusText.Summary(live, mode);
+        var details = DeviceStatusText.Details(live, mode);
+        DeviceStatusDetails = string.Join(Environment.NewLine, details);
+        HasDeviceStatusDetails = details.Count > 0;
+    }
+
+    private static DeviceDto MergeLive(DeviceDto listed, DeviceDto snapshot) => new()
+    {
+        DeviceId = listed.DeviceId,
+        Name = listed.Name,
+        Status = string.IsNullOrEmpty(snapshot.Status) ? listed.Status : snapshot.Status,
+        Mock = listed.Mock,
+        CanScan = listed.CanScan,
+        CanPrint = listed.CanPrint,
+        ConnectionType = listed.ConnectionType,
+        Protocol = listed.Protocol,
+        Manufacturer = listed.Manufacturer,
+        Model = listed.Model,
+        DriverName = listed.DriverName,
+        DiscoveryOnly = listed.DiscoveryOnly,
+        Telemetry = snapshot.Telemetry,
+    };
+
+    private static DeviceDto MarkStale(DeviceDto snapshot)
+    {
+        if (snapshot.Telemetry is not { } tel || !tel.Live)
+            return snapshot;
+        return new()
+        {
+            DeviceId = snapshot.DeviceId,
+            Name = snapshot.Name,
+            Status = snapshot.Status,
+            Mock = snapshot.Mock,
+            CanScan = snapshot.CanScan,
+            CanPrint = snapshot.CanPrint,
+            ConnectionType = snapshot.ConnectionType,
+            Protocol = snapshot.Protocol,
+            Manufacturer = snapshot.Manufacturer,
+            Model = snapshot.Model,
+            DriverName = snapshot.DriverName,
+            DiscoveryOnly = snapshot.DiscoveryOnly,
+            Telemetry = new DeviceTelemetryDto
+            {
+                ObservedAt = tel.ObservedAt,
+                Source = tel.Source,
+                Live = false,
+                Reasons = tel.Reasons,
+                QueueDepth = tel.QueueDepth,
+                LocalQueueDepth = tel.LocalQueueDepth,
+                FeederHasPaper = tel.FeederHasPaper,
+                AcceptingJobs = tel.AcceptingJobs,
+                Trays = tel.Trays,
+                Supplies = tel.Supplies,
+            },
+        };
+    }
+
     public async ValueTask DisposeAsync()
     {
+        Interlocked.Increment(ref _statusGeneration);
         _watch?.Dispose();
         _disposed = true;
         _cts.Cancel();

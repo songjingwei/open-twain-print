@@ -275,6 +275,36 @@ describe("http client", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
+  it("reads device status telemetry and job progress with JSON null total", async () => {
+    const telemetry = {
+      observedAt: "2026-01-01T00:00:00.000Z", source: "ipp", live: true,
+      reasons: ["media-empty-report"], acceptingJobs: true, feederHasPaper: null,
+      queueDepth: 2, localQueueDepth: 0,
+      trays: [{ id: "byPassTray", name: "BypassTray", hasPaper: true, level: 200, capacity: 100 }],
+      supplies: [{ name: "Black", percent: 80 }],
+    };
+    const http = createHttp({
+      baseUrl: "",
+      fetchImpl: async (url) => {
+        if (url === "/api/v1/devices/canon/status") {
+          return Response.json({ deviceId: "canon", name: "Canon", status: "idle", telemetry });
+        }
+        expect(url).toBe("/api/v1/print/jobs/p1");
+        return Response.json({
+          jobId: "p1", deviceId: "canon", status: "running", revision: 2, pageCount: 0,
+          createdAt: "t", progress: { stage: "submitting", current: 0, total: null },
+        });
+      },
+    });
+    const device = await http.deviceStatus("canon");
+    expect(device.telemetry?.acceptingJobs).toBe(true);
+    expect(device.telemetry?.feederHasPaper).toBeNull();
+    expect(device.telemetry?.localQueueDepth).toBe(0);
+    const job = await http.job("print", "p1");
+    expect(job.progress).toEqual({ stage: "submitting", current: 0, total: null });
+    expect(job.progress?.total).toBeNull();
+  });
+
   it("calls health with no-store and omit credentials", async () => {
     const fetchImpl = vi.fn(async () => {
       return new Response(JSON.stringify({ status: "ok", mode: "mock" }), {

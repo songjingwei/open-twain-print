@@ -93,7 +93,7 @@ public sealed class WindowsPrintQueueProvider : IDeviceProvider
         var identity = SHA256.HashData(Encoding.UTF8.GetBytes(name.ToUpperInvariant()));
         var (connectionType, protocol) = GetConnection(name, port ?? "", (PrinterAttributes)attributes);
         return new DeviceAdapter(
-            $"win-print-{Convert.ToHexStringLower(identity)}", name, GetStatus((PrinterStatus)status, (PrinterAttributes)attributes),
+            $"win-print-{Convert.ToHexStringLower(identity)}", name, WindowsSpoolerTelemetry.MapStatus(status, attributes),
             Mock: false, Capabilities: new([], [], [], [], [], [], 0), Scanner: null, Printer: null,
             ConnectionType: connectionType, Protocol: protocol,
             DriverName: string.IsNullOrWhiteSpace(driver) ? null : driver, DiscoveryOnly: true, IsPrintQueue: true)
@@ -122,46 +122,36 @@ public sealed class WindowsPrintQueueProvider : IDeviceProvider
         return ("unknown", null);
     }
 
-    private static string GetStatus(PrinterStatus status, PrinterAttributes attributes)
+    internal static DeviceLiveSnapshot? ReadLive(DeviceAdapter device)
     {
-        if ((status & (PrinterStatus.Offline | PrinterStatus.NotAvailable)) != 0 ||
-            (attributes & PrinterAttributes.WorkOffline) != 0)
-            return "offline";
-        if ((status & (PrinterStatus.Error | PrinterStatus.PaperJam | PrinterStatus.PaperOut | PrinterStatus.PaperProblem |
-            PrinterStatus.OutputBinFull | PrinterStatus.NoToner | PrinterStatus.UserIntervention | PrinterStatus.DoorOpen)) != 0)
-            return "error";
-        if ((status & PrinterStatus.Paused) != 0)
-            return "paused";
-        if ((status & (PrinterStatus.IoActive | PrinterStatus.Busy | PrinterStatus.Printing | PrinterStatus.Processing)) != 0)
-            return "busy";
-        return status == 0 ? "online" : "unknown";
+        if (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(device.Name)) return null;
+        if (!OpenPrinter(device.Name, out var handle, 0)) return null;
+        try
+        {
+            GetPrinter(handle, 2, IntPtr.Zero, 0, out var needed);
+            if (needed < Marshal.SizeOf<PrinterInfo2>() || needed > 1024 * 1024) return null;
+            var buffer = Marshal.AllocHGlobal(checked((int)needed));
+            try
+            {
+                if (!GetPrinter(handle, 2, buffer, needed, out _)) return null;
+                var info = Marshal.PtrToStructure<PrinterInfo2>(buffer);
+                return WindowsSpoolerTelemetry.Read(info.Status, info.Attributes, info.JobCount);
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buffer);
+            }
+        }
+        finally
+        {
+            ClosePrinter(handle);
+        }
     }
 
     [Flags]
     private enum PrinterAttributes : uint
     {
         Network = 0x00000010,
-        WorkOffline = 0x00000400,
-    }
-
-    [Flags]
-    private enum PrinterStatus : uint
-    {
-        Paused = 0x00000001,
-        Error = 0x00000002,
-        PaperJam = 0x00000008,
-        PaperOut = 0x00000010,
-        PaperProblem = 0x00000040,
-        Offline = 0x00000080,
-        IoActive = 0x00000100,
-        Busy = 0x00000200,
-        Printing = 0x00000400,
-        OutputBinFull = 0x00000800,
-        NotAvailable = 0x00001000,
-        Processing = 0x00004000,
-        NoToner = 0x00040000,
-        UserIntervention = 0x00100000,
-        DoorOpen = 0x00400000,
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -194,4 +184,16 @@ public sealed class WindowsPrintQueueProvider : IDeviceProvider
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool EnumPrinters(
         uint flags, string? name, uint level, IntPtr buffer, uint bufferSize, out uint bytesNeeded, out uint count);
+
+    [DllImport("winspool.drv", EntryPoint = "OpenPrinterW", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool OpenPrinter(string name, out nint handle, nint defaults);
+
+    [DllImport("winspool.drv", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ClosePrinter(nint handle);
+
+    [DllImport("winspool.drv", EntryPoint = "GetPrinterW", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetPrinter(nint handle, uint level, IntPtr buffer, uint bufferSize, out uint needed);
 }

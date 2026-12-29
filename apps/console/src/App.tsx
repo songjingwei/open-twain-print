@@ -10,6 +10,7 @@ import { Office } from "./components/Office";
 import { printMedia, printOffsetFromForm, type PrintFormState } from "./components/PrintPanel";
 import { requiresExplicitScannerSelection } from "./lib/deviceOptions";
 import { connectionTypeLabel, protocolLabel } from "./lib/labels";
+import { DeviceTelemetryPanel } from "./components/DeviceTelemetry";
 import "./shell.css";
 
 const deviceGroups = [
@@ -168,7 +169,7 @@ const AppShell: Component<{ c: ConsoleStore }> = (props) => {
               serviceOk={props.c.serviceOk()}
               serviceMode={props.c.serviceMode()}
               wsState={props.c.wsState()}
-              device={props.c.device()}
+              device={props.c.liveDevice?.() ?? props.c.device()}
               lastRefreshAt={props.c.lastRefreshAt()}
               onRefreshAll={() => void refreshConsoleAll()}
               refreshBusy={devicesBusy()}
@@ -220,13 +221,7 @@ const AppShell: Component<{ c: ConsoleStore }> = (props) => {
                     </select>
                   </Show>
                 </h1>
-                <Show when={props.c.device()}>
-                  {(dev) => (
-                    <span class="otp-deviceStatus" classList={{ "otp-deviceStatus--online": dev().status === "online" }}>
-                      {protocolLabel(dev().status)}
-                    </span>
-                  )}
-                </Show>
+                <DeviceTelemetryPanel device={props.c.liveDevice?.() ?? props.c.device()} mode={mode()} />
               </div>
               <Show when={props.c.device()} fallback={
                 <p class="otp-deviceHint">

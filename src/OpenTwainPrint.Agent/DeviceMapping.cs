@@ -4,12 +4,14 @@ namespace OpenTwainPrint.Agent;
 
 internal static class DeviceMapping
 {
-    public static DeviceDto ToDto(DeviceAdapter adapter) =>
-        new(adapter.DeviceId, adapter.Name, adapter.Status, adapter.Mock,
+    public static DeviceDto ToDto(DeviceAdapter adapter) => ToDto(adapter, null);
+
+    public static DeviceDto ToDto(DeviceAdapter adapter, DeviceLiveSnapshot? live) =>
+        new(adapter.DeviceId, adapter.Name, live?.Status ?? adapter.Status, adapter.Mock,
             !adapter.DiscoveryOnly && adapter.Scanner is not null,
             !adapter.DiscoveryOnly && adapter.Printer is not null,
             adapter.ConnectionType, adapter.Protocol, adapter.Manufacturer, adapter.Model, adapter.DriverName,
-            adapter.DiscoveryOnly);
+            adapter.DiscoveryOnly, live?.Telemetry);
 
     public static CapabilitiesDto ToCapabilities(DeviceCapabilities capabilities) =>
         new(

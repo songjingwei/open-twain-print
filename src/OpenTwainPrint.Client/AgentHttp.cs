@@ -34,6 +34,11 @@ internal sealed class AgentHttp(HttpClient http)
             HttpMethod.Get,
             Loopback.ApiPrefix + "/devices/" + Uri.EscapeDataString(deviceId) + "/capabilities"), token);
 
+    public Task<DeviceDto> DeviceStatusAsync(string deviceId, CancellationToken token) =>
+        ReadAsync<DeviceDto>(new HttpRequestMessage(
+            HttpMethod.Get,
+            Loopback.ApiPrefix + "/devices/" + Uri.EscapeDataString(deviceId) + "/status"), token);
+
     public async Task<JobDto[]> JobsAsync(JobKind kind, CancellationToken token)
     {
         var wire = JobKinds.ToWire(kind);
@@ -157,6 +162,7 @@ internal sealed class AgentHttp(HttpClient http)
         PageCount = row.PageCount,
         CreatedAt = row.CreatedAt,
         ErrorCode = row.ErrorCode,
+        Progress = row.Progress,
     };
 
     internal static (string DeviceId, Dictionary<string, object?> Options) NormalizeScan(ScanOptions options)

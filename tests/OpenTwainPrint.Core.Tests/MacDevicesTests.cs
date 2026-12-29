@@ -20,9 +20,29 @@ public sealed class MacDevicesTests
         var queues = MacPrintQueueProvider.ParseLpstatP(output);
 
         Assert.Equal(3, queues.Count);
-        Assert.Equal(("HP_LaserJet", "online"), queues[0]);
-        Assert.Equal(("Canon_MFP", "busy"), queues[1]);
-        Assert.Equal(("Office_Disabled", "paused"), queues[2]);
+        Assert.Equal("HP_LaserJet", queues[0].Name);
+        Assert.Equal("online", queues[0].Status);
+        Assert.Equal("Canon_MFP", queues[1].Name);
+        Assert.Equal("busy", queues[1].Status);
+        Assert.Equal("Office_Disabled", queues[2].Name);
+        Assert.Equal("paused", queues[2].Status);
+        Assert.Contains(DeviceTelemetryReasons.Paused, queues[2].Reasons);
+    }
+
+    [Fact]
+    public void ParseLive_UsesCupsAlertKeywordsAndRetainsSeverity()
+    {
+        const string output = """
+            printer Canon_MFP is idle. enabled since Thu Dec 24 10:05:00 2026
+                Description: Office printer, formerly offline
+                Alerts: media-empty-report, toner-low-warning
+            """;
+        var snapshot = MacPrintQueueProvider.ParseLive("Canon_MFP", output);
+        Assert.NotNull(snapshot);
+        Assert.Equal("online", snapshot.Status);
+        Assert.Equal(["media-empty-report", "toner-low-warning"], snapshot.Telemetry.Reasons);
+        Assert.Null(snapshot.Telemetry.QueueDepth);
+        Assert.Null(MacPrintQueueProvider.ParseLive("Other", output));
     }
 
     [Fact]

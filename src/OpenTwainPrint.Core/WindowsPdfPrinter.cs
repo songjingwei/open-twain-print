@@ -114,7 +114,11 @@ internal sealed class WindowsPdfPrinter(string name, string status, DeviceCapabi
         return printer;
     }
 
-    public Task PrintAsync(JsonElement request, string pdfPath, Func<string, Task> pauseAsync, CancellationToken cancellationToken)
+    public Task PrintAsync(JsonElement request, string pdfPath, Func<string, Task> pauseAsync, CancellationToken cancellationToken) =>
+        PrintAsync(request, pdfPath, pauseAsync, NullProgress.Instance, cancellationToken);
+
+    public Task PrintAsync(JsonElement request, string pdfPath, Func<string, Task> pauseAsync,
+        IProgress<JobProgress> progress, CancellationToken cancellationToken)
     {
         var ipp = _ipp;
         var options = RequestValidation.GetPrintOptions(request, CurrentCapabilities);
@@ -126,15 +130,32 @@ internal sealed class WindowsPdfPrinter(string name, string status, DeviceCapabi
         {
             if (ipp == null || !ipp.Sources.Contains(options.PaperTray[4..]))
                 throw new JobException(409, "device.capabilityMismatch", "Refresh printer trays.");
-            if (options.Scaling == "fit" || options.OffsetMm != (0, 0)) data = RenderForIpp(pdf, options, cancellationToken);
-            return ipp.SubmitAsync(port, options, data, cancellationToken);
+            if (options.Scaling == "fit" || options.OffsetMm != (0, 0))
+            {
+                progress.Report(new(JobProgressStages.Rendering, 0, pdf.Count));
+                data = RenderForIpp(pdf, options, progress, cancellationToken);
+            }
+            progress.Report(new(JobProgressStages.Submitting, 0, null));
+            var submit = ipp.SubmitAsync(port, options, data, cancellationToken);
+            return MarkSubmittedAsync(submit, progress, pdf.Count);
         }
+        progress.Report(new(JobProgressStages.Spooling, 0, pdf.Count));
         using var output = new WindowsPrintContext(Settings(name, options));
-        output.Submit(pdf, options, cancellationToken);
+        output.Submit(pdf, options, progress, cancellationToken);
+        progress.Report(new(JobProgressStages.Submitted, pdf.Count, pdf.Count));
         return Task.CompletedTask;
     }
 
-    internal static byte[] RenderForIpp(PdfPrintPages pdf, PrintRequest options, CancellationToken token)
+    private static async Task MarkSubmittedAsync(Task submit, IProgress<JobProgress> progress, int pages)
+    {
+        await submit.ConfigureAwait(false);
+        progress.Report(new(JobProgressStages.Submitted, pages, pages));
+    }
+
+    internal static byte[] RenderForIpp(PdfPrintPages pdf, PrintRequest options, CancellationToken token) =>
+        RenderForIpp(pdf, options, NullProgress.Instance, token);
+
+    internal static byte[] RenderForIpp(PdfPrintPages pdf, PrintRequest options, IProgress<JobProgress> progress, CancellationToken token)
     {
         const float points = 72f / 25.4f;
         var width = (float)options.MediaSize.WidthMm * points;
@@ -152,6 +173,7 @@ internal sealed class WindowsPdfPrinter(string name, string status, DeviceCapabi
                 canvas.DrawImage(image, SKRect.Create((float)options.OffsetMm.X * points, (float)options.OffsetMm.Y * points, width, height), SKSamplingOptions.Default);
             });
             document.EndPage();
+            progress.Report(new(JobProgressStages.Rendering, i + 1, pdf.Count));
         }
         document.Close();
         return buffer.ToArray();

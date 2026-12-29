@@ -1,4 +1,9 @@
+using System.Text.Json.Serialization;
+
 namespace OpenTwainPrint.Core;
+
+public sealed record JobProgress(string Stage, int Current,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] int? Total);
 
 public record Job(
     string JobId,
@@ -8,7 +13,8 @@ public record Job(
     long Revision,
     int PageCount,
     DateTimeOffset CreatedAt,
-    string? ErrorCode = null);
+    string? ErrorCode = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JobProgress? Progress = null);
 
 public record Page(string PageId, int Sequence);
 

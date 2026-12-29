@@ -68,6 +68,7 @@ public sealed class MacScannerProvider : IDeviceProvider
         return new DeviceAdapter($"mac-scan-{protocol}-{identity}", scanner.Device.Name, "online", Mock: false,
             adapter.Capabilities, Scanner: adapter, Printer: null,
             ConnectionType: protocol == "escl" ? "network" : "unknown", Protocol: protocol,
-            Manufacturer: metadata?.Manufacturer, Model: metadata?.Model);
+            Manufacturer: metadata?.Manufacturer, Model: metadata?.Model)
+        { ScannerStatusEndpoint = protocol == "escl" ? EsclScannerTelemetry.StatusEndpoint(scanner.Device) : null };
     }
 }

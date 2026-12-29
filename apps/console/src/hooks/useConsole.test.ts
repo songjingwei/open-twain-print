@@ -1,7 +1,7 @@
 import { createRoot } from "solid-js";
 import { OtpError, type Capabilities, type Device } from "@open-twain-print/sdk";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useConsole } from "./useConsole";
+import { DEVICE_STATUS_POLL_MS, useConsole } from "./useConsole";
 
 const client = vi.hoisted(() => ({
   health: vi.fn(async () => ({ status: "ok", mode: "mock" })),
@@ -9,6 +9,7 @@ const client = vi.hoisted(() => ({
   jobs: vi.fn(async () => []),
   discover: vi.fn<() => Promise<Device[]>>(),
   devices: vi.fn<() => Promise<Device[]>>(),
+  deviceStatus: vi.fn(async (id: string): Promise<Device> => ({ deviceId: id, name: id, status: "online" })),
   scan: vi.fn(),
   print: vi.fn(),
   pages: vi.fn(async () => []),
@@ -204,6 +205,83 @@ describe("console device selection", () => {
       expect(c.error()).toBeNull();
     } finally {
       dispose();
+    }
+  });
+});
+
+describe("device status polling", () => {
+  it("polls the selected device every 4s without rewriting discovery objects", async () => {
+    vi.useFakeTimers();
+    let resolveStatus: ((device: Device) => void) | undefined;
+    client.deviceStatus.mockImplementation((id: string) => new Promise<Device>((resolve) => {
+      resolveStatus = resolve;
+      queueMicrotask(() => resolve({
+        deviceId: id, name: id, status: "idle",
+        telemetry: {
+          observedAt: "2026-01-01T00:00:00.000Z", source: "ipp", live: true,
+          reasons: [], trays: [], supplies: [], acceptingJobs: true,
+        },
+      }));
+    }));
+    const { c, dispose } = createRoot((dispose) => ({ c: useConsole(), dispose }));
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(c.device()?.deviceId).toBe("legacy");
+      const listed = c.device();
+      await Promise.resolve();
+      expect(c.liveDevice()?.telemetry?.live).toBe(true);
+      expect(client.deviceStatus).toHaveBeenCalledWith("legacy");
+      const afterFirst = client.deviceStatus.mock.calls.length;
+      expect(c.device()).toBe(listed);
+      expect(c.liveDevice()?.status).toBe("idle");
+
+      await vi.advanceTimersByTimeAsync(DEVICE_STATUS_POLL_MS - 1);
+      expect(client.deviceStatus).toHaveBeenCalledTimes(afterFirst);
+      await vi.advanceTimersByTimeAsync(1);
+      await Promise.resolve();
+      expect(client.deviceStatus).toHaveBeenCalledTimes(afterFirst + 1);
+      void resolveStatus;
+
+      client.capabilities.mockClear();
+      c.selectDevice("scanner");
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(client.deviceStatus).toHaveBeenCalledWith("scanner");
+      await Promise.resolve();
+      await Promise.resolve();
+      const afterCaps = client.capabilities.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(DEVICE_STATUS_POLL_MS);
+      expect(client.capabilities).toHaveBeenCalledTimes(afterCaps);
+      expect(c.device()).not.toBe(listed);
+    } finally {
+      dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it("marks a previously live snapshot stale after a failed poll", async () => {
+    vi.useFakeTimers();
+    client.deviceStatus
+      .mockResolvedValueOnce({
+        deviceId: "legacy", name: "Legacy", status: "idle",
+        telemetry: {
+          observedAt: "2026-01-01T00:00:00.000Z", source: "ipp", live: true,
+          reasons: [], trays: [], supplies: [],
+        },
+      })
+      .mockRejectedValueOnce(new OtpError(500, "http.500", "status failed"));
+    const { c, dispose } = createRoot((dispose) => ({ c: useConsole(), dispose }));
+    try {
+      await vi.waitFor(() => expect(c.deviceStatus()?.telemetry?.live).toBe(true));
+      await vi.advanceTimersByTimeAsync(4000);
+      await Promise.resolve();
+      await vi.waitFor(() => expect(c.deviceStatus()?.telemetry?.live).toBe(false));
+      expect(c.device()?.status).toBe("online");
+    } finally {
+      dispose();
+      vi.useRealTimers();
     }
   });
 });

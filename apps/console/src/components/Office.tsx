@@ -2,7 +2,9 @@ import { createSignal, For, Show, type Component } from "solid-js";
 import type { Device } from "@open-twain-print/sdk";
 import type { ConsoleStore } from "../hooks/useConsole";
 import { isActiveStatus, formatJobStatus } from "../lib/jobs";
-import { protocolLabel } from "../lib/labels";
+import { jobProgressLine } from "../lib/deviceStatus";
+import { jobStatusDetail } from "../lib/mockScenarios";
+import { DeviceTelemetryPanel } from "./DeviceTelemetry";
 import { StatusBar } from "./StatusBar";
 import { ControlPanel } from "./ControlPanel";
 import { PagePreview } from "./PagePreview";
@@ -160,8 +162,8 @@ export const Office: Component<{ c: ConsoleStore }> = (props) => {
     const job = activeJob();
     if (!job) return "";
     const kind = props.c.scanJobs().some((item) => item.jobId === job.jobId) ? "扫描" : "打印";
-    const pages = job.pageCount > 0 ? ` · 已处理 ${job.pageCount} 页` : "";
-    return `${kind}${formatJobStatus(job.status)}${pages}`;
+    return [`${kind}${formatJobStatus(job.status)}`, jobProgressLine(job), jobStatusDetail(job)]
+      .filter(Boolean).join(" · ");
   };
 
   return (
@@ -181,7 +183,7 @@ export const Office: Component<{ c: ConsoleStore }> = (props) => {
                 serviceOk={props.c.serviceOk()}
                 serviceMode={props.c.serviceMode()}
                 wsState={props.c.wsState()}
-                device={props.c.device()}
+                device={props.c.liveDevice?.() ?? props.c.device()}
                 lastRefreshAt={props.c.lastRefreshAt()}
                 onRefreshAll={() => void refreshConsoleAll()}
                 refreshBusy={devicesBusy()}
@@ -258,16 +260,7 @@ export const Office: Component<{ c: ConsoleStore }> = (props) => {
                     </select>
                   </Show>
                 </h1>
-                <Show when={props.c.device()}>
-                  {(dev) => (
-                    <span
-                      class="otp-deviceStatus"
-                      classList={{ "otp-deviceStatus--online": dev().status === "online" }}
-                    >
-                      {protocolLabel(dev().status)}
-                    </span>
-                  )}
-                </Show>
+                <DeviceTelemetryPanel device={props.c.liveDevice?.() ?? props.c.device()} mode={mode()} />
               </div>
               <p class={hintClass()}>{deviceHint()}</p>
             </div>

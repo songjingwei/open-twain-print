@@ -51,6 +51,7 @@ internal sealed class JobRepository
             """;
         command.ExecuteNonQuery();
         EnsureErrorCodeColumn(connection);
+        EnsureProgressColumns(connection);
         // Existing jobs and retry keys belong to the local console (empty subject).
         command.CommandText = "SELECT count(*) FROM pragma_table_info('jobs') WHERE name='subject'";
         if ((long)command.ExecuteScalar()! == 0)
@@ -148,7 +149,8 @@ internal sealed class JobRepository
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT job_id, kind, device_id, status, revision, page_count, created_at, error_code
+            SELECT job_id, kind, device_id, status, revision, page_count, created_at, error_code,
+                   progress_stage, progress_current, progress_total
             FROM jobs WHERE job_id = $jobId AND kind = $kind;
             """;
         command.Parameters.AddWithValue("$jobId", jobId);
@@ -162,7 +164,8 @@ internal sealed class JobRepository
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT job_id, kind, device_id, status, revision, page_count, created_at, error_code
+            SELECT job_id, kind, device_id, status, revision, page_count, created_at, error_code,
+                   progress_stage, progress_current, progress_total
             FROM jobs WHERE job_id = $jobId;
             """;
         command.Parameters.AddWithValue("$jobId", jobId);
@@ -184,7 +187,8 @@ internal sealed class JobRepository
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT job_id, kind, device_id, status, revision, page_count, created_at, error_code
+            SELECT job_id, kind, device_id, status, revision, page_count, created_at, error_code,
+                   progress_stage, progress_current, progress_total
             FROM jobs WHERE subject = $subject AND kind = $kind ORDER BY created_at DESC;
             """;
         command.Parameters.AddWithValue("$subject", subject);
@@ -255,6 +259,31 @@ internal sealed class JobRepository
         var pending = new PendingJob(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetInt64(3));
         reader.Read(); // Finish the update before returning the claimed job.
         return pending;
+    }
+
+    public long? UpdatePrintProgress(string jobId, JobProgress progress)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandTimeout = 1;
+        command.CommandText = """
+            UPDATE jobs
+            SET progress_stage = $stage, progress_current = $current, progress_total = $total, revision = revision + 1
+            WHERE job_id = $jobId AND status = $running AND kind = $print
+              AND (progress_stage IS NOT $stage OR progress_current IS NOT $current OR progress_total IS NOT $total)
+            RETURNING revision;
+            """;
+        command.Parameters.AddWithValue("$jobId", jobId);
+        command.Parameters.AddWithValue("$running", JobStatuses.Running);
+        command.Parameters.AddWithValue("$print", JobKinds.Print);
+        command.Parameters.AddWithValue("$stage", progress.Stage);
+        command.Parameters.AddWithValue("$current", progress.Current);
+        command.Parameters.AddWithValue("$total", (object?)progress.Total ?? DBNull.Value);
+        using var reader = command.ExecuteReader();
+        if (!reader.Read()) return null;
+        var revision = reader.GetInt64(0);
+        reader.Read();
+        return revision;
     }
 
     public long GetRevision(string jobId)
@@ -328,28 +357,24 @@ internal sealed class JobRepository
         return job is not null;
     }
 
-    public bool TrySetTerminalStatus(string jobId, string terminalStatus, int? pageCount, string? errorCode, out Job? job)
+    public bool TrySetTerminalStatus(string jobId, string terminalStatus, int? pageCount, string? errorCode,
+        out Job? job, JobProgress? progress = null)
     {
         job = null;
         using var connection = Open();
         using var command = connection.CreateCommand();
-        if (pageCount.HasValue)
-        {
-            command.CommandText = """
-                UPDATE jobs
-                SET status = $status, revision = revision + 1, page_count = $pageCount, error_code = $errorCode
-                WHERE job_id = $jobId AND status = $running;
-                """;
-            command.Parameters.AddWithValue("$pageCount", pageCount.Value);
-        }
-        else
-        {
-            command.CommandText = """
-                UPDATE jobs
-                SET status = $status, revision = revision + 1, error_code = $errorCode
-                WHERE job_id = $jobId AND status = $running;
-                """;
-        }
+        command.CommandText = """
+            UPDATE jobs
+            SET status = $status, revision = revision + 1, page_count = coalesce($pageCount, page_count),
+                error_code = $errorCode, progress_stage = coalesce($stage, progress_stage),
+                progress_current = coalesce($current, progress_current),
+                progress_total = CASE WHEN $stage IS NULL THEN progress_total ELSE $total END
+            WHERE job_id = $jobId AND status = $running;
+            """;
+        command.Parameters.AddWithValue("$pageCount", (object?)pageCount ?? DBNull.Value);
+        command.Parameters.AddWithValue("$stage", (object?)progress?.Stage ?? DBNull.Value);
+        command.Parameters.AddWithValue("$current", (object?)progress?.Current ?? DBNull.Value);
+        command.Parameters.AddWithValue("$total", (object?)progress?.Total ?? DBNull.Value);
 
         command.Parameters.AddWithValue("$status", terminalStatus);
         command.Parameters.AddWithValue("$jobId", jobId);
@@ -612,18 +637,36 @@ internal sealed class JobRepository
         alter.ExecuteNonQuery();
     }
 
+    private static void EnsureProgressColumns(SqliteConnection connection)
+    {
+        using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT count(*) FROM pragma_table_info('jobs') WHERE name = 'progress_stage'";
+        if ((long)command.ExecuteScalar()! == 0)
+        {
+            command.CommandText = """
+                ALTER TABLE jobs ADD COLUMN progress_stage TEXT;
+                ALTER TABLE jobs ADD COLUMN progress_current INTEGER;
+                ALTER TABLE jobs ADD COLUMN progress_total INTEGER;
+                """;
+            command.ExecuteNonQuery();
+        }
+        transaction.Commit();
+    }
+
     private static Job ReadJob(SqliteDataReader reader)
     {
-        var errorCode = reader.IsDBNull(7) ? null : reader.GetString(7);
-        return new Job(
-            reader.GetString(0),
-            reader.GetString(1),
-            reader.GetString(2),
-            reader.GetString(3),
-            reader.GetInt64(4),
-            reader.GetInt32(5),
-            DateTimeOffset.Parse(reader.GetString(6)),
-            errorCode);
+        var kind = reader.GetString(1);
+        var status = reader.GetString(3);
+        var pages = reader.GetInt32(5);
+        JobProgress? progress = null;
+        if (kind == JobKinds.Scan && (pages > 0 || status is JobStatuses.Running or JobStatuses.Completed))
+            progress = new(JobProgressStages.Scanning, pages, status == JobStatuses.Completed ? pages : null);
+        else if (!reader.IsDBNull(8))
+            progress = new(reader.GetString(8), reader.GetInt32(9), reader.IsDBNull(10) ? null : reader.GetInt32(10));
+        return new Job(reader.GetString(0), kind, reader.GetString(2), status, reader.GetInt64(4), pages,
+            DateTimeOffset.Parse(reader.GetString(6)), reader.IsDBNull(7) ? null : reader.GetString(7), progress);
     }
 
     private SqliteConnection Open()

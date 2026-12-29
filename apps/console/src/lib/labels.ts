@@ -21,8 +21,13 @@ const PROTO_LABELS: Record<string, string> = {
   twain: "TWAIN",
   wia: "WIA",
   escl: "eSCL",
+  ipp: "IPP",
   byPassTray: "手送纸盒",
   online: "在线",
+  idle: "空闲",
+  loaded: "就绪",
+  processing: "处理中",
+  stopped: "已停止",
   offline: "离线",
   busy: "忙碌",
   paused: "已暂停",
@@ -36,14 +41,16 @@ const PROTO_LABELS: Record<string, string> = {
 export function paperTrayLabel(id: string): string {
   if (id === "default") return "自动（跟随驱动）";
   if (/^(auto|autoselect|automaticallyselect|automatic|automaticselection|自动选择|自动选纸|自动选择纸盒|自動選擇)$/i.test(id.replace(/[ _-]/g, ""))) return "自动";
-  if (/^manual( paper feed|feed)?$/i.test(id)) return "手动送纸";
+  if (/^(manual( paper feed|feed)?|stack[ -]bypass)$/i.test(id)) return "手动送纸";
   if (/^bypasstray$/i.test(id)) return "手送纸盒";
   const match = /^(?:ipp:)?(?:tray|drawer)[ -]?(\d+)$/i.exec(id);
   return match ? `纸盒 ${match[1]}` : protocolLabel(id);
 }
 
 export function protocolLabel(value: string): string {
-  return Object.hasOwn(PROTO_LABELS, value) ? PROTO_LABELS[value]! : value;
+  if (Object.hasOwn(PROTO_LABELS, value)) return PROTO_LABELS[value]!;
+  const key = value.toLowerCase();
+  return Object.hasOwn(PROTO_LABELS, key) ? PROTO_LABELS[key]! : value;
 }
 
 /** Shrink long job/device ids for list rows; full value in title. */

@@ -50,6 +50,9 @@ public sealed class JobServiceTests : IAsyncLifetime
                 command.CommandText = """
                     DROP INDEX idx_jobs_subject;
                     ALTER TABLE jobs DROP COLUMN subject;
+                    ALTER TABLE jobs DROP COLUMN progress_stage;
+                    ALTER TABLE jobs DROP COLUMN progress_current;
+                    ALTER TABLE jobs DROP COLUMN progress_total;
                     ALTER TABLE idempotency RENAME TO current_keys;
                     CREATE TABLE idempotency(kind TEXT, idempotency_key TEXT, request_hash TEXT, job_id TEXT,
                         created_at TEXT, PRIMARY KEY(kind, idempotency_key));

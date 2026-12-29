@@ -7,32 +7,8 @@ namespace OpenTwainPrint.Core;
 // RFC 8010. Only Get-Printer-Attributes and its two media attributes are needed here.
 internal static class IppPaperSizes
 {
-    internal static byte[] GetPrinterAttributes(Uri printer)
-    {
-        using var stream = new MemoryStream();
-        stream.Write([1, 1, 0, 0x0b, 0, 0, 0, 1, 1]); // IPP/1.1, request-id 1, operation attributes
-        void Text(string text)
-        {
-            var bytes = Encoding.UTF8.GetBytes(text);
-            Span<byte> length = stackalloc byte[2];
-            BinaryPrimitives.WriteUInt16BigEndian(length, checked((ushort)bytes.Length));
-            stream.Write(length);
-            stream.Write(bytes);
-        }
-        void Attribute(byte tag, string name, string value)
-        {
-            stream.WriteByte(tag);
-            Text(name);
-            Text(value);
-        }
-        Attribute(0x47, "attributes-charset", "utf-8");
-        Attribute(0x48, "attributes-natural-language", "en");
-        Attribute(0x45, "printer-uri", printer.AbsoluteUri);
-        Attribute(0x44, "requested-attributes", "media-supported");
-        Attribute(0x44, "", "media-size-supported");
-        stream.WriteByte(3);
-        return stream.ToArray();
-    }
+    internal static byte[] GetPrinterAttributes(Uri printer) =>
+        IppAttributes.GetPrinterAttributes(printer, "media-supported", "media-size-supported");
 
     internal static PaperSizeCapabilities? Parse(ReadOnlySpan<byte> bytes)
     {

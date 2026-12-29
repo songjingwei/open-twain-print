@@ -50,6 +50,9 @@ public sealed class AgentClient : IAgentClient, ICalibrationClient, IPresetClien
     public Task<CapabilitiesDto> GetCapabilitiesAsync(string deviceId, CancellationToken cancellationToken = default) =>
         _http.CapabilitiesAsync(deviceId, cancellationToken);
 
+    public Task<DeviceDto> GetDeviceStatusAsync(string deviceId, CancellationToken cancellationToken = default) =>
+        _http.DeviceStatusAsync(deviceId, cancellationToken);
+
     public async Task<IReadOnlyList<JobDto>> ListJobsAsync(JobKind kind, CancellationToken cancellationToken = default) =>
         await _http.JobsAsync(kind, cancellationToken).ConfigureAwait(false);
 

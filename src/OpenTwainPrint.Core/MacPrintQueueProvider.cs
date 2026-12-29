@@ -42,7 +42,7 @@ public sealed class MacPrintQueueProvider : IDeviceProvider
         var uris = ParseLpstatV(uriOutput);
 
         var devices = new List<DeviceAdapter>(queues.Count);
-        foreach (var (name, status) in queues)
+        foreach (var (name, status, _) in queues)
         {
             uris.TryGetValue(name, out var uri);
             var device = MapQueue(name, uri, status);
@@ -78,9 +78,9 @@ public sealed class MacPrintQueueProvider : IDeviceProvider
         { QueuePort = uri };
     }
 
-    internal static List<(string Name, string Status)> ParseLpstatP(string output)
+    internal static List<(string Name, string Status, string[] Reasons)> ParseLpstatP(string output)
     {
-        var results = new List<(string, string)>();
+        var results = new List<(string, string, string[])>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var rawLine in output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
         {
@@ -94,14 +94,32 @@ public sealed class MacPrintQueueProvider : IDeviceProvider
             if (string.IsNullOrEmpty(name) || !seen.Add(name)) continue;
 
             var detail = rest[(spaceIdx + 1)..];
-            var status = detail.Contains("disabled", StringComparison.OrdinalIgnoreCase)
-                ? "paused"
-                : detail.Contains("now printing", StringComparison.OrdinalIgnoreCase)
-                    ? "busy"
-                    : "online";
-            results.Add((name, status));
+            var status = detail.StartsWith("disabled", StringComparison.OrdinalIgnoreCase) ? "paused"
+                : detail.StartsWith("now printing", StringComparison.OrdinalIgnoreCase) ? "busy"
+                : detail.StartsWith("is idle", StringComparison.OrdinalIgnoreCase) ? "online"
+                : "unknown";
+            results.Add((name, status, status == "paused" ? [DeviceTelemetryReasons.Paused] : []));
         }
         return results;
+    }
+
+    internal static DeviceLiveSnapshot? ReadLive(string name)
+    {
+        var output = RunCommand("lpstat", ["-l", "-p", name], TimeSpan.FromMilliseconds(750));
+        return output is null ? null : ParseLive(name, output);
+    }
+
+    internal static DeviceLiveSnapshot? ParseLive(string name, string output)
+    {
+        var queue = ParseLpstatP(output).FirstOrDefault(q => q.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (queue.Name is null) return null;
+        var alerts = output.Split('\n').Select(line => line.Trim())
+            .Where(line => line.StartsWith("Alerts:", StringComparison.OrdinalIgnoreCase))
+            .SelectMany(line => line["Alerts:".Length..].Split([',', ' ', '\t'], StringSplitOptions.RemoveEmptyEntries));
+        var reasons = queue.Reasons.Concat(alerts.Select(IppPrinterTelemetry.PublicReason))
+            .Where(reason => reason.Length > 0).Distinct(StringComparer.Ordinal).ToArray();
+        var status = reasons.Contains(DeviceTelemetryReasons.Offline) ? "offline" : queue.Status;
+        return new(status, new(DateTimeOffset.UtcNow, DeviceTelemetrySources.Cups, true, reasons, [], []));
     }
 
     internal static Dictionary<string, string> ParseLpstatV(string output)

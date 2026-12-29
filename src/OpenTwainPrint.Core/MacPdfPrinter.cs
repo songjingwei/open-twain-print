@@ -112,10 +112,14 @@ internal sealed class MacPdfPrinter(string queueName, string status, DeviceCapab
         return args;
     }
 
+    public Task PrintAsync(JsonElement request, string pdfPath, Func<string, Task> pauseAsync, CancellationToken cancellationToken) =>
+        PrintAsync(request, pdfPath, pauseAsync, NullProgress.Instance, cancellationToken);
+
     public async Task PrintAsync(
         JsonElement request,
         string pdfPath,
         Func<string, Task> pauseAsync,
+        IProgress<JobProgress> progress,
         CancellationToken cancellationToken)
     {
         var options = RequestValidation.GetPrintOptions(request, caps);
@@ -128,6 +132,7 @@ internal sealed class MacPdfPrinter(string queueName, string status, DeviceCapab
         }
 
         ValidatePdfHeader(pdfPath);
+        progress.Report(new(JobProgressStages.Submitting, 0, null));
 
         var lpArgs = BuildLpArguments(queueName, options, cupsOptions, pdfPath);
         var startInfo = new ProcessStartInfo("lp")
@@ -172,6 +177,7 @@ internal sealed class MacPdfPrinter(string queueName, string status, DeviceCapab
                 code,
                 string.IsNullOrEmpty(stderr) ? "macOS CUPS lp command failed." : $"CUPS print failed: {stderr}");
         }
+        progress.Report(new(JobProgressStages.Submitted, 0, null));
     }
 
     internal static void ValidatePdfHeader(string pdfPath)

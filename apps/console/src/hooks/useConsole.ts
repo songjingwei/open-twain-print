@@ -25,6 +25,7 @@ import {
 } from "../lib/mockScenarios";
 
 const POLL_MS = 2500;
+export const DEVICE_STATUS_POLL_MS = 4000;
 const SELECTED_SCAN = "otp.selectedScan";
 
 /** UI-normalized device capabilities (defaults for optional API fields). */
@@ -124,6 +125,15 @@ export function useConsole() {
     const loaded = loadedCapabilities();
     return loaded && loaded.device === device() ? loaded.value : null;
   });
+  const [deviceStatus, setDeviceStatus] = createSignal<Device | null>(null);
+  const statusDeviceId = createMemo(() => device()?.deviceId ?? null);
+  const liveDevice = createMemo(() => {
+    const listed = device();
+    const live = deviceStatus();
+    if (!listed) return null;
+    if (!live || live.deviceId !== listed.deviceId) return listed;
+    return { ...listed, status: live.status || listed.status, telemetry: live.telemetry };
+  });
   const [scanJobs, setScanJobs] = createSignal<Job[]>([]);
   const [printJobs, setPrintJobs] = createSignal<Job[]>([]);
   const [selectedScanJobId, setSelectedScanJobId] = createSignal<string | null>(null);
@@ -143,6 +153,8 @@ export function useConsole() {
   let pageError: string | null = null;
   const [printing, setPrinting] = createSignal(false);
   let pollTimer: ReturnType<typeof setInterval> | undefined;
+  let statusTimer: ReturnType<typeof setTimeout> | undefined;
+  let statusGen = 0;
   let unwatch: (() => void) | undefined;
 
   function clearError() {
@@ -246,6 +258,53 @@ export function useConsole() {
       if (!stale && caps) setLoadedCapabilities({ device: dev, value: normalizeCapabilities(caps) });
     }).catch((err) => {
       if (!stale) setUserError(err);
+    });
+  });
+
+  function markStatusStale(id: string) {
+    setDeviceStatus((prev) => {
+      if (!prev || prev.deviceId !== id || !prev.telemetry?.live) return prev;
+      return { ...prev, telemetry: { ...prev.telemetry, live: false } };
+    });
+  }
+
+  createEffect(() => {
+    const id = statusDeviceId();
+    const gen = ++statusGen;
+    if (statusTimer !== undefined) {
+      clearTimeout(statusTimer);
+      statusTimer = undefined;
+    }
+    if (!id) {
+      setDeviceStatus(null);
+      return;
+    }
+    const tick = async () => {
+      if (disposed || gen !== statusGen) return;
+      try {
+        const snapshot = await client.deviceStatus(id);
+        if (disposed || gen !== statusGen) return;
+        setDeviceStatus(snapshot);
+      } catch (err) {
+        if (disposed || gen !== statusGen) return;
+        if (err instanceof OtpError && (err.status === 404 || err.status === 405)) {
+          setDeviceStatus(null);
+          statusGen += 1;
+          return;
+        }
+        markStatusStale(id);
+      }
+      if (!disposed && gen === statusGen) {
+        statusTimer = setTimeout(() => void tick(), DEVICE_STATUS_POLL_MS);
+      }
+    };
+    void tick();
+    onCleanup(() => {
+      if (gen === statusGen) statusGen += 1;
+      if (statusTimer !== undefined) {
+        clearTimeout(statusTimer);
+        statusTimer = undefined;
+      }
     });
   });
 
@@ -431,6 +490,11 @@ export function useConsole() {
     pagesOpGen += 1;
     unwatch?.();
     stopPolling();
+    statusGen += 1;
+    if (statusTimer !== undefined) {
+      clearTimeout(statusTimer);
+      statusTimer = undefined;
+    }
     previews.clear();
   });
 
@@ -573,6 +637,8 @@ export function useConsole() {
     availableDevices,
     selectDevice,
     device,
+    liveDevice,
+    deviceStatus,
     capabilities,
     mockMarksPdf: fetchMockMarksPdf,
     scanJobs,

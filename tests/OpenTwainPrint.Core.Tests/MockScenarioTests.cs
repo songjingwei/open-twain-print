@@ -8,12 +8,14 @@ public sealed class MockScenarioTests : IAsyncLifetime
 {
     private readonly string _dataDir = Path.Combine(Path.GetTempPath(), "otp-mock-scenarios-" + Guid.NewGuid().ToString("N"));
     private JobService _service = null!;
+    private readonly MockDeviceProvider _devices = new();
+    private readonly DeviceTelemetryQuery _telemetry = new();
     private CancellationTokenSource _runCts = null!;
     private Task _runTask = Task.CompletedTask;
 
     public Task InitializeAsync()
     {
-        _service = new JobService(_dataDir, new MockDeviceProvider());
+        _service = new JobService(_dataDir, _devices);
         _runCts = new CancellationTokenSource();
         _runTask = _service.RunAsync(_runCts.Token);
         return Task.CompletedTask;
@@ -56,6 +58,10 @@ public sealed class MockScenarioTests : IAsyncLifetime
         Assert.Equal(JobErrorCodes.DevicePaperJam, job.ErrorCode);
         Assert.Equal(1, job.PageCount);
         Assert.Single(_service.Pages(job.JobId));
+        var live = await _telemetry.QueryAsync(_devices.Find(job.DeviceId)!);
+        Assert.Equal("error", live.Status);
+        Assert.Contains("media-jam", live.Telemetry.Reasons);
+        Assert.Null(live.Telemetry.FeederHasPaper);
     }
 
     [Fact]
@@ -112,6 +118,11 @@ public sealed class MockScenarioTests : IAsyncLifetime
         var job = _service.Submit("print", "oop-resume", Parse(PrintMetadata(mockScenario: "outOfPaper")), SamplePdf());
         job = await WaitForStatus(job.Kind, job.JobId, "paused", TimeSpan.FromSeconds(15));
         Assert.Equal(JobErrorCodes.DeviceOutOfPaper, job.ErrorCode);
+        Assert.Equal(new JobProgress("submitting", 0, null), job.Progress);
+        var live = await _telemetry.QueryAsync(_devices.Find(job.DeviceId)!);
+        Assert.Equal("paused", live.Status);
+        Assert.Contains("media-empty", live.Telemetry.Reasons);
+        Assert.False(Assert.Single(live.Telemetry.Trays, tray => tray.Id == "byPassTray").HasPaper);
 
         var resumed = _service.ResumePrint(job.JobId);
         Assert.Equal("running", resumed.Status);
@@ -120,6 +131,7 @@ public sealed class MockScenarioTests : IAsyncLifetime
         job = await WaitForStatus(job.Kind, job.JobId, "completed", TimeSpan.FromSeconds(15));
         Assert.Equal("completed", job.Status);
         Assert.Null(job.ErrorCode);
+        Assert.Equal(new JobProgress("submitted", 0, null), job.Progress);
     }
 
     [Fact]

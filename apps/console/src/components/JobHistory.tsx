@@ -8,6 +8,7 @@ import {
 import type { Job, Kind } from "@open-twain-print/sdk";
 import type { ConsoleStore } from "../hooks/useConsole";
 import { formatJobStatus, isActiveStatus, isTerminalStatus } from "../lib/jobs";
+import { jobProgressLine } from "../lib/deviceStatus";
 import { jobStatusDetail } from "../lib/mockScenarios";
 import "./history.css";
 
@@ -132,6 +133,13 @@ const HistoryRowItem: Component<{
     });
 
   const canPreview = () => kind() === "scan" && job().pageCount > 0;
+  const progressLabel = () => jobProgressLine(job());
+  const extraNote = () => {
+    const progress = progressLabel();
+    const note = statusNote();
+    if (progress && note) return `${progress} · ${note}`;
+    return progress || note;
+  };
 
   const detailLabel = () => {
     if (kind() === "print") return "PDF";
@@ -173,7 +181,7 @@ const HistoryRowItem: Component<{
           />
           <span class="jh-status-text">
             <span>{formatJobStatus(job().status)}</span>
-            <Show when={statusNote()}>
+            <Show when={extraNote()}>
               {(note) => <span class="jh-status-note">· {note()}</span>}
             </Show>
           </span>

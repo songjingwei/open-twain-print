@@ -52,6 +52,7 @@ SDK 包：`@open-twain-print/sdk`。Agent Skill：[skills/open-twain-print/SKILL
 | [README.md](README.md) | 所有人 | 本页：按用户 / 接入 / 开发 / 法务分流 |
 | [overview.md](overview.md) | 所有人 | 当前实现范围、平台、任务语义 |
 | [business-integration.md](business-integration.md) | 接入方 | 业务站如何调 SDK |
+| [device-status.md](device-status.md) | 接入方、现场运维 | 查询卡纸、进纸器、纸盒、耗材与任务进度 |
 | [example/](example/) | 接入方 | 最小浏览器示例 |
 | [building.md](building.md) | 开发者 | Node 22、mise、.NET 10.0.405、打包脚本、自启、CI Secrets **名**、e2e |
 | [faq.md](faq.md) | 所有人 | 环回、出纸、`unknown`、GUI vs headless、Linux、Mock、HTTPS、幂等、数据目录 |

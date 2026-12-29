@@ -40,7 +40,10 @@ internal sealed class WindowsPrintContext : IDisposable
             (int)Math.Round(options.OffsetMm.Y * y) - GetDeviceCaps(_dc, offsetY), width, height);
     }
 
-    public void Submit(PdfPrintPages pdf, PrintRequest options, CancellationToken token, string? outputFile = null)
+    public void Submit(PdfPrintPages pdf, PrintRequest options, CancellationToken token, string? outputFile = null) =>
+        Submit(pdf, options, NullProgress.Instance, token, outputFile);
+
+    public void Submit(PdfPrintPages pdf, PrintRequest options, IProgress<JobProgress> progress, CancellationToken token, string? outputFile = null)
     {
         var target = Layout(options);
         var info = new DocInfo { Size = Marshal.SizeOf<DocInfo>(), Name = "OpenTwainPrint", Output = outputFile };
@@ -59,6 +62,7 @@ internal sealed class WindowsPrintContext : IDisposable
                         0, 0, pdf.Width, pdf.Height, pixels, ref header, 0, sourceCopy) <= 0 || EndPage(_dc) <= 0)
                         throw Unavailable();
                 });
+                progress.Report(new(JobProgressStages.Spooling, page + 1, pdf.Count));
             }
             if (EndDoc(_dc) <= 0) throw Unavailable();
         }

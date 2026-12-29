@@ -91,6 +91,8 @@ public sealed record DeviceAdapter(
 {
     // Spooler lookup only. Never include the port in the public device DTO.
     internal string? QueuePort { get; init; }
+    internal Uri? ScannerStatusEndpoint { get; init; }
+    internal MockDeviceState? MockState { get; init; }
 }
 
 public interface IDeviceProvider
@@ -113,6 +115,13 @@ public interface IPrinterAdapter
         string pdfPath,
         Func<string, Task> pauseAsync,
         CancellationToken cancellationToken);
+
+    Task PrintAsync(JsonElement request, string pdfPath, Func<string, Task> pauseAsync,
+        IProgress<JobProgress> progress, CancellationToken cancellationToken)
+    {
+        progress.Report(new(JobProgressStages.Submitting, 0, null));
+        return PrintAsync(request, pdfPath, pauseAsync, cancellationToken);
+    }
 }
 
 public static class JobErrorCodes

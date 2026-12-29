@@ -44,9 +44,44 @@ public sealed class JobProgressTests
             PageCount = 1,
             CreatedAt = DateTimeOffset.UtcNow,
         });
-        Assert.Equal("扫描失败 · 已处理 1 页", JobProgress.Banner([print, scan], "scan-2"));
+        Assert.Equal("扫描失败 · 已处理 1 页 · 扫描失败，请检查设备后重试", JobProgress.Banner([print, scan], "scan-2"));
         Assert.Equal("打印执行中", JobProgress.Banner([print, scan], "scan-2", JobKinds.Print));
-        Assert.Equal("扫描失败 · 已处理 1 页", JobProgress.Banner([print, scan], "scan-2", JobKinds.Scan));
+        Assert.Equal("扫描失败 · 已处理 1 页 · 扫描失败，请检查设备后重试", JobProgress.Banner([print, scan], "scan-2", JobKinds.Scan));
+    }
+
+    [Fact]
+    public void BannerAndRow_KeepProgressWithJamAndPausedPrint()
+    {
+        var failed = new JobRow(new JobDto
+        {
+            JobId = "scan-jam",
+            Kind = JobKinds.Scan,
+            DeviceId = "s",
+            Status = JobStatuses.Failed,
+            PageCount = 3,
+            ErrorCode = "device.paperJam",
+            Progress = new JobProgressDto { Stage = "scanning", Current = 3, Total = null },
+            CreatedAt = DateTimeOffset.UtcNow,
+        });
+        var paused = new JobRow(new JobDto
+        {
+            JobId = "print-pause",
+            Kind = JobKinds.Print,
+            DeviceId = "p",
+            Status = JobStatuses.Paused,
+            PageCount = 1,
+            ErrorCode = "device.outOfPaper",
+            Progress = new JobProgressDto { Stage = "spooling", Current = 1, Total = 4 },
+            CreatedAt = DateTimeOffset.UtcNow,
+        });
+        Assert.Equal("已扫描 3 面", failed.PageLabel);
+        Assert.Equal("卡纸", failed.ErrorLabel);
+        Assert.True(failed.CanDelete);
+        Assert.Equal("扫描失败 · 已扫描 3 面 · 卡纸", JobProgress.Format(failed));
+        Assert.Equal("已送队列 1/4 页", paused.PageLabel);
+        Assert.Equal("缺纸", paused.ErrorLabel);
+        Assert.True(paused.CanResume);
+        Assert.Equal("打印已暂停 · 已送队列 1/4 页 · 缺纸", JobProgress.Format(paused));
     }
 
     [Fact]
@@ -58,6 +93,8 @@ public sealed class JobProgressTests
         Assert.Equal("自动", UiText.Tray("自动选择"));
         Assert.Equal("纸盒 4", UiText.Tray("ipp:tray-4"));
         Assert.Equal("纸盒 2", UiText.Tray("Drawer 2"));
+        Assert.Equal("黑白", UiText.Protocol("blackWhite"));
+        Assert.Equal("黑白", UiText.Protocol("BLACKWHITE"));
         Assert.Equal("300 DPI", UiText.Dpi(300));
         var color = new ChoiceOption("grayscale", UiText.Protocol("grayscale"));
         Assert.Equal("grayscale", color.Value);

@@ -123,6 +123,16 @@ export function createHttp(runtime: HttpRuntime) {
       return readJson<Capabilities>(response);
     },
 
+    async deviceStatus(deviceId: string): Promise<Device> {
+      const response = await request(
+        joinUrl(
+          runtime.baseUrl,
+          `${API_PREFIX}/devices/${encodeURIComponent(deviceId)}/status`,
+        ),
+      );
+      return readJson<Device>(response);
+    },
+
     async jobs(kind: Kind): Promise<Job[]> {
       const response = await request(joinUrl(runtime.baseUrl, `${API_PREFIX}/${kind}/jobs`));
       const rows = await readJson<Omit<Job, "kind">[]>(response);

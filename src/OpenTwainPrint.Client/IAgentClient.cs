@@ -9,6 +9,7 @@ public interface IAgentClient : IAsyncDisposable
     Task<IReadOnlyList<DeviceDto>> GetDevicesAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<DeviceDto>> DiscoverAsync(CancellationToken cancellationToken = default);
     Task<CapabilitiesDto> GetCapabilitiesAsync(string deviceId, CancellationToken cancellationToken = default);
+    Task<DeviceDto> GetDeviceStatusAsync(string deviceId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<JobDto>> ListJobsAsync(JobKind kind, CancellationToken cancellationToken = default);
     Task<JobDto> GetJobAsync(JobKind kind, string jobId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<ScanPageDto>> GetPagesAsync(string jobId, CancellationToken cancellationToken = default);

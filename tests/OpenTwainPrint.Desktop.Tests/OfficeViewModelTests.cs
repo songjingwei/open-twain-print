@@ -343,6 +343,8 @@ public sealed class OfficeViewModelTests
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
         public Task<HealthDto> HealthAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<IReadOnlyList<DeviceDto>> GetDevicesAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<DeviceDto> GetDeviceStatusAsync(string deviceId, CancellationToken cancellationToken) =>
+            Task.FromResult(new DeviceDto { DeviceId = deviceId, Name = deviceId, Status = "online" });
         public JobDto? ScanJob { get; init; }
         public byte[]? ScanBytes { get; init; }
         public int ExpectedPages { get; set; }
