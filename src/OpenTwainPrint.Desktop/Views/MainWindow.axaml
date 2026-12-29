@@ -82,6 +82,10 @@
               <TextBlock Grid.Column="1" FontSize="12" LineHeight="16" VerticalAlignment="Center" Text="{Binding ConnectionLabel}"/>
             </Grid>
           </Border>
+          <Button Classes="ghost" Content="{Binding UpdateLabel}" Command="{Binding CheckUpdateCommand}"
+                  IsEnabled="{Binding !UpdateBusy}" ToolTip.Tip="{Binding UpdateHint}"/>
+          <Button Classes="ghost" Content="安装更新" Command="{Binding ApplyUpdateCommand}"
+                  IsVisible="{Binding UpdateAvailable}" IsEnabled="{Binding !UpdateBusy}"/>
           <Button Classes="ghost" Content="刷新" Command="{Binding RefreshAllCommand}" IsEnabled="{Binding !Busy}"/>
           <Button Classes="ghost" Content="重连" Command="{Binding ReconnectCommand}"
                   IsVisible="{Binding !ServiceOk}" IsEnabled="{Binding !Busy}"/>

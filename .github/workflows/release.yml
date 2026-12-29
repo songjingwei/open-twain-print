@@ -1,3 +1,5 @@
+# In-app update checks GitHub Releases only. Tag must be v* (e.g. v0.1.0);
+# assets must include SHA256SUMS.txt. See docs/building.md.
 name: Release
 
 on:
@@ -7,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v0.1.0)"
+        description: "Release tag (must be v*, e.g. v0.1.0). In-app updates ignore untagged builds."
         required: true
         type: string
       prerelease:

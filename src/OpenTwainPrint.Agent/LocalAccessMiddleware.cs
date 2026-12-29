@@ -32,7 +32,7 @@ public sealed class LocalAccessMiddleware(RequestDelegate next)
             {
                 headers.Vary = "Origin, Access-Control-Request-Method, Access-Control-Request-Headers";
                 headers.AccessControlAllowMethods = "GET, POST, DELETE, OPTIONS";
-                headers.AccessControlAllowHeaders = "Content-Type, Idempotency-Key";
+                headers.AccessControlAllowHeaders = "Content-Type, Idempotency-Key, X-OTP-Local";
                 if (request.Headers["Access-Control-Request-Private-Network"] == "true")
                     headers["Access-Control-Allow-Private-Network"] = "true";
                 context.Response.StatusCode = StatusCodes.Status204NoContent;

@@ -35,6 +35,9 @@ public sealed class OtpOptions
     /// </summary>
     public bool IncludeMockDevices => EnvFlag("OTP_MOCK") ?? IsDevelopmentHost();
 
+    /// <summary>Include GitHub prereleases when checking for updates (<c>OTP_UPDATE_PRERELEASE=1</c>).</summary>
+    public bool IncludePrereleaseUpdates => EnvFlag("OTP_UPDATE_PRERELEASE") == true;
+
     public static bool? EnvFlag(string name)
     {
         var raw = Environment.GetEnvironmentVariable(name);

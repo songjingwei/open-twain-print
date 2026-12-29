@@ -44,6 +44,18 @@ builder.Services.AddSingleton(sp =>
         logger.LogWarning(error, "Device discovery failed for {Provider}", provider.GetType().Name), seed);
 });
 builder.Services.AddSingleton(sp => new JobService(options.DataDirectory, sp.GetRequiredService<DeviceCatalog>()));
+builder.Services.AddSingleton<IReleaseFeed>(_ => new GitHubReleaseFeed(new HttpClient
+{
+    Timeout = TimeSpan.FromMinutes(5),
+}));
+builder.Services.AddSingleton(sp => new AppUpdateService(
+    sp.GetRequiredService<JobService>(),
+    sp.GetRequiredService<IReleaseFeed>(),
+    AppVersion.FromAssembly(typeof(Program).Assembly),
+    AppVersion.CurrentPlatform(),
+    AppVersion.CurrentFlavor(DesktopShell.FindDesktopExecutable() is not null),
+    options.DataDirectory,
+    options.IncludePrereleaseUpdates));
 builder.Services.AddSingleton<DeviceTelemetryQuery>();
 builder.Services.AddSingleton<EventsHub>();
 builder.Services.AddHostedService<JobWorkerHostedService>();
@@ -85,8 +97,26 @@ api.MapGet("/health", () =>
 });
 
 api.MapGet("/version", () => Results.Json(
-    new VersionDto(typeof(Program).Assembly.GetName().Version?.ToString() ?? "0.0.0"),
+    new VersionDto(
+        AppVersion.FromAssembly(typeof(Program).Assembly),
+        AppVersion.CurrentPlatform(),
+        AppVersion.CurrentFlavor(DesktopShell.FindDesktopExecutable() is not null)),
     OtpJsonContext.Default.VersionDto));
+
+api.MapGet("/update", (AppUpdateService updates) =>
+    Results.Json(updates.Snapshot(), OtpJsonContext.Default.AppUpdateCheck));
+api.MapPost("/update/check", async (HttpRequest request, AppUpdateService updates, CancellationToken token) =>
+{
+    if (!LocalSettingsRequest(request)) return Results.StatusCode(403);
+    var check = await updates.CheckAsync(token).ConfigureAwait(false);
+    return Results.Json(check, OtpJsonContext.Default.AppUpdateCheck);
+});
+api.MapPost("/update/apply", async (HttpRequest request, AppUpdateService updates, CancellationToken token) =>
+{
+    if (!LocalSettingsRequest(request)) return Results.StatusCode(403);
+    var result = await updates.ApplyAsync(token).ConfigureAwait(false);
+    return Results.Json(result, OtpJsonContext.Default.AppUpdateApply);
+});
 
 var deviceApi = api.MapGroup("/devices");
 deviceApi.MapGet("", (DeviceCatalog devices) => ListDevices(devices.GetDevices()));

@@ -84,6 +84,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install-autostart.ps1
 
 仓库尚未打 `v*` 标签，[Releases](https://github.com/songjingwei/open-twain-print/releases) 目前是空的。请用本地打包出的 `OpenTwainPrint-win-x64-setup.exe` 或 `OpenTwainPrint-win-x64-headless-setup.exe`。
 
+**应用内「检查更新」要求已发 GitHub Release。** 发版时推送 `v*` 标签（如 `v0.1.0`），让 [Release 工作流](.github/workflows/release.yml) 挂上 setup/zip 和 `SHA256SUMS.txt`；没有这一步时界面会显示「还没有正式发行包」。步骤见 [building.md · 打 `v*` Release](docs/building.md#打-v-release应用内升级的前提)。
+
 ### macOS
 
 解压 `OpenTwainPrint-osx-arm64.zip` 或 `osx-x64`，安装到 `~/Applications/OpenTwainPrint`：

@@ -116,7 +116,24 @@ mise exec -- pnpm package:mac-x64
 
 签名身份：`APPLE_SIGN_IDENTITY` 或 `--sign-identity`；`--auto-sign` 会从钥匙串猜 `Developer ID Application: …`。没有证书时脚本会警告并打出未签名包。
 
-推送 `v*` 标签或手动跑 Actions 里的 **Release** 工作流，会挂 Windows 完整/headless 的 setup.exe + zip、macOS 完整/headless zip 和 `SHA256SUMS.txt`。当前仓库还没有 `v*` 标签。
+## 打 `v*` Release（应用内升级的前提）
+
+本机「检查更新」**只读 GitHub Releases**，不读 `main`、CI artifact 或本机 `artifacts/`。没有 `v*` 标签且没有挂上资产的 Release 时，界面会显示「还没有正式发行包」——这不是 bug。**发版前请勿忘打这个标签**，否则装好的客户端永远检不到更新。
+
+1. CHANGELOG 里写清这一版要公布的变更。
+2. 在 `main` 打 **semver 标签**，必须是 `v*`（例如 `v0.1.0`；预发行 `v0.1.0-rc.1`）并 **push 该标签**：
+   ```bash
+   git tag v0.1.0
+   git push origin v0.1.0
+   ```
+   或者在 Actions 里手动跑 **Release**，`tag` 填 `v0.1.0`。不要用 `0.1.0`（没有 `v`）或随便文字标签——[`release.yml`](../.github/workflows/release.yml) 只在 `v*` 上触发。
+3. 等工作流把下面资产挂上 **GitHub Release**（缺一不行，应用内升级会拒绝安装）：
+   - Windows：`OpenTwainPrint-win-x64-setup.exe` 与 `-headless-setup.exe`，以及对应 zip
+   - macOS：`OpenTwainPrint-osx-arm64.zip` / `osx-x64.zip` 与 `*-headless.zip`
+   - **`SHA256SUMS.txt`**（必需；应用下载后按此校验，没有哈希不装）
+4. 发布时工作流把 `OTP_APP_VERSION` 写进 Agent/Desktop 程序集。客户端只对应 **同一平台 + 同一 full/headless** 的资产。预发行默认不计入检查；本机 `OTP_UPDATE_PRERELEASE=1` 才包含预发行。
+
+当前仓库还没有 `v*` 标签。打了第一个 Release 之后，已装客户端的「检查更新」才能找到包。
 
 ## 登录自启脚本
 
@@ -154,7 +171,7 @@ macOS **日志**在 `~/Library/Logs/OpenTwainPrint/`，不是数据目录。终�
 工作流：
 
 - [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) — `main` 的 push / PR：Win 打完整 + headless 的 zip / setup.exe（有 Windows 证书则 Authenticode）；macOS 打 arm64/x64 完整与 headless zip，有证书则签名（三项公证凭据齐全才公证）
-- [`.github/workflows/release.yml`](../.github/workflows/release.yml) — `v*` 标签或 `workflow_dispatch`：同样打包并发布 GitHub Release
+- [`.github/workflows/release.yml`](../.github/workflows/release.yml) — `v*` 标签或 `workflow_dispatch`：打包并发布 GitHub Release（应用内升级的唯一来源，见上文「打 `v*` Release」）
 
 CI 用 Node **22** + `global.json` 里的 SDK。前端 `pnpm install --frozen-lockfile`。
 

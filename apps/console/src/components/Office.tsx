@@ -182,6 +182,11 @@ export const Office: Component<{ c: ConsoleStore }> = (props) => {
               <StatusBar
                 serviceOk={props.c.serviceOk()}
                 serviceMode={props.c.serviceMode()}
+                appVersion={props.c.appVersion()}
+                update={props.c.update()}
+                updateBusy={props.c.updateBusy()}
+                onCheckUpdate={() => void props.c.checkUpdate()}
+                onApplyUpdate={() => void props.c.applyUpdate()}
                 wsState={props.c.wsState()}
                 device={props.c.liveDevice?.() ?? props.c.device()}
                 lastRefreshAt={props.c.lastRefreshAt()}

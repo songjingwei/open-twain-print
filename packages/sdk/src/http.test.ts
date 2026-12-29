@@ -3,6 +3,18 @@ import { createHttp } from "./http.js";
 import type { Capabilities, PaperSizeCapabilities, ScanPaperSource } from "./index.js";
 
 describe("http client", () => {
+  it("reads the agent version", async () => {
+    const fetchImpl = vi.fn(async (input: RequestInfo) => {
+      expect(String(input)).toBe("http://127.0.0.1:19876/api/v1/version");
+      return new Response(JSON.stringify({ version: "0.2.0", platform: "win-x64", flavor: "full" }));
+    });
+    const http = createHttp({
+      baseUrl: "http://127.0.0.1:19876",
+      fetchImpl: fetchImpl as typeof fetch,
+    });
+    await expect(http.version()).resolves.toEqual({ version: "0.2.0", platform: "win-x64", flavor: "full" });
+  });
+
   it("sends idempotency key for scan", async () => {
     const fetchImpl = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
       const url = String(input);

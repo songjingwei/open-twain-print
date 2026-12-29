@@ -37,7 +37,7 @@ public sealed record CapabilitiesDto(
 
 public sealed record HealthDto(string Status, string Mode);
 
-public sealed record VersionDto(string Version);
+public sealed record VersionDto(string Version, string Platform, string Flavor);
 
 public sealed record ErrorBody(string Code, string Message);
 

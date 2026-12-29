@@ -16,6 +16,8 @@ namespace OpenTwainPrint.Agent;
 [JsonSerializable(typeof(CapabilitiesDto))]
 [JsonSerializable(typeof(HealthDto))]
 [JsonSerializable(typeof(VersionDto))]
+[JsonSerializable(typeof(AppUpdateCheck))]
+[JsonSerializable(typeof(AppUpdateApply))]
 [JsonSerializable(typeof(ErrorEnvelope))]
 [JsonSerializable(typeof(ErrorBody))]
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]

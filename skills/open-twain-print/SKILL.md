@@ -98,7 +98,7 @@ WS 连上先 `ready`，业务事件：`scan.pageCompleted`、`scan.jobStatusChan
 
 基路径 `/api/v1`，仅本机。扫描/打印创建都要头 `Idempotency-Key`。
 
-- `GET /health` `GET /version`
+- `GET /health` `GET /version` `GET|POST /api/v1/update/*`（本机升级；业务站一般不用）
 - `GET /devices` `POST /devices/discover`
 - `GET /devices/{deviceId}/capabilities` `GET /devices/{deviceId}/status`
 - `POST /scan/jobs` JSON → 202 `{ jobId, status, revision }`

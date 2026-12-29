@@ -10,6 +10,26 @@ internal sealed class AgentHttp(HttpClient http)
     public Task<HealthDto> HealthAsync(CancellationToken token) =>
         ReadAsync<HealthDto>(new HttpRequestMessage(HttpMethod.Get, Loopback.ApiPrefix + "/health"), token);
 
+    public Task<VersionDto> VersionAsync(CancellationToken token) =>
+        ReadAsync<VersionDto>(new HttpRequestMessage(HttpMethod.Get, Loopback.ApiPrefix + "/version"), token);
+
+    public Task<AppUpdateCheckDto> UpdateAsync(CancellationToken token) =>
+        ReadAsync<AppUpdateCheckDto>(new HttpRequestMessage(HttpMethod.Get, Loopback.ApiPrefix + "/update"), token);
+
+    public Task<AppUpdateCheckDto> CheckUpdateAsync(CancellationToken token)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, Loopback.ApiPrefix + "/update/check");
+        request.Headers.Add("X-OTP-Local", "1");
+        return ReadAsync<AppUpdateCheckDto>(request, token);
+    }
+
+    public Task<AppUpdateApplyDto> ApplyUpdateAsync(CancellationToken token)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, Loopback.ApiPrefix + "/update/apply");
+        request.Headers.Add("X-OTP-Local", "1");
+        return ReadAsync<AppUpdateApplyDto>(request, token);
+    }
+
     public async Task<bool> ProbeHealthAsync(CancellationToken token)
     {
         try

@@ -183,6 +183,12 @@ export interface HealthResponse {
   mode?: string;
 }
 
+export interface VersionResponse {
+  version: string;
+  platform?: string;
+  flavor?: string;
+}
+
 export interface ScanSourceCapabilities {
   paperSource: string;
   dpi: number[];

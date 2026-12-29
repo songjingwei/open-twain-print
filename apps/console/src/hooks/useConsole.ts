@@ -82,6 +82,16 @@ export function useConsole() {
 
   const [serviceOk, setServiceOk] = createSignal<boolean | null>(null);
   const [serviceMode, setServiceMode] = createSignal<string>("");
+  const [appVersion, setAppVersion] = createSignal("");
+  const [update, setUpdate] = createSignal<{
+    currentVersion: string;
+    latestVersion?: string | null;
+    updateAvailable: boolean;
+    busyBlocked: boolean;
+    status: string;
+    notes?: string | null;
+  } | null>(null);
+  const [updateBusy, setUpdateBusy] = createSignal(false);
   const [wsState, setWsState] = createSignal<WsState>("connecting");
   const [devices, setDevices] = createSignal<Device[]>([]);
   const [refreshingDevices, setRefreshingDevices] = createSignal(false);
@@ -316,6 +326,63 @@ export function useConsole() {
     } catch {
       setServiceOk(false);
       setServiceMode("");
+    }
+    try {
+      const v = await client.version();
+      setAppVersion(v.version ?? "");
+    } catch {
+      setAppVersion("");
+    }
+  }
+
+  async function checkUpdate() {
+    if (updateBusy()) return;
+    setUpdateBusy(true);
+    clearError();
+    try {
+      const response = await fetch("/api/v1/update/check", {
+        method: "POST",
+        credentials: "omit",
+        cache: "no-store",
+        headers: { "X-OTP-Local": "1" },
+      });
+      if (!response.ok) throw new OtpError(response.status, "update.checkFailed", "检查更新失败");
+      setUpdate(await response.json());
+    } catch (e) {
+      setUserError(e);
+    } finally {
+      setUpdateBusy(false);
+    }
+  }
+
+  async function applyUpdate() {
+    if (updateBusy()) return;
+    if (!window.confirm("将下载发行包并校验 SHA256，再覆盖安装。进行中的扫描/打印会中断。确认现在升级？"))
+      return;
+    setUpdateBusy(true);
+    clearError();
+    try {
+      const response = await fetch("/api/v1/update/apply", {
+        method: "POST",
+        credentials: "omit",
+        cache: "no-store",
+        headers: { "X-OTP-Local": "1" },
+      });
+      if (!response.ok) throw new OtpError(response.status, "update.applyFailed", "安装更新失败");
+      const result = await response.json() as { started?: boolean; status?: string };
+      if (result.started) {
+        setError("安装程序已启动，窗口可能会关闭。完成后请再打开本页。");
+      } else if (result.status === "busy") {
+        setError("有扫描或打印任务进行中，请完成或取消后再升级。");
+      } else if (result.status === "missing-hash" || result.status === "hash-mismatch") {
+        setError("发行包校验失败，未安装。请稍后重试或到 GitHub Releases 手动下载。");
+      } else {
+        setError("没有可安装的更新。");
+      }
+    } catch (e) {
+      setUserError(e);
+    } finally {
+      setUpdateBusy(false);
     }
   }
 
@@ -629,6 +696,11 @@ export function useConsole() {
   return {
     serviceOk,
     serviceMode,
+    appVersion,
+    update,
+    updateBusy,
+    checkUpdate,
+    applyUpdate,
     wsState,
     devices,
     refreshingDevices,

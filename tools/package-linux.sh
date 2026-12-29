@@ -50,6 +50,23 @@ else
   echo "Skipping frontend build."
 fi
 
+resolve_packaged_version() {
+  if [[ -n "${OTP_APP_VERSION:-}" ]]; then
+    echo "${OTP_APP_VERSION#v}"
+    return
+  fi
+  if git -C "$REPO_ROOT" describe --tags --abbrev=0 >/dev/null 2>&1; then
+    git -C "$REPO_ROOT" describe --tags --abbrev=0 | sed 's/^v//'
+    return
+  fi
+  echo "0.0.0"
+}
+
+PACKAGE_VERSION="$(resolve_packaged_version)"
+PUBLISH_PROPS=(-p:Version="$PACKAGE_VERSION" -p:InformationalVersion="$PACKAGE_VERSION")
+
+echo "Packaging version $PACKAGE_VERSION"
+
 package_one() {
   local target_rid="$1"
   local publish_dir="$OUTPUT_DIR/$target_rid/OpenTwainPrint"
@@ -66,7 +83,8 @@ package_one() {
     -f net10.0 \
     -r "$target_rid" \
     --self-contained \
-    -o "$publish_dir"
+    -o "$publish_dir" \
+    "${PUBLISH_PROPS[@]}"
 
   echo "Publishing OpenTwainPrint.Desktop beside Agent ($publish_dir/desktop)..."
   dotnet publish "$REPO_ROOT/src/OpenTwainPrint.Desktop" \
@@ -74,7 +92,8 @@ package_one() {
     -f net10.0 \
     -r "$target_rid" \
     --self-contained \
-    -o "$publish_dir/desktop"
+    -o "$publish_dir/desktop" \
+    "${PUBLISH_PROPS[@]}"
 
   bash "$REPO_ROOT/tools/strip-publish-dir.sh" "$publish_dir"
 

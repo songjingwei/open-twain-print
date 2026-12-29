@@ -3,7 +3,7 @@
 OpenTwainPrint 是本机扫描 / 打印 Agent（环回 HTTP + WebSocket）和给教育业务站用的 TypeScript SDK。可以当普通扫打客户端，也可以让教育 Web 把现有复合机做成批阅一体机（扫原卷、痕迹 PDF 套印）。  
 先按角色选一篇；**当前实现以 overview 与仓库根 README 为准**，不要把早期评审稿当产品承诺。
 
-仓库尚未打 `v*` 标签。Windows 用户用 `OpenTwainPrint-win-x64-setup.exe`（或更小的 `*-headless-setup.exe`）；其它平台用 zip / `*-headless.zip`。开发者从源码跑见 [building.md](building.md)。
+仓库尚未打 `v*` 标签。Windows 用户用 `OpenTwainPrint-win-x64-setup.exe`（或更小的 `*-headless-setup.exe`）；其它平台用 zip / `*-headless.zip`。应用内「检查更新」要求已发 GitHub Release：推 `v*` 标签，步骤见 [building.md · 打 `v*` Release](building.md#打-v-release应用内升级的前提)。开发者从源码跑见 [building.md](building.md)。
 
 ## 先读哪篇
 

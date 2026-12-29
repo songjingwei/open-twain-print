@@ -370,6 +370,13 @@ public sealed class OfficeViewModelTests
             Task.FromResult<IReadOnlyList<JobDto>>([]);
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
         public Task<HealthDto> HealthAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<VersionDto> VersionAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(new VersionDto { Version = "0.0.0", Platform = "win-x64", Flavor = "full" });
+        public Task<AppUpdateCheckDto> GetUpdateAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(new AppUpdateCheckDto { CurrentVersion = "0.0.0", Status = "idle" });
+        public Task<AppUpdateCheckDto> CheckUpdateAsync(CancellationToken cancellationToken) => GetUpdateAsync(cancellationToken);
+        public Task<AppUpdateApplyDto> ApplyUpdateAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(new AppUpdateApplyDto { Started = false, Status = "current" });
         public Task<IReadOnlyList<DeviceDto>> GetDevicesAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<DeviceDto> GetDeviceStatusAsync(string deviceId, CancellationToken cancellationToken) =>
             Task.FromResult(new DeviceDto { DeviceId = deviceId, Name = deviceId, Status = "online" });

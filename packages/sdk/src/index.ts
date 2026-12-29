@@ -13,6 +13,7 @@ export type {
   DeviceTelemetry,
   DeviceTrayTelemetry,
   HealthResponse,
+  VersionResponse,
   Job,
   JobEvent,
   JobEventType,

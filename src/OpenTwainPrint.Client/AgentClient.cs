@@ -41,6 +41,18 @@ public sealed class AgentClient : IAgentClient, ICalibrationClient, IPresetClien
     public Task<HealthDto> HealthAsync(CancellationToken cancellationToken = default) =>
         _http.HealthAsync(cancellationToken);
 
+    public Task<VersionDto> VersionAsync(CancellationToken cancellationToken = default) =>
+        _http.VersionAsync(cancellationToken);
+
+    public Task<AppUpdateCheckDto> GetUpdateAsync(CancellationToken cancellationToken = default) =>
+        _http.UpdateAsync(cancellationToken);
+
+    public Task<AppUpdateCheckDto> CheckUpdateAsync(CancellationToken cancellationToken = default) =>
+        _http.CheckUpdateAsync(cancellationToken);
+
+    public Task<AppUpdateApplyDto> ApplyUpdateAsync(CancellationToken cancellationToken = default) =>
+        _http.ApplyUpdateAsync(cancellationToken);
+
     public async Task<IReadOnlyList<DeviceDto>> GetDevicesAsync(CancellationToken cancellationToken = default) =>
         await _http.DevicesAsync(cancellationToken).ConfigureAwait(false);
 

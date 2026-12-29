@@ -136,6 +136,27 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
     [ObservableProperty] private bool _hasJobs;
     [ObservableProperty] private DeviceDto? _deviceStatus;
     [ObservableProperty] private string _deviceStatusSummary = "";
+    [ObservableProperty] private string _appVersion = "";
+    [ObservableProperty] private AppUpdateCheckDto? _update;
+    [ObservableProperty] private bool _updateBusy;
+    public bool UpdateAvailable => Update?.UpdateAvailable == true;
+    public string UpdateLabel => Update switch
+    {
+        { UpdateAvailable: true, LatestVersion: { } latest } => $"可更新到 {latest}",
+        { Status: "current" } => AppVersion.Length == 0 ? "已是最新" : $"{AppVersion} · 已是最新",
+        { Status: "busy" } => "有任务进行中，暂缓升级",
+        { Status: "unavailable" } => "暂时查不到新版本",
+        { Status: "none" } => "还没有正式发行包",
+        _ => AppVersion.Length == 0 ? "检查更新" : AppVersion,
+    };
+
+    public string UpdateHint => Update switch
+    {
+        { BusyBlocked: true } => "请等扫描或打印结束后再升级。升级会关掉当前窗口，由安装程序替换文件后自动再启动。",
+        { UpdateAvailable: true, LatestVersion: { } latest } =>
+            $"发现 {latest}。将下载安装包并校验 SHA256，再静默覆盖当前用户安装。进行中的任务会中断。",
+        _ => "从 GitHub Releases 检查同一平台、同一完整/无窗口包。",
+    };
     [ObservableProperty] private string _deviceStatusDetails = "";
     [ObservableProperty] private bool _hasDeviceStatusDetails;
     private int _statusGeneration;
@@ -247,6 +268,66 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
     private void DismissError() => Error = null;
 
     [RelayCommand]
+    private async Task CheckUpdateAsync()
+    {
+        if (UpdateBusy)
+            return;
+        UpdateBusy = true;
+        try
+        {
+            AppVersion = (await _client.VersionAsync(_cts.Token).ConfigureAwait(true)).Version;
+            Update = await _client.CheckUpdateAsync(_cts.Token).ConfigureAwait(true);
+            OnPropertyChanged(nameof(UpdateAvailable));
+            OnPropertyChanged(nameof(UpdateLabel));
+            OnPropertyChanged(nameof(UpdateHint));
+        }
+        catch (Exception ex)
+        {
+            Error = FormatError(ex);
+        }
+        finally
+        {
+            UpdateBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task ApplyUpdateAsync()
+    {
+        if (UpdateBusy)
+            return;
+        if (!await _dialogs.ConfirmAsync("安装更新", UpdateHint + "\n\n确认现在下载并安装？").ConfigureAwait(true))
+            return;
+        UpdateBusy = true;
+        try
+        {
+            var result = await _client.ApplyUpdateAsync(_cts.Token).ConfigureAwait(true);
+            if (result.Started)
+                await _dialogs.AlertAsync("正在安装", "安装程序已启动。完成后 Agent 会再拉起，请稍候。").ConfigureAwait(true);
+            else if (result.Status == "busy")
+                Error = "有扫描或打印任务进行中，请完成或取消后再升级。";
+            else if (result.Status == "missing-hash" || result.Status == "hash-mismatch")
+                Error = "发行包校验失败，未安装。请稍后重试或到 GitHub Releases 手动下载。";
+            else if (result.Status == "unsupported-platform")
+                Error = "当前平台不支持自动覆盖安装，请手动下载发行包。";
+            else
+                Error = "没有可安装的更新。";
+            Update = await _client.GetUpdateAsync(_cts.Token).ConfigureAwait(true);
+            OnPropertyChanged(nameof(UpdateAvailable));
+            OnPropertyChanged(nameof(UpdateLabel));
+            OnPropertyChanged(nameof(UpdateHint));
+        }
+        catch (Exception ex)
+        {
+            Error = FormatError(ex);
+        }
+        finally
+        {
+            UpdateBusy = false;
+        }
+    }
+
+    [RelayCommand]
     private async Task ReconnectAsync()
     {
         Error = null;
@@ -274,6 +355,18 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
                 var health = await _client.HealthAsync(ct).ConfigureAwait(true);
                 ServiceOk = string.Equals(health.Status, "ok", StringComparison.OrdinalIgnoreCase);
                 ServiceMode = health.Mode ?? "";
+                try
+                {
+                    AppVersion = (await _client.VersionAsync(ct).ConfigureAwait(true)).Version;
+                    Update ??= await _client.GetUpdateAsync(ct).ConfigureAwait(true);
+                    OnPropertyChanged(nameof(UpdateAvailable));
+                    OnPropertyChanged(nameof(UpdateLabel));
+                    OnPropertyChanged(nameof(UpdateHint));
+                }
+                catch
+                {
+                    // Version/update endpoints are optional on older Agents.
+                }
             }
             catch (Exception ex)
             {

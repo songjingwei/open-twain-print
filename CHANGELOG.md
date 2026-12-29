@@ -10,6 +10,7 @@ once a `v*` GitHub Release exists. Until then, treat `main` as unreleased.
 
 ### Added
 
+- In-app update checks against GitHub Releases (`/api/v1/update/*`): same platform + full/headless artifact, `SHA256SUMS.txt` verification, Windows silent per-user installer apply, macOS zip + `install-autostart-mac.sh` via Terminal.
 - Install `-Headless` / `--headless` (`OTP_HEADLESS`; GUI vs headless as one Agent).
 - Windows per-user Inno Setup installer (`OpenTwainPrint-win-x64-setup.exe`): wizard, HKCU autostart via `start-agent.vbs`, optional Authenticode when a cert is configured.
 - Smaller **headless** artifacts without `desktop/`：`OpenTwainPrint-win-x64-headless-setup.exe` / `-headless.zip`，以及 macOS / Linux 的 `*-headless.zip`。同一 Agent，浏览器控制台仍可用。
@@ -19,6 +20,7 @@ once a `v*` GitHub Release exists. Until then, treat `main` as unreleased.
 
 ### Changed
 
+- Docs: shipping a user-visible version requires a `v*` GitHub Release; in-app update checks only that, and show “还没有正式发行包” until the first tag exists.
 - Windows / macOS / Linux 发行包去掉 pdb、createdump、调试器辅助 dll、控制台 source map 和静态资源的 `.gz`/`.br` 副本，安装体积明显下降。Agent 与 Desktop 仍各自 self-contained（Skia 主版本不同，不能共用一份运行时）。
 
 ### Fixed

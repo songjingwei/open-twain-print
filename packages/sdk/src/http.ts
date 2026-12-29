@@ -3,6 +3,7 @@ import type {
   Capabilities,
   Device,
   HealthResponse,
+  VersionResponse,
   Job,
   Kind,
   Page,
@@ -98,6 +99,11 @@ export function createHttp(runtime: HttpRuntime) {
     async health(): Promise<HealthResponse> {
       const response = await request(joinUrl(runtime.baseUrl, `${API_PREFIX}/health`));
       return readJson<HealthResponse>(response);
+    },
+
+    async version(): Promise<VersionResponse> {
+      const response = await request(joinUrl(runtime.baseUrl, `${API_PREFIX}/version`));
+      return readJson<VersionResponse>(response);
     },
 
     async devices(): Promise<Device[]> {

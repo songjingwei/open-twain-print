@@ -34,6 +34,7 @@ function resolveWebSocket(options: ClientOptions): typeof WebSocket {
 
 export interface OtpClient {
   health(): ReturnType<ReturnType<typeof createHttp>["health"]>;
+  version(): ReturnType<ReturnType<typeof createHttp>["version"]>;
   devices(): ReturnType<ReturnType<typeof createHttp>["devices"]>;
   discover(): ReturnType<ReturnType<typeof createHttp>["discover"]>;
   capabilities(deviceId: string): ReturnType<ReturnType<typeof createHttp>["capabilities"]>;
@@ -84,6 +85,7 @@ export function createClient(options: ClientOptions = {}): OtpClient {
 
   return {
     health: () => http.health(),
+    version: () => http.version(),
     devices: () => http.devices(),
     discover: () => http.discover(),
     capabilities: (deviceId) => http.capabilities(deviceId),

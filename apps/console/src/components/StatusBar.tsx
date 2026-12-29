@@ -1,7 +1,8 @@
-import type { Component } from "solid-js";
+import { Show, type Component } from "solid-js";
 import type { Device } from "@open-twain-print/sdk";
 import { wsStateLabel, type WsState } from "../lib/jobs";
 import { protocolLabel } from "../lib/labels";
+import { deviceStatusLabel } from "../lib/deviceStatus";
 import "./StatusBar.css";
 
 function ChevronDownIcon() {
@@ -24,6 +25,17 @@ function ChevronDownIcon() {
 export const StatusBar: Component<{
   serviceOk: boolean | null;
   serviceMode: string;
+  appVersion?: string;
+  update?: {
+    currentVersion: string;
+    latestVersion?: string | null;
+    updateAvailable: boolean;
+    busyBlocked: boolean;
+    status: string;
+  } | null;
+  updateBusy?: boolean;
+  onCheckUpdate?: () => void;
+  onApplyUpdate?: () => void;
   wsState: WsState;
   device: Device | null;
   lastRefreshAt: Date | null;
@@ -68,7 +80,7 @@ export const StatusBar: Component<{
   const deviceLine = () => {
     const d = props.device;
     if (!d) return "未发现设备";
-    return `${d.name} · ${protocolLabel(d.status)}`;
+    return `${d.name} · ${deviceStatusLabel(d)}`;
   };
 
   return (
@@ -101,6 +113,10 @@ export const StatusBar: Component<{
               上次刷新：{props.lastRefreshAt.toLocaleString("zh-CN")}
             </p>
           )}
+          <p class="otp-connectMeta">版本：{props.appVersion || "未知"}</p>
+          <Show when={props.update?.updateAvailable}>
+            <p class="otp-connectMeta">可更新到 {props.update?.latestVersion}</p>
+          </Show>
           <div class="otp-connectFooter">
             <button
               type="button"
@@ -110,6 +126,24 @@ export const StatusBar: Component<{
             >
               {props.refreshBusy ? "刷新中…" : "刷新服务、设备与任务"}
             </button>
+            <button
+              type="button"
+              class="otp-connectRefresh"
+              disabled={props.updateBusy}
+              onClick={() => props.onCheckUpdate?.()}
+            >
+              {props.updateBusy ? "检查中…" : "检查更新"}
+            </button>
+            <Show when={props.update?.updateAvailable}>
+              <button
+                type="button"
+                class="otp-connectRefresh"
+                disabled={props.updateBusy}
+                onClick={() => props.onApplyUpdate?.()}
+              >
+                安装更新
+              </button>
+            </Show>
           </div>
         </div>
       </details>

@@ -35,13 +35,17 @@ if (Test-Path -LiteralPath $publishDir) {
 }
 New-Item -ItemType Directory -Force -Path $publishDir | Out-Null
 
-Write-Host "Publishing OpenTwainPrint.Agent (net10.0, win-x64, self-contained)..."
+$version = Resolve-PackagedVersion
+$publishProps = @("-p:Version=$version", "-p:InformationalVersion=$version")
+
+Write-Host "Publishing OpenTwainPrint.Agent (net10.0, win-x64, self-contained, version $version)..."
 dotnet publish (Join-Path $repoRoot "src\OpenTwainPrint.Agent") `
     -c Release `
     -f net10.0 `
     -r win-x64 `
     --self-contained `
-    -o $publishDir
+    -o $publishDir `
+    @publishProps
 
 if ($LASTEXITCODE -ne 0) {
     throw "dotnet publish Agent failed with exit code $LASTEXITCODE"
@@ -54,7 +58,8 @@ dotnet publish (Join-Path $repoRoot "src\OpenTwainPrint.Desktop") `
     -f net10.0 `
     -r win-x64 `
     --self-contained `
-    -o $desktopDir
+    -o $desktopDir `
+    @publishProps
 
 if ($LASTEXITCODE -ne 0) {
     throw "dotnet publish failed with exit code $LASTEXITCODE"
@@ -188,7 +193,6 @@ if (-not $iscc) {
     return
 }
 
-$version = Resolve-PackagedVersion
 $iss = Join-Path $repoRoot "tools\win-installer.iss"
 
 function Invoke-ISCC([string]$Source, [string]$BaseName, [string[]]$Defines) {

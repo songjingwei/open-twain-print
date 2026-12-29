@@ -13,6 +13,14 @@ function enterDebug() {
   window.location.hash = "#console";
 }
 
+const updateMocks = {
+  appVersion: () => "",
+  update: () => null,
+  updateBusy: () => false,
+  checkUpdate: vi.fn(),
+  applyUpdate: vi.fn(),
+};
+
 afterEach(() => {
   window.location.hash = "";
   document.body.replaceChildren();
@@ -27,7 +35,7 @@ it("opens history originals from print mode even with no PDF or when a sample is
     jobId: id, kind: "scan", deviceId: device.deviceId, status: "completed", pageCount: 1,
     revision: 1, createdAt: `2026-01-0${2 - index}T00:00:00Z`,
   }));
-  vi.mocked(useConsole).mockReturnValue({
+  vi.mocked(useConsole).mockReturnValue({ ...updateMocks, 
     mode, setMode, selectedScanJobId, selectScanJob,
     device: () => device, devices: () => [device], availableDevices: () => [device], refreshingDevices: () => false,
     serviceOk: () => true, serviceMode: () => "mock", wsState: () => "connected",
@@ -81,7 +89,7 @@ it("refreshes and displays a Windows queue while retaining Mock printing", async
   const [deviceId, selectDevice] = createSignal(mock.deviceId);
   const refreshDevices = vi.fn(() => setDevices([mock, queue]));
   const submitPrint = vi.fn();
-  vi.mocked(useConsole).mockReturnValue({
+  vi.mocked(useConsole).mockReturnValue({ ...updateMocks, 
     mode: () => "print", device: () => devices().find((dev) => dev.deviceId === deviceId()),
     devices, availableDevices: devices, selectDevice, refreshDevices, refreshingDevices: () => false,
     serviceOk: () => true, serviceMode: () => "mock", wsState: () => "connected",
@@ -143,7 +151,7 @@ it("requires selection and uses only the reported controls for a real scanner", 
     ],
   });
   const submitScan = vi.fn();
-  vi.mocked(useConsole).mockReturnValue({
+  vi.mocked(useConsole).mockReturnValue({ ...updateMocks, 
     mode: () => "scan", device, devices: () => [scanner], availableDevices: () => [scanner],
     selectDevice: (id: string) => { if (id === scanner.deviceId) setDevice(scanner); },
     capabilities: () => device() && caps(), refreshingDevices: () => false,
@@ -196,7 +204,7 @@ it("defaults to the office home and keeps print form mounted when opening jobs",
   const real = { deviceId: "real-1", name: "Office printer", status: "online", mock: false, canPrint: true };
   const submitPrint = vi.fn();
   const [jobs, setJobs] = createSignal<Job[]>([]);
-  vi.mocked(useConsole).mockReturnValue({
+  vi.mocked(useConsole).mockReturnValue({ ...updateMocks, 
     mode, setMode,
     device: () => mock, devices: () => [mock, real], availableDevices: () => [mock, real],
     selectDevice: vi.fn(), refreshingDevices: () => false,
@@ -268,7 +276,7 @@ it("keeps job progress next to jam, out-of-paper and resume actions", () => {
     progress: { stage: "submitting", current: 0, total: null },
   };
   const resumePrint = vi.fn();
-  vi.mocked(useConsole).mockReturnValue({
+  vi.mocked(useConsole).mockReturnValue({ ...updateMocks, 
     mode: () => "print", setMode: vi.fn(),
     device: () => mock, devices: () => [mock], availableDevices: () => [mock],
     selectDevice: vi.fn(), refreshingDevices: () => false,

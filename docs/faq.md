@@ -70,3 +70,13 @@ HTTPS 页面默认不能打 `http://127.0.0.1`。通常要让本机 Agent 也提
 ## 还没有 GitHub Release？
 
 对。工程上有打包和 Release 工作流，仓库 **尚未打 `v*` 标签**。Windows 用户用打出的 `OpenTwainPrint-win-x64-setup.exe`（无 Authenticode 证书时未签名），其它平台用 zip，或等第一次正式发版。安全问题针对当前 `main`，私下走 [SECURITY.md](../SECURITY.md)。
+
+## 能自动升级吗？
+
+可以，但依赖 **GitHub Releases 已发布**：办公客户端或浏览器控制台会检查同一平台、同一完整/无窗口包的安装包或 zip，下载后用 `SHA256SUMS.txt` 校验，再覆盖安装。
+
+- **Windows**：运行 `OpenTwainPrint-win-x64-*-setup.exe` 的 `/VERYSILENT` 安装，目标仍是 `%LOCALAPPDATA%\OpenTwainPrint\app`。
+- **macOS**：解压 zip 后跑包内 `install-autostart-mac.sh`（会自动识别是否 headless）。
+- **限制**：进行中的扫描/打印任务会阻止检查与安装；Release 资产缺哈希或校验失败时不会安装；Linux 发行包仅可检查/手动下载，不支持一键覆盖。
+
+没有 `v*` 标签时检查会显示「还没有正式发行包」——这是预期行为。发版时别忘了推 `v*` 标签并等 Release 工作流挂上资产；步骤写在 [building.md · 打 `v*` Release](building.md#打-v-release应用内升级的前提)。本地 `pnpm package:*` 打出的包**不会**被已装客户端检到。

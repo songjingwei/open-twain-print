@@ -5,6 +5,7 @@ import { DEVICE_STATUS_POLL_MS, useConsole } from "./useConsole";
 
 const client = vi.hoisted(() => ({
   health: vi.fn(async () => ({ status: "ok", mode: "mock" })),
+  version: vi.fn(async () => ({ version: "0.1.0", platform: "win-x64", flavor: "full" })),
   watch: vi.fn(() => () => {}),
   jobs: vi.fn(async () => []),
   discover: vi.fn<() => Promise<Device[]>>(),

@@ -228,6 +228,37 @@ public sealed class HealthDto
     public string? Mode { get; init; }
 }
 
+public sealed class VersionDto
+{
+    public required string Version { get; init; }
+    public string? Platform { get; init; }
+    public string? Flavor { get; init; }
+}
+
+public sealed class AppUpdateCheckDto
+{
+    public required string CurrentVersion { get; init; }
+    public string? LatestVersion { get; init; }
+    public bool UpdateAvailable { get; init; }
+    public bool BusyBlocked { get; init; }
+    public string? Platform { get; init; }
+    public string? Flavor { get; init; }
+    public string? AssetName { get; init; }
+    public string? AssetUrl { get; init; }
+    public string? Sha256 { get; init; }
+    public string? ReleaseUrl { get; init; }
+    public string? Notes { get; init; }
+    public bool Prerelease { get; init; }
+    public required string Status { get; init; }
+}
+
+public sealed class AppUpdateApplyDto
+{
+    public bool Started { get; init; }
+    public required string Status { get; init; }
+    public string? Path { get; init; }
+}
+
 public sealed class ScanPageSize
 {
     public string? Name { get; init; }
