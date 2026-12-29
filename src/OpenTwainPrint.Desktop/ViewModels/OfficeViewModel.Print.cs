@@ -18,6 +18,33 @@ public sealed partial class OfficeViewModel
     private IReadOnlyList<int> _renderedPages = [];
     private int _renderedSides;
     private bool _suspendPrintPreview;
+    [ObservableProperty] private bool _printSettingsOpen;
+    [ObservableProperty] private bool _printCalibrationOpen;
+
+    public bool ShowPrintOptions => SelectedDevice is not null && CapabilitiesReady;
+    public string PrintActionLabel => SelectedDevice switch
+    {
+        null => "选择打印机…",
+        { IsMock: true } => IsOverprint ? "模拟套印" : $"模拟打印 · {Copies} 份",
+        _ => IsOverprint ? "开始套印" : $"打印 · {Copies} 份",
+    };
+    public bool CanUsePrintAction => !Busy && HasPdf &&
+        (SelectedDevice is null ? Devices.Count > 0 : IsOverprint ? CanStartOverprint : CanStartPrint);
+    public string? PrintActionHint => !HasPdf || Busy ? null : SelectedDevice is null
+        ? (Devices.Count > 0 ? "请选择这次要用的打印机。" : "没有可用打印机，请刷新设备。")
+        : PrintBlockReason ?? PrintPreviewError ?? (OverprintDeviceUnsupported ? "这台打印机不支持套印所需的设置。" :
+            PrintPreviewPending ? "正在准备预览…" : !CapabilitiesReady ? "打印机设置尚未就绪，请刷新设备。" :
+            !UiText.CanSubmitPrint(SelectedDevice.Device) ? "这台打印机当前无法接收任务。" :
+            IsOverprint && CalibrationBusy ? "正在处理偏移校准…" : CanUsePrintAction ? null : "请检查纸张和打印设置。");
+
+    [RelayCommand]
+    private void OpenPrintSettings() => PrintSettingsOpen = true;
+
+    [RelayCommand]
+    private void OpenPrintCalibration() => PrintCalibrationOpen = true;
+
+    [RelayCommand]
+    private void ClosePrintSettings() => PrintSettingsOpen = PrintCalibrationOpen = false;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(SourcePageMaximum))] private int _sourcePageCount;
     public int SourcePageMaximum => Math.Max(1, SourcePageCount);
@@ -40,12 +67,25 @@ public sealed partial class OfficeViewModel
         if (!IsPrintTab || Busy || (OverprintMode && append))
             return;
         var lifetime = _printLifetime;
+        try
+        {
+            var paths = OverprintMode ? await _pickOverprintPdf() : await _dialogs.PickPrintFilesAsync();
+            if (lifetime == _printLifetime)
+                await LoadPrintFilesAsync(paths, append);
+        }
+        catch (Exception ex) when (!_disposed && lifetime == _printLifetime) { Error = FormatError(ex); }
+        catch (Exception) when (_disposed || lifetime != _printLifetime) { }
+    }
+
+    internal Task DropPrintFilesAsync(IReadOnlyList<string> paths) => LoadPrintFilesAsync(paths, append: HasPdf && !OverprintMode);
+
+    private async Task LoadPrintFilesAsync(IReadOnlyList<string> paths, bool append)
+    {
+        if (paths.Count == 0 || !IsPrintTab || Busy || _disposed) return;
+        var lifetime = _printLifetime;
         var overprint = OverprintMode;
         try
         {
-            var paths = overprint ? await _pickOverprintPdf() : await _dialogs.PickPrintFilesAsync();
-            if (paths.Count == 0 || !IsPrintTab || lifetime != _printLifetime || _disposed)
-                return;
             if (overprint && (paths.Count != 1 || !string.Equals(Path.GetExtension(paths[0]), ".pdf", StringComparison.OrdinalIgnoreCase)))
             {
                 Error = "请选择一份批阅痕迹 PDF。";
@@ -315,7 +355,7 @@ public sealed partial class OfficeViewModel
             "custom" => string.IsNullOrWhiteSpace(CustomPageRange) ? "自定义页码" : $"页码 {CustomPageRange}",
             _ => "全部页",
         };
-        return $"{pages} · {SelectedOrientation?.Label ?? "纵向"} · {SelectedNUp?.Label ?? "每张 1 页"}";
+        return $"{SelectedOrientation?.Label ?? "纵向"} · {SelectedNUp?.Label ?? "每张 1 页"} · {pages}";
     }
 
     [RelayCommand(CanExecute = nameof(CanStartPrint))]
@@ -506,6 +546,7 @@ public sealed partial class OfficeViewModel
 
     partial void OnOverprintModeChanged(bool value)
     {
+        ClosePrintSettings();
         OnPropertyChanged(nameof(IsOverprint));
         OnPropertyChanged(nameof(IsPlainPrint));
         RefreshPresetChoices();

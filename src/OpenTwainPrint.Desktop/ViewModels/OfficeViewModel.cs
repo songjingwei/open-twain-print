@@ -194,6 +194,7 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
         Error = null;
         if (!IsPrintTab)
         {
+            ClosePrintSettings();
             _ = ResetPrintSessionAsync();
             RestorePlainPrintSettings();
         }
@@ -871,6 +872,10 @@ public sealed partial class OfficeViewModel : ObservableObject, IAsyncDisposable
         OnPropertyChanged(nameof(CanCalibrateOverprint));
         OnPropertyChanged(nameof(CanStartOverprint));
         StartOverprintCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(ShowPrintOptions));
+        OnPropertyChanged(nameof(PrintActionLabel));
+        OnPropertyChanged(nameof(CanUsePrintAction));
+        OnPropertyChanged(nameof(PrintActionHint));
     }
 
     partial void OnBusyChanged(bool value) => NotifySubmitState();

@@ -140,13 +140,17 @@ public sealed class OfficeViewModelTests
             await vm.RefreshDevicesCommand.ExecuteAsync(null);
             if (deviceFirst)
                 vm.SelectedDevice = vm.Devices.Single(d => d.DeviceId == "combined");
+            Assert.False(vm.CanUsePrintAction);
             await vm.PickPdfCommand.ExecuteAsync(null);
             Assert.True(vm.PrintViewer.HasPage, vm.Error ?? vm.PrintPreviewError);
             Assert.Equal(3, vm.SourcePageCount);
             if (!deviceFirst)
             {
                 Assert.Null(vm.SelectedDevice);
+                Assert.False(vm.ShowPrintOptions);
                 Assert.False(vm.CanStartPrint);
+                Assert.True(vm.CanUsePrintAction);
+                Assert.Equal("选择打印机…", vm.PrintActionLabel);
                 vm.SelectedDevice = vm.Devices.Single(d => d.DeviceId == "combined");
             }
             await WaitForPreviewAsync(vm);
@@ -160,6 +164,8 @@ public sealed class OfficeViewModelTests
             await WaitForPreviewAsync(vm);
             Assert.NotNull(vm.PrintPreviewError);
             Assert.False(vm.StartPrintCommand.CanExecute(null));
+            Assert.False(vm.CanUsePrintAction);
+            Assert.Equal(vm.PrintPreviewError, vm.PrintActionHint);
             vm.CustomPageRange = "4-5";
             await WaitForPreviewAsync(vm);
             Assert.NotNull(vm.PrintPreviewError);
@@ -176,6 +182,14 @@ public sealed class OfficeViewModelTests
             vm.OffsetY = 0.8m;
             await WaitForPreviewAsync(vm);
             Assert.True(vm.CanStartPrint, vm.Error ?? vm.PrintPreviewError);
+            Assert.True(vm.CanUsePrintAction);
+            Assert.Equal("打印 · 2 份", vm.PrintActionLabel);
+            vm.OpenPrintSettingsCommand.Execute(null);
+            Assert.True(vm.PrintSettingsOpen);
+            vm.ClosePrintSettingsCommand.Execute(null);
+            Assert.False(vm.PrintSettingsOpen);
+            Assert.Equal("1,3", vm.CustomPageRange);
+            Assert.Contains("横向 · 每张 2 页 · 页码 1,3", vm.MorePrintSummary);
             Assert.Contains("选中 2/3 页 · 共 2 张", vm.PrintSummary);
             Assert.DoesNotContain("套印偏移", vm.PrintSummary);
             await vm.StartPrintCommand.ExecuteAsync(null);
@@ -381,8 +395,7 @@ public sealed class OfficeViewModelTests
             Assert.False(vm.HasPdf);
             await vm.AddPrintFilesCommand.ExecuteAsync(null);
             Assert.False(vm.HasPdf);
-            dialogs.OverprintPaths = [pdfPath];
-            await vm.PickPdfCommand.ExecuteAsync(null);
+            await vm.DropPrintFilesAsync([pdfPath]);
             await WaitForPreviewAsync(vm);
             Assert.True(vm.CanStartOverprint, vm.Error ?? vm.PrintPreviewError);
             vm.SelectedPrintSize = vm.PrintSizeChoices.Single(s => s.Label == "A5");
@@ -416,6 +429,7 @@ public sealed class OfficeViewModelTests
             Assert.Null(agent.Printed);
             dialogs.Confirm = true;
             await vm.StartOverprintCommand.ExecuteAsync(null);
+            Assert.Equal("开始套印", vm.PrintActionLabel);
             Assert.Equal("确认开始套印", dialogs.ConfirmationTitle);
             Assert.Contains("核对 PDF 与原卷页序一致", dialogs.ConfirmationMessage);
             Assert.Equal(-1.2, agent.Printed?.OffsetMm?.X);
@@ -455,6 +469,38 @@ public sealed class OfficeViewModelTests
     }
 
     [Fact]
+    public async Task PrintFiles_DropAndAppendKeepTheExistingPages()
+    {
+        Avalonia.Skia.SkiaPlatform.Initialize();
+        var dialogs = new TestDialogs();
+        await using var vm = new OfficeViewModel(new TestAgent(), dialogs);
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var pdf = Path.Combine(directory.FullName, "doc.pdf");
+            var image = Path.Combine(directory.FullName, "image.png");
+            var additional = Path.Combine(directory.FullName, "additional.jpg");
+            await File.WriteAllBytesAsync(pdf, DocumentFixtures.PdfA4());
+            await File.WriteAllBytesAsync(image, DocumentFixtures.Png());
+            await File.WriteAllBytesAsync(additional, DocumentFixtures.Jpeg());
+            vm.ShowPrintCommand.Execute(null);
+
+            await vm.DropPrintFilesAsync([pdf]);
+            Assert.Equal(2, vm.SourcePageCount);
+            Assert.Equal("doc.pdf", vm.PdfName);
+            await vm.DropPrintFilesAsync([image]);
+            Assert.Equal(3, vm.SourcePageCount);
+
+            dialogs.Paths = [additional];
+            await vm.AddPrintFilesCommand.ExecuteAsync(null);
+            Assert.Equal(4, vm.SourcePageCount);
+            Assert.Contains("3 个文件", vm.PdfName);
+            Assert.True(vm.PrintViewer.HasPage, vm.Error ?? vm.PrintPreviewError);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Fact]
     public async Task OverprintGuide_OpensWithoutASelectedPrinter()
     {
         await using var vm = new OfficeViewModel(new TestAgent(), new TestDialogs());
@@ -486,9 +532,28 @@ public sealed class OfficeViewModelTests
         Assert.Equal(2, vm.Copies);
     }
 
+    [Theory]
+    [InlineData(false, "打印 · 2 份", "开始套印")]
+    [InlineData(true, "模拟打印 · 2 份", "模拟套印")]
+    public async Task PrintActionLabels_ReflectSelectedDeviceAndMode(bool mock, string printLabel, string overprintLabel)
+    {
+        await using var vm = new OfficeViewModel(new TestAgent { MockPrinter = mock }, new TestDialogs());
+        vm.ShowPrintCommand.Execute(null);
+        await vm.RefreshDevicesCommand.ExecuteAsync(null);
+        Assert.Equal("选择打印机…", vm.PrintActionLabel);
+        vm.SelectedDevice = vm.Devices.Single(d => d.DeviceId == "combined");
+        vm.Copies = 2;
+        Assert.Equal(printLabel, vm.PrintActionLabel);
+        await vm.EnterOverprintCommand.ExecuteAsync(null);
+        Assert.Equal(overprintLabel, vm.PrintActionLabel);
+        await vm.ExitOverprintCommand.ExecuteAsync(null);
+        Assert.Equal(printLabel, vm.PrintActionLabel);
+    }
+
     private sealed class TestAgent : IAgentClient, ICalibrationClient, IPresetClient
     {
         public bool IncludeCustomPrintPreset { get; init; }
+        public bool MockPrinter { get; init; }
 
         public Task<PresetSnapshotDto> PresetsAsync(string kind, string action, string? revision, object? config, CancellationToken token) =>
             Task.FromResult(new PresetSnapshotDto("1", new(1, kind, kind == "scan" ?
@@ -507,7 +572,7 @@ public sealed class OfficeViewModelTests
             Task.FromResult(new CalibrationDto(true, -1.2, 0.8));
         public Task<IReadOnlyList<DeviceDto>> DiscoverAsync(CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<DeviceDto>>([
-                new() { DeviceId = "combined", Name = "Combined", Status = "online", CanScan = true, CanPrint = true },
+                new() { DeviceId = "combined", Name = "Combined", Status = "online", CanScan = true, CanPrint = true, Mock = MockPrinter },
                 new() { DeviceId = "letter", Name = "Letter", Status = "online", CanScan = false, CanPrint = true },
                 new() { DeviceId = "broken", Name = "Broken", Status = "online", CanScan = true, CanPrint = true },
             ]);

@@ -52,8 +52,8 @@ internal sealed class App : Application
     {
         var accent = Color.Parse("#0F766E");
         var deep = Color.Parse("#134E4A");
-        var soft = Color.Parse("#ECFEFF");
-        var muted = Color.Parse("#99F6E4");
+        var soft = Color.Parse("#E8F5F2");
+        var muted = Color.Parse("#B6E0D9");
         Styles.Add(new FluentTheme
         {
             Palettes =
@@ -61,7 +61,7 @@ internal sealed class App : Application
                 [ThemeVariant.Light] = new ColorPaletteResources
                 {
                     Accent = accent,
-                    RegionColor = Colors.White,
+                    RegionColor = Color.Parse("#F5F5F7"),
                 },
             },
         });
@@ -73,23 +73,23 @@ internal sealed class App : Application
         Resources["SystemAccentColor"] = accent;
         Resources["SystemAccentColorDark1"] = deep;
         Resources["SystemAccentColorDark2"] = Color.Parse("#115E59");
-        Resources["SystemAccentColorLight1"] = Color.Parse("#14B8A6");
-        Resources["SystemAccentColorLight2"] = Color.Parse("#5EEAD4");
+        Resources["SystemAccentColorLight1"] = Color.Parse("#0D8278");
+        Resources["SystemAccentColorLight2"] = Color.Parse("#70C9BD");
         Resources["SystemAccentColorLight3"] = muted;
         Resources["AccentFillColorDefaultBrush"] = new SolidColorBrush(accent);
-        Resources["AccentFillColorSecondaryBrush"] = new SolidColorBrush(Color.Parse("#0D9488"));
+        Resources["AccentFillColorSecondaryBrush"] = new SolidColorBrush(Color.Parse("#0D8278"));
         Resources["AccentFillColorTertiaryBrush"] = new SolidColorBrush(deep);
         Resources["SystemControlHighlightAccentBrush"] = new SolidColorBrush(accent);
         Resources["SystemControlHighlightListAccentLowBrush"] = new SolidColorBrush(soft);
         Resources["SystemControlHighlightListAccentMediumBrush"] = new SolidColorBrush(muted);
-        Resources["SystemControlHighlightListAccentHighBrush"] = new SolidColorBrush(Color.Parse("#5EEAD4"));
+        Resources["SystemControlHighlightListAccentHighBrush"] = new SolidColorBrush(Color.Parse("#70C9BD"));
         Resources["TextControlSelectionHighlightColor"] = new SolidColorBrush(muted);
         Resources["ComboBoxItemBackgroundSelected"] = new SolidColorBrush(soft);
         Resources["ComboBoxItemBackgroundSelectedPointerOver"] = new SolidColorBrush(muted);
         Resources["ListBoxItemBackgroundSelected"] = new SolidColorBrush(soft);
         Resources["ListBoxItemBackgroundSelectedPointerOver"] = new SolidColorBrush(muted);
         Resources["CheckBoxCheckBackgroundFillChecked"] = new SolidColorBrush(accent);
-        Resources["CheckBoxCheckBackgroundFillCheckedPointerOver"] = new SolidColorBrush(Color.Parse("#0D9488"));
+        Resources["CheckBoxCheckBackgroundFillCheckedPointerOver"] = new SolidColorBrush(Color.Parse("#0D8278"));
         Resources["CheckBoxCheckBackgroundFillCheckedPressed"] = new SolidColorBrush(deep);
         Resources["SystemControlHighlightListAccentLow"] = soft;
         Resources["SystemControlHighlightListAccentMedium"] = muted;
