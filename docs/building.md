@@ -208,7 +208,7 @@ macOS job 只认这些 **GitHub Actions secret 名**（仓库 Settings → Secre
 | --- | --- |
 | `src/OpenTwainPrint.Agent` | HTTP/WS、控制台静态资源；启动后可选拉起 `desktop/` |
 | `src/OpenTwainPrint.Client` | 独立 net10.0 HTTP/WS 客户端（无 Core/Agent 引用） |
-| `src/desktop` | MyGo 桌面壳；WebView 加载 Agent 办公界面，托盘/关窗行为 |
+| `src/desktop` | MyGo 桌面壳；WebView 加载 Agent 办公界面，托盘/关窗行为。无系统 WebView 时托盘 + 说明窗，提示浏览器打开环回地址 |
 | `src/OpenTwainPrint.Core` | 任务引擎与适配器 |
 | `packages/sdk` | 对外 TS SDK |
 | `apps/console` | SolidJS 控制台 |

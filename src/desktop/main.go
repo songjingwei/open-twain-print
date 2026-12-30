@@ -21,6 +21,11 @@ func main() {
 	}
 
 	mygo.App.SetName("OpenTwainPrint")
+	mygo.App.OnNotificationClick(func(id string) {
+		if id == webViewFallbackNotificationID {
+			go openAgentInBrowser(args.AgentURL)
+		}
+	})
 	mygo.App.WhenReady(func() { start(args) })
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
@@ -28,8 +33,11 @@ func main() {
 }
 
 func start(args Args) {
-	win := openWindow(args.AgentURL)
-	if installTray(win) {
+	win, webview := openOfficeWindow(args.AgentURL)
+	if !webview {
+		notifyWebViewFallback(args.AgentURL)
+	}
+	if installTray(win, args.AgentURL, webview) {
 		win.OnClose(func(e *mygo.CloseEvent) {
 			if !e.Quitting {
 				e.PreventDefault()
@@ -42,7 +50,22 @@ func start(args Args) {
 	watchParent(args.ParentPID)
 }
 
-func openWindow(agentURL string) *mygo.Window {
+func openOfficeWindow(agentURL string) (win *mygo.Window, webview bool) {
+	if !mygo.WebViewAvailable() {
+		log.Println("system webview unavailable; showing browser fallback")
+		return openFallbackWindow(agentURL), false
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("webview window failed: %v; showing browser fallback", r)
+			win = openFallbackWindow(agentURL)
+			webview = false
+		}
+	}()
+	return openWebViewWindow(agentURL), true
+}
+
+func openWebViewWindow(agentURL string) *mygo.Window {
 	win := mygo.NewWindow(mygo.WindowOptions{
 		Title:           "OpenTwainPrint",
 		URL:             agentURL,
@@ -56,6 +79,12 @@ func openWindow(agentURL string) *mygo.Window {
 	})
 	win.SetIcon(trayPNG)
 	win.OnReadyToShow(win.Show)
+	if page := win.Page(); page != nil {
+		page.OnDidFailLoad(func(err *mygo.LoadError) {
+			log.Printf("webview load failed: %v", err)
+			notifyWebViewFallback(agentURL)
+		})
+	}
 	return win
 }
 
@@ -64,13 +93,20 @@ func showWindow(win *mygo.Window) {
 	win.Focus()
 }
 
-func installTray(win *mygo.Window) bool {
+func installTray(win *mygo.Window, agentURL string, webview bool) bool {
+	openLabel := "打开"
+	if !webview {
+		openLabel = "打开说明"
+	}
 	tray, err := mygo.NewTray(mygo.TrayOptions{
 		ID:      "office",
 		Icon:    trayPNG,
-		ToolTip: "OpenTwainPrint（关闭窗口会藏到托盘，后台任务继续）",
+		ToolTip: trayToolTip(webview),
 		Menu: mygo.NewMenu([]*mygo.MenuItem{
-			{Label: "打开", Click: func(*mygo.MenuItem, *mygo.Window) { showWindow(win) }},
+			{Label: openLabel, Click: func(*mygo.MenuItem, *mygo.Window) { showWindow(win) }},
+			{Label: "在浏览器中打开", Click: func(*mygo.MenuItem, *mygo.Window) {
+				go openAgentInBrowser(agentURL)
+			}},
 			{Label: "退出", Click: func(*mygo.MenuItem, *mygo.Window) {
 				// Close the office UI only. The Agent keeps running jobs.
 				mygo.App.Quit()
@@ -83,6 +119,13 @@ func installTray(win *mygo.Window) bool {
 	}
 	tray.OnClick(func() { showWindow(win) })
 	return true
+}
+
+func trayToolTip(webview bool) string {
+	if webview {
+		return "OpenTwainPrint（关闭窗口会藏到托盘，后台任务继续）"
+	}
+	return "OpenTwainPrint（桌面网页窗口不可用，请用浏览器打开环回控制台）"
 }
 
 func watchParent(pid int) {

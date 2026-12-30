@@ -29,6 +29,6 @@ once a `v*` GitHub Release exists. Until then, treat `main` as unreleased.
 
 ### Fixed
 
-- (none yet under a versioned release)
+- MyGo 桌面壳在系统 WebView / WebView2 不可用时不再直接退出：留托盘与说明窗，通知用户用浏览器打开环回控制台；Agent 继续跑任务。
 
 [Unreleased]: https://github.com/songjingwei/open-twain-print/compare/HEAD

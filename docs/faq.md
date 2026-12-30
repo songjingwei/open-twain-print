@@ -30,7 +30,7 @@
 | **完整包桌面窗** | 需 x64 + WebView2；IT 可预装 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)（Evergreen Bootstrapper，当前用户即可） |
 | **验收基线** | 设计稿建议 **Win10 22H2 x64（19045）** 作对标；更低版本（如 1809 LTSC）建议在入校前单独记构建号与浏览器/WebView2 版本 |
 
-桌面壳创建 WebView 失败时，进程会退出；**Agent 与已提交任务不受影响**。此时用浏览器访问环回控制台即可。
+桌面壳创建 WebView 失败时**不会**停 Agent。壳会留在托盘，弹出说明并提示用浏览器打开环回控制台（托盘也可选「在浏览器中打开」）。已提交任务不受影响。
 
 ## 支持 Linux 吗？
 
