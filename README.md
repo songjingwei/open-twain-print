@@ -88,14 +88,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install-autostart.ps1
 
 ### macOS
 
-仅支持 Apple Silicon（arm64）。打开 DMG 并双击 `Install.command`，或解压 `OpenTwainPrint-osx-arm64.zip`，安装到 `~/Applications/OpenTwainPrint`：
+仅支持 Apple Silicon（arm64）。从 v0.1.1 起，打开完整版 DMG，把 `OpenTwainPrint.app` 拖入 `Applications`，弹出磁盘映像后从「应用程序」打开。首次启动会把内置服务部署到 `~/Library/Application Support/OpenTwainPrint/agent/`。菜单栏可设置「登录时打开」。关闭窗口或退出桌面后，已启动的 Agent 仍可处理任务。
+
+旧版 ZIP 和 Headless 用户可解压后执行以下命令安装到 `~/Applications/OpenTwainPrint`。如果之前已经安装了 ZIP 版并启用登录自启，换用拖拽版前请先等任务结束，再用原目录的卸载脚本移除旧自启动项，保留数据。
 
 ```bash
 bash ./install-autostart-mac.sh
 # 不拉窗口：加 --headless
 ```
 
-卸载：`uninstall-autostart-mac.sh`（可选 `--remove-files` / `--remove-data`）。日志在 `~/Library/Logs/OpenTwainPrint/`。
+ZIP 版卸载：`uninstall-autostart-mac.sh`（可选 `--remove-files` / `--remove-data`）。日志在 `~/Library/Logs/OpenTwainPrint/`。
 
 ### 办公界面（简短）
 

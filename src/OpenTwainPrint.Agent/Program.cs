@@ -48,14 +48,17 @@ builder.Services.AddSingleton<IReleaseFeed>(_ => new GitHubReleaseFeed(new HttpC
 {
     Timeout = TimeSpan.FromMinutes(5),
 }));
+var managedMac = OperatingSystem.IsMacOS() && Environment.GetEnvironmentVariable("OTP_MANAGED_MAC") == "1";
+var flavor = AppVersion.CurrentFlavor(managedMac || DesktopShell.FindDesktopExecutable() is not null);
 builder.Services.AddSingleton(sp => new AppUpdateService(
     sp.GetRequiredService<JobService>(),
     sp.GetRequiredService<IReleaseFeed>(),
     AppVersion.FromAssembly(typeof(Program).Assembly),
     AppVersion.CurrentPlatform(),
-    AppVersion.CurrentFlavor(DesktopShell.FindDesktopExecutable() is not null),
+    flavor,
     options.DataDirectory,
-    options.IncludePrereleaseUpdates));
+    options.IncludePrereleaseUpdates,
+    managedMac));
 builder.Services.AddSingleton<DeviceTelemetryQuery>();
 builder.Services.AddSingleton<EventsHub>();
 builder.Services.AddHostedService<JobWorkerHostedService>();
@@ -100,7 +103,7 @@ api.MapGet("/version", () => Results.Json(
     new VersionDto(
         AppVersion.FromAssembly(typeof(Program).Assembly),
         AppVersion.CurrentPlatform(),
-        AppVersion.CurrentFlavor(DesktopShell.FindDesktopExecutable() is not null)),
+        flavor),
     OtpJsonContext.Default.VersionDto));
 
 api.MapGet("/update", (AppUpdateService updates) =>
@@ -115,6 +118,20 @@ api.MapPost("/update/apply", async (HttpRequest request, AppUpdateService update
 {
     if (!LocalSettingsRequest(request)) return Results.StatusCode(403);
     var result = await updates.ApplyAsync(token).ConfigureAwait(false);
+    if (managedMac && result is { Started: true, Status: "restart-agent", Path: { } executable })
+    {
+        app.Lifetime.ApplicationStopped.Register(() => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(executable)
+        {
+            WorkingDirectory = Path.GetDirectoryName(executable)!,
+            UseShellExecute = false,
+        }));
+        request.HttpContext.Response.OnCompleted(() =>
+        {
+            app.Lifetime.StopApplication();
+            return Task.CompletedTask;
+        });
+        result = new AppUpdateApply(true, "started");
+    }
     return Results.Json(result, OtpJsonContext.Default.AppUpdateApply);
 });
 

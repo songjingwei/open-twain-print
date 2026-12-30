@@ -4,6 +4,7 @@ go 1.27.3
 
 require (
 	github.com/egoist/mygo v1.0.0-beta.19
+	golang.org/x/mod v0.41.0
 	golang.org/x/sys v0.51.0
 )
 

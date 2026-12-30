@@ -53,6 +53,8 @@ public sealed class AppUpdateService
     private readonly string _flavor;
     private readonly string _dataDirectory;
     private readonly bool _includePrerelease;
+    private readonly bool _managedMac;
+    private string UpdateAsset => _managedMac ? "OpenTwainPrint-osx-arm64.dmg" : AppVersion.AssetName(_platform, _flavor, installer: true);
     private readonly object _gate = new();
     private AppUpdateCheck? _last;
     private int _busy;
@@ -64,7 +66,8 @@ public sealed class AppUpdateService
         string platform,
         string flavor,
         string dataDirectory,
-        bool includePrerelease = false)
+        bool includePrerelease = false,
+        bool managedMac = false)
     {
         _jobs = jobs;
         _feed = feed;
@@ -75,6 +78,7 @@ public sealed class AppUpdateService
             : AppVersion.FullFlavor;
         _dataDirectory = dataDirectory;
         _includePrerelease = includePrerelease;
+        _managedMac = managedMac;
     }
 
     public AppUpdateCheck Snapshot() => _last ?? Idle("idle");
@@ -102,7 +106,7 @@ public sealed class AppUpdateService
             return Remember(Idle("none"));
 
         var latest = AppVersion.Normalize(release.TagName);
-        var assetName = AppVersion.AssetName(_platform, _flavor, installer: true);
+        var assetName = UpdateAsset;
         var asset = release.Assets.FirstOrDefault(a =>
             string.Equals(a.Name, assetName, StringComparison.OrdinalIgnoreCase));
         if (asset is null)
@@ -195,6 +199,12 @@ public sealed class AppUpdateService
                 return new AppUpdateApply(false, "busy");
             }
 
+            if (_managedMac && OperatingSystem.IsMacOS())
+            {
+                var executable = await MacAgentUpdate.StageAsync(destination, check.LatestVersion!, cancellationToken);
+                if (HasActiveJobs()) return new AppUpdateApply(false, "busy");
+                return new AppUpdateApply(true, "restart-agent", executable);
+            }
             StartInstaller(destination);
             return new AppUpdateApply(true, "started", destination);
         }
@@ -220,7 +230,7 @@ public sealed class AppUpdateService
 
     private AppUpdateCheck Idle(string status) => new(
         _currentVersion, null, false, status == "busy", _platform, _flavor,
-        AppVersion.AssetName(_platform, _flavor, installer: true),
+        UpdateAsset,
         null, null, null, null, false, status);
 
     private AppUpdateCheck Remember(AppUpdateCheck value)

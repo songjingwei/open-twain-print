@@ -129,7 +129,7 @@ mise exec -- pnpm package:mac          # Apple Silicon (arm64)
    手动运行 **Release** 时填写已存在的标签，例如 `v0.1.0`。工作流检出该标签的代码，仅创建新发行版。带预发布后缀的标签会标为预发布。
 3. 等工作流将以下产物上传到 **GitHub Release**。
    - Windows x64 提供完整和 Headless 两个 EXE 安装程序。
-   - macOS arm64 提供完整 DMG 和两个版本的 ZIP。应用内更新使用 ZIP。打开磁盘映像后双击 `Install.command`，安装到当前用户目录。
+   - macOS arm64 提供完整 DMG 和两个版本的 ZIP。完整 DMG 由 MyGo 生成，用户将 `OpenTwainPrint.app` 拖入 Applications 即可。CI 会挂载映像、验证应用入口并在独立端口测试内置服务。拖拽版升级 Agent 时验证新版 DMG 中的应用签名、团队和版本，再把服务解压到用户目录。旧版安装和 Headless 继续使用 ZIP。
    - Linux x64 和 arm64 各提供一个完整版 ZIP，仅用于 HTTP 和 Mock 联调。其他格式可从 CI 的 Artifacts 下载。
    - **`SHA256SUMS.txt`**（必需；应用下载后按此校验，没有哈希不装）
 4. 发布时工作流把 `OTP_APP_VERSION` 写进 Agent 程序集。桌面版本来自 `src/desktop/mygo.json`。客户端只对应 **同一平台 + 同一 full/headless** 的资产。预发行默认不计入检查；本机 `OTP_UPDATE_PRERELEASE=1` 才包含预发行。

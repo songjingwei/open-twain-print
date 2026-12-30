@@ -2,7 +2,7 @@
   "name": "OpenTwainPrint.Desktop",
   "slug": "opentwainprint-desktop",
   "identifier": "com.songjingwei.opentwainprint.desktop",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "icon": "resources/icon.png",
   "windows": { "displayName": "OpenTwainPrint" },
   "out": "artifacts/mygo"

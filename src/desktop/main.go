@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -28,18 +30,54 @@ func main() {
 			go openAgentInBrowser(args.AgentURL)
 		}
 	})
-	mygo.App.WhenReady(func() { start(args) })
+	if runtime.GOOS == "darwin" && args.ParentPID == 0 && args.AgentURL == defaultAgentURL {
+		if !mygo.App.RequestSingleInstanceLock() {
+			return
+		}
+		var window *mygo.Window
+		show := func() {
+			if window != nil {
+				showWindow(window)
+			}
+		}
+		mygo.App.OnSecondInstance(func([]string, string) { show() })
+		mygo.App.OnActivate(func(visible bool) {
+			if !visible {
+				show()
+			}
+		})
+		mygo.App.WhenReady(func() {
+			go func() {
+				resources, err := mygo.App.Path(mygo.PathResources)
+				if err == nil {
+					var data string
+					data, err = mygo.App.Path(mygo.PathUserData)
+					if err == nil {
+						err = ensureAgent(resources, filepath.Join(data, "agent"), args.AgentURL)
+					}
+				}
+				if err != nil {
+					_, _ = mygo.Dialog.Message(mygo.MessageOptions{Title: "OpenTwainPrint", Message: "无法启动扫描打印服务", Detail: err.Error()})
+					mygo.RunOnMain(mygo.App.Quit)
+					return
+				}
+				mygo.RunOnMain(func() { window = start(args) })
+			}()
+		})
+	} else {
+		mygo.App.WhenReady(func() { start(args) })
+	}
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func start(args Args) {
+func start(args Args) *mygo.Window {
 	win, webview := openOfficeWindow(args.AgentURL)
 	if !webview {
 		notifyWebViewFallback(args.AgentURL)
 	}
-	if installTray(win, args.AgentURL, webview) {
+	if installTray(win, args.AgentURL, webview, args.ParentPID == 0) {
 		win.OnClose(func(e *mygo.CloseEvent) {
 			if !e.Quitting {
 				e.PreventDefault()
@@ -50,6 +88,7 @@ func start(args Args) {
 		win.OnClosed(func() { mygo.App.Quit() })
 	}
 	watchParent(args.ParentPID)
+	return win
 }
 
 func openOfficeWindow(agentURL string) (win *mygo.Window, webview bool) {
@@ -95,28 +134,31 @@ func showWindow(win *mygo.Window) {
 	win.Focus()
 }
 
-func installTray(win *mygo.Window, agentURL string, webview bool) bool {
+func installTray(win *mygo.Window, agentURL string, webview, standalone bool) bool {
 	openLabel := "打开"
 	if !webview {
 		openLabel = "打开说明"
 	}
+	items := []*mygo.MenuItem{
+		{Label: openLabel, Click: func(*mygo.MenuItem, *mygo.Window) { showWindow(win) }},
+		{Label: "在浏览器中打开", Click: func(*mygo.MenuItem, *mygo.Window) {
+			go openAgentInBrowser(agentURL)
+		}},
+		{Label: "检查桌面客户端更新… (" + mygo.App.Version() + ")", Click: func(*mygo.MenuItem, *mygo.Window) {
+			updater.CheckForUpdates()
+		}},
+	}
+	if runtime.GOOS == "darwin" && standalone {
+		items = append(items, &mygo.MenuItem{Label: "登录时打开", Type: mygo.MenuItemCheckbox, Checked: mygo.App.OpenAtLogin(), Click: func(item *mygo.MenuItem, _ *mygo.Window) {
+			if err := mygo.App.SetOpenAtLogin(item.IsChecked()); err != nil {
+				item.SetChecked(mygo.App.OpenAtLogin())
+				log.Println(err)
+			}
+		}})
+	}
+	items = append(items, &mygo.MenuItem{Label: "退出", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }})
 	tray, err := mygo.NewTray(mygo.TrayOptions{
-		ID:      "office",
-		Icon:    trayPNG,
-		ToolTip: trayToolTip(webview),
-		Menu: mygo.NewMenu([]*mygo.MenuItem{
-			{Label: openLabel, Click: func(*mygo.MenuItem, *mygo.Window) { showWindow(win) }},
-			{Label: "在浏览器中打开", Click: func(*mygo.MenuItem, *mygo.Window) {
-				go openAgentInBrowser(agentURL)
-			}},
-			{Label: "检查桌面客户端更新… (" + mygo.App.Version() + ")", Click: func(*mygo.MenuItem, *mygo.Window) {
-				updater.CheckForUpdates()
-			}},
-			{Label: "退出", Click: func(*mygo.MenuItem, *mygo.Window) {
-				// Close the office UI only. The Agent keeps running jobs.
-				mygo.App.Quit()
-			}},
-		}),
+		ID: "office", Icon: trayPNG, ToolTip: trayToolTip(webview), Menu: mygo.NewMenu(items),
 	})
 	if err != nil {
 		log.Println("tray:", err)

@@ -25,7 +25,35 @@ if [[ -n ${APPLE_CERT_P12_BASE64:-} ]]; then
 fi
 unset APPLE_CERT_P12_BASE64 APPLE_CERT_PASSWORD
 bash tools/package-mac.sh --rid osx-arm64 --skip-frontend-build
-for flavor in '' '-headless'; do
+# MyGo signs the complete app before notarizing and stapling the app and DMG.
+if [[ -n ${APPLE_SIGN_IDENTITY:-} && -n ${APPLE_ID:-} && -n ${APPLE_TEAM_ID:-} && -n ${APPLE_APP_PASSWORD:-} ]]; then
+  xcrun notarytool store-credentials desktop --keychain "$chain" \
+    --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD"
+  export OTP_NOTARY_KEYCHAIN="$chain"
+fi
+node tools/build-desktop.mjs darwin arm64 artifacts --dmg
+dmg=artifacts/OpenTwainPrint-osx-arm64.dmg
+hdiutil verify "$dmg"
+mount="$work/mounted"
+mkdir "$mount"
+hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
+trap 'hdiutil detach "$mount" || true; cleanup' EXIT
+app="$mount/OpenTwainPrint.app"
+test -x "$app/Contents/MacOS/OpenTwainPrint"
+test -f "$app/Contents/Resources/agent.zip"
+test "$(readlink "$mount/Applications")" = /Applications
+test ! -e "$mount/Install.command"
+codesign --verify --deep --strict "$app"
+if [[ -n ${OTP_NOTARY_KEYCHAIN:-} ]]; then
+  xcrun stapler validate "$app"
+  spctl --assess --type execute "$app"
+fi
+bash tools/smoke-mac.sh "$app" "$work"
+hdiutil detach "$mount"
+trap cleanup EXIT
+
+# The separate headless image has no desktop application.
+for flavor in '-headless'; do
   root="$work/image$flavor"
   dmg="artifacts/OpenTwainPrint-osx-arm64$flavor.dmg"
   mkdir -p "$root"

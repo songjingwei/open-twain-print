@@ -7,8 +7,9 @@ import { tmpdir } from 'node:os';
 const source = fileURLToPath(new URL('../src/desktop/', import.meta.url));
 const [os, arch, dest, mode] = process.argv.slice(2);
 const release = mode === '--release';
-if (!['windows','darwin','linux'].includes(os) || !['amd64','arm64'].includes(arch) || !dest || (mode && !release)) {
-  throw Error('Usage: node tools/build-desktop.mjs <windows|darwin|linux> <amd64|arm64> <destination> [--release]');
+const dmg = mode === '--dmg' && os === 'darwin';
+if (!['windows','darwin','linux'].includes(os) || !['amd64','arm64'].includes(arch) || !dest || (mode && !release && !dmg)) {
+  throw Error('Usage: node tools/build-desktop.mjs <windows|darwin|linux> <amd64|arm64> <destination> [--release|--dmg]');
 }
 if (os === 'darwin' && arch !== 'arm64') throw Error('macOS requires Apple Silicon (arm64)');
 const config = JSON.parse(readFileSync(join(source, 'mygo.json'), 'utf8'));
@@ -32,14 +33,22 @@ try {
     config.windows.certificate = 'desktop.pfx';
     writeFileSync(join(work, config.windows.certificate), Buffer.from(env.OTP_WINDOWS_PFX, 'base64'), {mode: 0o600});
   }
-  if (release && os === 'darwin' && env.APPLE_SIGN_IDENTITY) {
+  if (dmg || (release && os === 'darwin')) config.name = 'OpenTwainPrint';
+  if (dmg) {
+    const archive = resolve(dest, 'OpenTwainPrint-osx-arm64-headless.zip');
+    cpSync(archive, join(work, 'resources/agent.zip'));
+    const version = (env.OTP_APP_VERSION || '0.0.0').replace(/^v/, '');
+    writeFileSync(join(work, 'resources/agent-version'), version);
+  }
+  if ((dmg || release) && os === 'darwin' && env.APPLE_SIGN_IDENTITY) {
     config.macos = { signingIdentity: env.APPLE_SIGN_IDENTITY };
     if (env.OTP_NOTARY_KEYCHAIN) {
       config.macos.notarize = { keychainProfile: 'desktop', keychain: env.OTP_NOTARY_KEYCHAIN };
     }
   }
   writeFileSync(join(work,'mygo.json'), JSON.stringify(config));
-  const flags = ['tool', 'mygo', 'build', '-platform', `${os}/${arch}`, '-skip-installer', '-skip-dmg'];
+  const flags = ['tool', 'mygo', 'build', '-platform', `${os}/${arch}`, '-skip-installer'];
+  if (!dmg) flags.push('-skip-dmg');
   const buildEnv = {...env, GOWORK: 'off'};
   delete buildEnv.OTP_WINDOWS_PFX;
   if (!release) delete buildEnv.MYGO_UPDATER_PRIVATE_KEY;
@@ -64,6 +73,8 @@ try {
     copy(manifest);
     copy(archive);
     for (const file of readdirSync(stage)) if (file.endsWith('.delta')) copy(file);
+  } else if (dmg) {
+    cpSync(join(stage,`${config.slug}-${config.version}-arm64.dmg`),join(output,'OpenTwainPrint-osx-arm64.dmg'));
   } else if (os === 'darwin') {
     copy(config.name + '.app');
   } else {
