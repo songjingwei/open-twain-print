@@ -34,7 +34,7 @@
 
 ## 支持 Linux 吗？
 
-**不在产品范围。** 扫描后端会抛 `PlatformNotSupportedException`，也没有产品打印适配。交付平台是 **Windows x64**（TWAIN / WIA / eSCL + 系统队列 PDF）和 **macOS arm64 / x64**（eSCL + CUPS `lp`）。学校签收仍以 Win10 x64 真机为准，macOS 不能替代。
+**不在产品范围。** 扫描后端会抛 `PlatformNotSupportedException`，也没有产品打印适配。交付平台是 **Windows x64**（TWAIN / WIA / eSCL + 系统队列 PDF）和 **macOS Apple Silicon（arm64）**（eSCL + CUPS `lp`）。学校签收仍以 Win10 x64 真机为准，macOS 不能替代。
 
 ## 控制台里 Mock 设备能当验收吗？
 

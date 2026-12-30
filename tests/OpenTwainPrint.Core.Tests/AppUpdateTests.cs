@@ -46,7 +46,8 @@ public sealed class AppUpdateTests : IDisposable
         var service = new AppUpdateService(new JobService(_dir), feed, "0.1.0", "win-x64", "full", _dir);
         var result = await service.ApplyAsync(CancellationToken.None);
         Assert.False(result.Started);
-        Assert.Equal("hash-mismatch", result.Status);
+        // Linux has no in-app Agent installer and rejects apply before downloading.
+        Assert.Equal(OperatingSystem.IsLinux() ? "unsupported-platform" : "hash-mismatch", result.Status);
         var updates = Path.Combine(_dir, "updates");
         Assert.True(!Directory.Exists(updates) || !Directory.EnumerateFiles(updates).Any());
     }

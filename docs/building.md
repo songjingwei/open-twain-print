@@ -51,8 +51,7 @@ Agent 仍是 `net10.0`。`tools/build-desktop.mjs` 用 `src/desktop/go.mod` 固�
 | `pnpm test` | SDK / 控制台单测 |
 | `pnpm test:e2e` | Playwright 可靠性用例（见下；**不在 CI**） |
 | `pnpm package:win-x64` | `tools/package-win-x64.ps1` → 完整 + headless 的 zip；（有 Inno Setup 6 时）两份 setup.exe |
-| `pnpm package:mac` | `tools/package-mac.sh --rid all --auto-sign`（arm64 + x64） |
-| `pnpm package:mac-arm64` / `package:mac-x64` | 单架构 mac 包 |
+| `pnpm package:mac` / `pnpm package:mac-arm64` | `tools/package-mac.sh --rid osx-arm64 --auto-sign`（仅 Apple Silicon） |
 | `pnpm package:linux` | `tools/package-linux.sh --rid all`（无真机驱动） |
 
 ## 端到端测试
@@ -104,13 +103,11 @@ mise exec -- pnpm package:win-x64
 **macOS**（在 macOS 上跑；`--auto-sign`：钥匙串里有 `Developer ID Application` 才签名）：
 
 ```bash
-mise exec -- pnpm package:mac          # arm64 + x64
-mise exec -- pnpm package:mac-arm64
-mise exec -- pnpm package:mac-x64
-# 等价：bash tools/package-mac.sh --rid all --auto-sign
+mise exec -- pnpm package:mac          # Apple Silicon (arm64)
+# bash tools/package-mac.sh --rid osx-arm64 --auto-sign
 ```
 
-得到 `OpenTwainPrint-osx-arm64.zip` / `OpenTwainPrint-osx-x64.zip`（含 `desktop/`），以及对应的 `*-headless.zip`（无桌面）。包内含 Agent、控制台、许可文件、`install-autostart-mac.sh`、`uninstall-autostart-mac.sh`。
+得到 `OpenTwainPrint-osx-arm64.zip`（含 `desktop/`），以及对应的 `*-headless.zip`（无桌面）。包内含 Agent、控制台、许可文件、`install-autostart-mac.sh`、`uninstall-autostart-mac.sh`。
 
 本机公证（可选，不要把密码写进仓库）：
 
@@ -129,12 +126,13 @@ mise exec -- pnpm package:mac-x64
    git tag v0.1.0
    git push origin v0.1.0
    ```
-   或者在 Actions 里手动跑 **Release**，`tag` 填 `v0.1.0`。不要用 `0.1.0`（没有 `v`）或随便文字标签——[`release.yml`](../.github/workflows/release.yml) 只在 `v*` 上触发。
-3. 等工作流把下面资产挂上 **GitHub Release**（缺一不行，应用内升级会拒绝安装）：
+   手动运行 **Release** 时填写已存在的标签，例如 `v0.1.0`。工作流检出该标签的代码，仅创建新发行版。带预发布后缀的标签会标为预发布。
+3. 等工作流将以下产物上传到 **GitHub Release**。
    - Windows：`OpenTwainPrint-win-x64-setup.exe` 与 `-headless-setup.exe`，以及对应 zip
-   - macOS：`OpenTwainPrint-osx-arm64.zip` / `osx-x64.zip` 与 `*-headless.zip`
+   - macOS arm64 提供完整与 Headless 的 DMG 和 ZIP。打开磁盘映像后双击 `Install.command`，安装到当前用户目录。
+   - Linux x64 和 arm64 各提供完整与 Headless 的 DEB、RPM、TAR.GZ 和 ZIP。安装 DEB 或 RPM 后，在用户会话中运行 `opentwainprint`。Linux 仅支持 HTTP 和 Mock，系统安装目录由包管理器更新。
    - **`SHA256SUMS.txt`**（必需；应用下载后按此校验，没有哈希不装）
-4. 发布时工作流把 `OTP_APP_VERSION` 写进 Agent/Desktop 程序集。客户端只对应 **同一平台 + 同一 full/headless** 的资产。预发行默认不计入检查；本机 `OTP_UPDATE_PRERELEASE=1` 才包含预发行。
+4. 发布时工作流把 `OTP_APP_VERSION` 写进 Agent 程序集。桌面版本来自 `src/desktop/mygo.json`。客户端只对应 **同一平台 + 同一 full/headless** 的资产。预发行默认不计入检查；本机 `OTP_UPDATE_PRERELEASE=1` 才包含预发行。
 
 当前仓库还没有 `v*` 标签。打了第一个 Release 之后，已装客户端的「检查更新」才能找到包。
 
@@ -171,10 +169,11 @@ macOS **日志**在 `~/Library/Logs/OpenTwainPrint/`，不是数据目录。终�
 
 ## GitHub Actions 与 Secrets 名称
 
-工作流：
+在仓库 Settings → Actions → General 启用 Actions，允许使用 `actions/*` 和 `pnpm/action-setup`。日常构建只读仓库，无需证书、PAT 或更新密钥。发布任务单独申请 `contents: write`，需仓库或组织策略允许。建议保护 `v*` 和 `desktop-v*` 标签，仅允许可信维护者发布。
 
-- [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) — `main` 的 push / PR：Win 打完整 + headless 的 zip / setup.exe（有 Windows 证书则 Authenticode）；macOS 打 arm64/x64 完整与 headless zip，有证书则签名（三项公证凭据齐全才公证）
-- [`.github/workflows/release.yml`](../.github/workflows/release.yml) — `v*` 标签或 `workflow_dispatch`：打包并发布 GitHub Release（应用内升级的唯一来源，见上文「打 `v*` Release」）
+- [CI](../.github/workflows/ci.yml) 在推送到 `main`、向 `main` 提交 PR 或手动运行时执行。四个目标分别测试并打包，校验 ZIP 内容，在 Actions 运行页面保留 14 天。常规 CI 不读取签名私钥。
+- [Release](../.github/workflows/release.yml) 在 Agent 标签或手动触发时复用 CI，发布 24 个包和 `SHA256SUMS.txt`。签名证书可选。首次发行前应配置桌面更新公钥。
+- [Desktop updates](../.github/workflows/desktop-release.yml) 单独发布桌面签名更新，必须配置下文的 MyGo 公私钥。
 
 CI 用 Node **22** + `global.json` 里的 SDK。前端 `pnpm install --frozen-lockfile`。
 
@@ -184,7 +183,6 @@ Windows job 额外认这些 **secret 名**（空着就打未签名 setup.exe，�
 | --- | --- |
 | `WINDOWS_CERT_PFX_BASE64` | Authenticode 证书 PFX 的 Base64；与下一行同时非空才签名 |
 | `WINDOWS_CERT_PASSWORD` | 该 PFX 的密码 |
-| `WINDOWS_SIGN_THUMBPRINT` | 可选。证书已在 runner 存储时用指纹 |
 | `WINDOWS_TIMESTAMP_URL` | 可选。覆盖默认时间戳服务器 |
 
 macOS job 只认这些 **GitHub Actions secret 名**（仓库 Settings → Secrets；这里只列名字，不要把真实值写进 git）：
@@ -198,7 +196,7 @@ macOS job 只认这些 **GitHub Actions secret 名**（仓库 Settings → Secre
 | `APPLE_TEAM_ID` | 公证用 Team ID |
 | `APPLE_APP_PASSWORD` | 公证用 app-specific password |
 
-没有 p12 时 macOS 仍会打未签名 zip。job 结束会删临时钥匙串。不要提交 `.p12`、密码或钥匙串 profile。
+没有 p12 时 macOS 仍会生成 ZIP 和 DMG，未通过 Developer ID 签名和公证的应用可能被 Gatekeeper 阻止。job 结束会删临时钥匙串。不要提交 `.p12`、密码或钥匙串 profile。
 
 本机脚本额外认 `APPLE_NOTARY_PROFILE`（CI 工作流正文里没有同名 secret）。
 

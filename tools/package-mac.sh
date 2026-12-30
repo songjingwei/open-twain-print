@@ -2,7 +2,7 @@
 set -euo pipefail
 
 OUTPUT_DIR="artifacts"
-RID=""
+RID="osx-arm64"
 SKIP_FRONTEND_BUILD=0
 SIGN_IDENTITY="${APPLE_SIGN_IDENTITY:-}"
 AUTO_SIGN=0
@@ -11,7 +11,7 @@ NOTARY_PROFILE="${APPLE_NOTARY_PROFILE:-}"
 usage() {
   cat <<'EOF'
 Usage: package-mac.sh [options]
-  --rid <osx-arm64|osx-x64|all>   Target runtime identifier (default: current Mac arch)
+  --rid osx-arm64                Apple Silicon only (default)
   --output-dir <path>             Output directory (default: artifacts)
   --skip-frontend-build           Skip pnpm build
   --sign-identity <identity>      Apple Developer ID Application signing identity
@@ -47,12 +47,9 @@ if [[ "$OUTPUT_DIR" != /* ]]; then
   OUTPUT_DIR="$REPO_ROOT/$OUTPUT_DIR"
 fi
 
-if [[ -z "$RID" ]]; then
-  if [[ "$(uname -m)" == "x86_64" ]]; then
-    RID="osx-x64"
-  else
-    RID="osx-arm64"
-  fi
+if [[ "$RID" != osx-arm64 ]]; then
+  echo 'Only osx-arm64 (Apple Silicon) is supported.' >&2
+  exit 2
 fi
 
 if [[ "$AUTO_SIGN" -eq 1 && -z "$SIGN_IDENTITY" ]]; then
@@ -163,12 +160,8 @@ package_one() {
     -o "$publish_dir" \
     "${PUBLISH_PROPS[@]}"
 
-  local goarch="arm64"
-  if [[ "$target_rid" == "osx-x64" ]]; then
-    goarch="amd64"
-  fi
   echo "Building MyGo desktop shell beside Agent ($publish_dir/desktop)..."
-  bash "$REPO_ROOT/tools/build-desktop.sh" darwin "$goarch" "$publish_dir/desktop"
+  bash "$REPO_ROOT/tools/build-desktop.sh" darwin arm64 "$publish_dir/desktop"
 
   bash "$REPO_ROOT/tools/strip-publish-dir.sh" "$publish_dir"
 
@@ -228,9 +221,4 @@ package_one() {
   echo "Package: $headless_zip ($size_bytes bytes)"
 }
 
-if [[ "$RID" == "all" ]]; then
-  package_one "osx-arm64"
-  package_one "osx-x64"
-else
-  package_one "$RID"
-fi
+package_one "$RID"

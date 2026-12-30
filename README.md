@@ -26,7 +26,7 @@
 | 平台 | 扫描 | 打印 |
 | --- | --- | --- |
 | **Windows x64** | TWAIN / WIA / eSCL | 系统队列静默打 PDF，支持原尺寸与偏移；**Win10 x64** 为交付目标，桌面窗需 **WebView2**（Win10 建议 **1809+**，Win11 通常已带） |
-| **macOS arm64 / x64** | eSCL | CUPS `lp` |
+| **macOS Apple Silicon（arm64）** | eSCL | CUPS `lp` |
 | 无硬件 / 开发 | 内置 Mock | 内置 Mock |
 
 Linux 可打包 Agent + 桌面，只有 Mock 与 HTTP，没有真机驱动。
@@ -82,13 +82,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install-autostart.ps1
 
 卸载：`uninstall-autostart.ps1`（可选 `-RemoveFiles` / `-RemoveData`）。
 
-仓库尚未打 `v*` 标签，[Releases](https://github.com/songjingwei/open-twain-print/releases) 目前是空的。请用本地打包出的 `OpenTwainPrint-win-x64-setup.exe` 或 `OpenTwainPrint-win-x64-headless-setup.exe`。
+正式安装包从 [Releases](https://github.com/songjingwei/open-twain-print/releases) 的 `v*` 版本下载。测试包可从 [CI](https://github.com/songjingwei/open-twain-print/actions/workflows/ci.yml) 成功运行页面的 Artifacts 下载。Linux x64 和 arm64 提供 DEB、RPM、TAR.GZ 和 ZIP，仅用于 HTTP 和 Mock 联调。
 
 **桌面客户端和 Agent 分开更新。** 托盘「检查桌面客户端更新…」通过 MyGo 更新窗口、托盘和原生功能，需要安装时已嵌入更新公钥。办公界面的「检查 Agent 更新」升级扫打引擎、API 和网页资源。Headless 只使用 Agent 更新。两个入口都从 GitHub Releases 获取正式版本，详见[构建和更新](docs/building.md#桌面客户端独立更新)。
 
 ### macOS
 
-解压 `OpenTwainPrint-osx-arm64.zip` 或 `osx-x64`，安装到 `~/Applications/OpenTwainPrint`：
+仅支持 Apple Silicon（arm64）。打开 DMG 并双击 `Install.command`，或解压 `OpenTwainPrint-osx-arm64.zip`，安装到 `~/Applications/OpenTwainPrint`：
 
 ```bash
 bash ./install-autostart-mac.sh
@@ -175,7 +175,7 @@ mise exec -- pnpm test:e2e   # 需要 Edge，或 OTP_BROWSER=chrome
 
 ```bash
 mise exec -- pnpm package:win-x64     # 完整 + headless 的 zip / setup.exe（本机有 Inno Setup 6）
-mise exec -- pnpm package:mac         # arm64 + x64
+mise exec -- pnpm package:mac         # Apple Silicon (arm64)
 mise exec -- pnpm package:linux       # 仅 Agent + 桌面，无真机驱动
 ```
 

@@ -10,6 +10,7 @@ const release = mode === '--release';
 if (!['windows','darwin','linux'].includes(os) || !['amd64','arm64'].includes(arch) || !dest || (mode && !release)) {
   throw Error('Usage: node tools/build-desktop.mjs <windows|darwin|linux> <amd64|arm64> <destination> [--release]');
 }
+if (os === 'darwin' && arch !== 'arm64') throw Error('macOS requires Apple Silicon (arm64)');
 const config = JSON.parse(readFileSync(join(source, 'mygo.json'), 'utf8'));
 const prefix = 'desktop-v';
 const env = process.env;

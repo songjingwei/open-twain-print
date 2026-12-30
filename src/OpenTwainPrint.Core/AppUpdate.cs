@@ -102,7 +102,7 @@ public sealed class AppUpdateService
             return Remember(Idle("none"));
 
         var latest = AppVersion.Normalize(release.TagName);
-        var assetName = AppVersion.AssetName(_platform, _flavor, installer: OperatingSystem.IsWindows());
+        var assetName = AppVersion.AssetName(_platform, _flavor, installer: true);
         var asset = release.Assets.FirstOrDefault(a =>
             string.Equals(a.Name, assetName, StringComparison.OrdinalIgnoreCase));
         if (asset is null)
@@ -220,7 +220,7 @@ public sealed class AppUpdateService
 
     private AppUpdateCheck Idle(string status) => new(
         _currentVersion, null, false, status == "busy", _platform, _flavor,
-        AppVersion.AssetName(_platform, _flavor, installer: OperatingSystem.IsWindows()),
+        AppVersion.AssetName(_platform, _flavor, installer: true),
         null, null, null, null, false, status);
 
     private AppUpdateCheck Remember(AppUpdateCheck value)

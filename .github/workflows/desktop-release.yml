@@ -11,7 +11,6 @@ jobs:
         include:
           - { runner: windows-latest, os: windows, arch: amd64 }
           - { runner: macos-latest, os: darwin, arch: arm64 }
-          - { runner: macos-latest, os: darwin, arch: amd64 }
           - { runner: ubuntu-latest, os: linux, arch: amd64 }
           - { runner: ubuntu-latest, os: linux, arch: arm64 }
     runs-on: ${{ matrix.runner }}

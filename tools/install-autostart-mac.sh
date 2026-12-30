@@ -42,14 +42,17 @@ done
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# Check hardware before touching an existing LaunchAgent, including under Rosetta.
+if [[ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" != 1 ]]; then
+  echo 'OpenTwainPrint requires Apple Silicon (arm64).' >&2
+  exit 1
+fi
+
 if [[ -z "$SOURCE_DIR" ]]; then
   if [[ -f "$SCRIPT_DIR/OpenTwainPrint.Agent" ]]; then
     SOURCE_DIR="$SCRIPT_DIR"
   else
-    ARCH="$(uname -m)"
-    RID="osx-arm64"
-    [[ "$ARCH" == "x86_64" ]] && RID="osx-x64"
-    CANDIDATE="$SCRIPT_DIR/../artifacts/$RID/OpenTwainPrint"
+    CANDIDATE="$SCRIPT_DIR/../artifacts/osx-arm64/OpenTwainPrint"
     if [[ -f "$CANDIDATE/OpenTwainPrint.Agent" ]]; then
       SOURCE_DIR="$(cd "$CANDIDATE" && pwd)"
     else

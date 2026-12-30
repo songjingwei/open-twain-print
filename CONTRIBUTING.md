@@ -2,7 +2,7 @@
 
 Thanks for looking at OpenTwainPrint. This is a localhost scan/print agent for Windows x64 and macOS. Linux is out of scope.
 
-欢迎贡献。本项目是本机扫描 / 打印 Agent，产品范围是 **Windows x64** 与 **macOS**（arm64 / x64）。**Linux 不在范围。**
+欢迎贡献。本项目是本机扫描 / 打印 Agent，产品范围是 **Windows x64** 与 **macOS**（仅 Apple Silicon arm64）。**Linux 不在范围。**
 
 ## Before you open anything / 动手前
 

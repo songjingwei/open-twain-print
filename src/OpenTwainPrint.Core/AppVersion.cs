@@ -62,7 +62,9 @@ public static class AppVersion
         if (OperatingSystem.IsWindows())
             return "win-x64";
         if (OperatingSystem.IsMacOS())
-            return RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "osx-arm64" : "osx-x64";
+            return RuntimeInformation.ProcessArchitecture == Architecture.Arm64
+                ? "osx-arm64"
+                : throw new PlatformNotSupportedException("OpenTwainPrint requires Apple Silicon (arm64) on macOS.");
         if (OperatingSystem.IsLinux())
             return RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "linux-arm64" : "linux-x64";
         return RuntimeInformation.RuntimeIdentifier;

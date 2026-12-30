@@ -1,179 +1,95 @@
 name: CI
-
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
-
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+permissions:
+  contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: packages-${{ github.workflow }}-${{ inputs.tag || github.ref }}
+  cancel-in-progress: ${{ !inputs.tag }}
 
 jobs:
-  build-test-package:
-    runs-on: windows-latest
+  package:
+    name: Test and package ${{ matrix.rid }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-latest, rid: win-x64 }
+          - { runner: macos-latest, rid: osx-arm64 }
+          - { runner: ubuntu-24.04, rid: linux-x64 }
+          - { runner: ubuntu-24.04, rid: linux-arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      OTP_APP_VERSION: ${{ inputs.tag || '0.0.0' }}
+      MYGO_UPDATER_PUBLIC_KEY: ${{ vars.MYGO_UPDATER_PUBLIC_KEY }}
     steps:
       - uses: actions/checkout@v4
-
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.sha }}
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
-
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
-
       - uses: actions/setup-go@v5
         with:
           go-version-file: src/desktop/go.mod
           cache-dependency-path: src/desktop/go.sum
-
-      - name: Install frontend dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Build SDK and console
-        run: pnpm build
-
-      - name: Typecheck frontend
-        run: pnpm typecheck
-
-      - name: Test frontend
-        run: pnpm test
-
-      - name: Test .NET solution
-        run: dotnet test OpenTwainPrint.slnx
-
-      - name: Test desktop shell
-        run: go test ./...
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: dotnet test OpenTwainPrint.slnx -c Release
+      - run: go test ./...
         working-directory: src/desktop
-
       - name: Install Inno Setup
+        if: runner.os == 'Windows'
         run: choco install innosetup --no-progress -y
-
-      - name: Package Windows x64 release
+      - name: Windows installers and ZIPs
+        if: runner.os == 'Windows'
         shell: pwsh
         env:
-          WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
-          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
-          WINDOWS_SIGN_THUMBPRINT: ${{ secrets.WINDOWS_SIGN_THUMBPRINT }}
-          WINDOWS_TIMESTAMP_URL: ${{ secrets.WINDOWS_TIMESTAMP_URL }}
-          OTP_REQUIRE_INSTALLER: "1"
+          OTP_REQUIRE_INSTALLER: '1'
+          WINDOWS_CERT_PFX_BASE64: ${{ inputs.tag && secrets.WINDOWS_CERT_PFX_BASE64 || '' }}
+          WINDOWS_CERT_PASSWORD: ${{ inputs.tag && secrets.WINDOWS_CERT_PASSWORD || '' }}
+          WINDOWS_TIMESTAMP_URL: ${{ inputs.tag && secrets.WINDOWS_TIMESTAMP_URL || '' }}
         run: ./tools/package-win-x64.ps1 -SkipFrontendBuild
-
-      - name: Upload Windows x64 artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: OpenTwainPrint-win-x64
-          path: |
-            artifacts/OpenTwainPrint-win-x64.zip
-            artifacts/OpenTwainPrint-win-x64-setup.exe
-            artifacts/OpenTwainPrint-win-x64-headless.zip
-            artifacts/OpenTwainPrint-win-x64-headless-setup.exe
-          retention-days: 14
-
-  build-test-package-macos:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - uses: actions/setup-dotnet@v4
-        with:
-          global-json-file: global.json
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: src/desktop/go.mod
-          cache-dependency-path: src/desktop/go.sum
-
-      - name: Install frontend dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Build SDK and console
-        run: pnpm build
-
-      - name: Typecheck frontend
-        run: pnpm typecheck
-
-      - name: Test frontend
-        run: pnpm test
-
-      - name: Test .NET solution
-        run: dotnet test OpenTwainPrint.slnx
-
-      - name: Test desktop shell
-        run: go test ./...
-        working-directory: src/desktop
-
-      - name: Import Apple Developer certificate (when configured)
+      - name: macOS Apple Silicon disk images and ZIPs
+        if: runner.os == 'macOS'
         env:
-          APPLE_CERT_P12_BASE64: ${{ secrets.APPLE_CERT_P12_BASE64 }}
-          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+          APPLE_CERT_P12_BASE64: ${{ inputs.tag && secrets.APPLE_CERT_P12_BASE64 || '' }}
+          APPLE_CERT_PASSWORD: ${{ inputs.tag && secrets.APPLE_CERT_PASSWORD || '' }}
+          APPLE_SIGN_IDENTITY: ${{ inputs.tag && secrets.APPLE_SIGN_IDENTITY || '' }}
+          APPLE_ID: ${{ inputs.tag && secrets.APPLE_ID || '' }}
+          APPLE_TEAM_ID: ${{ inputs.tag && secrets.APPLE_TEAM_ID || '' }}
+          APPLE_APP_PASSWORD: ${{ inputs.tag && secrets.APPLE_APP_PASSWORD || '' }}
+        run: bash tools/ci-mac.sh
+      - name: Linux packages and archives
+        if: runner.os == 'Linux'
         run: |
-          set -euo pipefail
-          if [[ -z "$APPLE_CERT_P12_BASE64" && -z "$APPLE_CERT_PASSWORD" ]]; then exit 0; fi
-          KEYCHAIN_PATH="$RUNNER_TEMP/otp-signing.keychain-db"
-          KEYCHAIN_PASS="$(openssl rand -hex 24)"
-          CERT_PATH="$RUNNER_TEMP/certificate.p12"
-
-          printf '%s' "$APPLE_CERT_P12_BASE64" | base64 --decode > "$CERT_PATH"
-
-          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
-          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
-          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
-
-          security import "$CERT_PATH" -P "$APPLE_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
-          security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
-
-          rm -f "$CERT_PATH"
-          echo "OTP_KEYCHAIN_PATH=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
-
-      - name: Package macOS arm64 & x64 releases
-        env:
-          APPLE_SIGN_IDENTITY: ${{ secrets.APPLE_SIGN_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
-        run: |
-          set -euo pipefail
-          if [[ -n "${OTP_KEYCHAIN_PATH:-}" ]]; then
-            bash tools/package-mac.sh --rid all --skip-frontend-build --auto-sign
-          else
-            bash tools/package-mac.sh --rid all --skip-frontend-build
-          fi
-
-      - name: Clean up temporary signing keychain
-        if: always() && env.OTP_KEYCHAIN_PATH != ''
-        run: |
-          security delete-keychain "$OTP_KEYCHAIN_PATH" || true
-          rm -f "$RUNNER_TEMP/certificate.p12"
-
-      - name: Upload macOS arm64 artifact
-        uses: actions/upload-artifact@v4
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.41.3
+          bash tools/package-linux.sh --rid '${{ matrix.rid }}' --skip-frontend-build
+          bash tools/linux-installers.sh '${{ matrix.rid }}'
+      - name: Verify package contents and collect assets
+        run: go run tools/check-packages.go ${{ matrix.rid }}
+      - uses: actions/upload-artifact@v4
         with:
-          name: OpenTwainPrint-osx-arm64
-          path: |
-            artifacts/OpenTwainPrint-osx-arm64.zip
-            artifacts/OpenTwainPrint-osx-arm64-headless.zip
-          retention-days: 14
-
-      - name: Upload macOS x64 artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: OpenTwainPrint-osx-x64
-          path: |
-            artifacts/OpenTwainPrint-osx-x64.zip
-            artifacts/OpenTwainPrint-osx-x64-headless.zip
+          name: OpenTwainPrint-${{ matrix.rid }}
+          path: artifacts/verified/*
+          if-no-files-found: error
+          compression-level: 0
           retention-days: 14
