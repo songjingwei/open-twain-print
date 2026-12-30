@@ -23,6 +23,7 @@ once a `v*` GitHub Release exists. Until then, treat `main` as unreleased.
 
 - 桌面壳从 Avalonia 换成 **MyGo + 系统 WebView**，仍随包放在 `desktop/OpenTwainPrint.Desktop`，加载 Agent 同源办公界面；关窗口会藏到托盘，不停止 Agent。
 - 办公界面（`apps/console` 默认视图）收紧排版：顶栏、设备条与工作区分栏更简洁。
+- 办公界面顶栏去掉「调试控制台」入口；`#console` 仍供测试与 Mock 联调直接打开。
 - Docs: shipping a user-visible version requires a `v*` GitHub Release; in-app update checks only that, and show “还没有正式发行包” until the first tag exists.
 - Windows / macOS / Linux 发行包去掉 pdb、createdump、调试器辅助 dll、控制台 source map 和静态资源的 `.gz`/`.br` 副本，安装体积明显下降。桌面壳改为轻量 Go 二进制，不再带 Avalonia 运行时。
 

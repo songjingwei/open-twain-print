@@ -182,9 +182,6 @@ export const Office: Component<{ c: ConsoleStore }> = (props) => {
                 onRefreshAll={() => void refreshConsoleAll()}
                 refreshBusy={devicesBusy()}
               />
-              <a class="ofc-debugLink" href="#console">
-                调试控制台
-              </a>
             </div>
           </div>
           <nav class="ofc-nav" aria-label="办公功能">
