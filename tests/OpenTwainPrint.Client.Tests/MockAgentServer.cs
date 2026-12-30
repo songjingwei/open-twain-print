@@ -1,5 +1,8 @@
 using System.Collections.Concurrent;
 using System.Net;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
@@ -13,6 +16,7 @@ internal sealed class MockAgentServer : IAsyncDisposable
     private readonly CancellationTokenSource _cts = new();
     private readonly ConcurrentBag<WebSocket> _sockets = [];
     private Task? _loop;
+    private readonly WebApplication? _events;
 
     public Uri Origin { get; }
     public ConcurrentQueue<string> Requests { get; } = new();
@@ -21,8 +25,33 @@ internal sealed class MockAgentServer : IAsyncDisposable
     public string? LastPrintMetadata { get; private set; }
     public int ScanPosts { get; private set; }
 
-    public MockAgentServer()
+    public MockAgentServer(bool eventsOnly = false)
     {
+        // HttpListener's WebSocket upgrade is platform dependent. Exercise the
+        // same Kestrel transport as the real Agent, with a kernel-assigned port.
+        if (eventsOnly)
+        {
+            var builder = WebApplication.CreateSlimBuilder();
+            builder.Logging.ClearProviders();
+            _events = builder.Build();
+            _events.Urls.Add("http://127.0.0.1:0");
+            _events.UseWebSockets();
+            _events.Run(async context =>
+            {
+                if (context.Request.Path != "/api/v1/events" || !context.WebSockets.IsWebSocketRequest)
+                {
+                    context.Response.StatusCode = 404;
+                    return;
+                }
+                using var socket = await context.WebSockets.AcceptWebSocketAsync();
+                _sockets.Add(socket);
+                await ServeSocketAsync(socket, context.RequestAborted);
+            });
+            _events.Start();
+            Origin = new Uri(_events.Urls.Single());
+            return;
+        }
+
         var port = GetFreePort();
         Origin = new Uri($"http://127.0.0.1:{port}/");
         _listener.Prefixes.Add(Origin.ToString());
@@ -68,14 +97,6 @@ internal sealed class MockAgentServer : IAsyncDisposable
         Requests.Enqueue(method + " " + path);
         try
         {
-            if (path == "/api/v1/events" && ctx.Request.IsWebSocketRequest)
-            {
-                var ws = await ctx.AcceptWebSocketAsync(null);
-                _sockets.Add(ws.WebSocket);
-                await ServeSocketAsync(ws.WebSocket, token);
-                return;
-            }
-
             if (path == "/api/v1/health" && method == "GET")
             {
                 await WriteJson(ctx, 200, """{"status":"ok","mode":"mock"}""");
@@ -243,6 +264,11 @@ internal sealed class MockAgentServer : IAsyncDisposable
         {
             try { socket.Abort(); } catch { }
             try { socket.Dispose(); } catch { }
+        }
+        if (_events is not null)
+        {
+            await _events.StopAsync();
+            await _events.DisposeAsync();
         }
         if (_loop is not null)
         {

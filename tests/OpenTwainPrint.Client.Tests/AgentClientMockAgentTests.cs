@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using OpenTwainPrint.Client;
 using Xunit;
@@ -76,7 +77,7 @@ public sealed class AgentClientMockAgentTests
     [Fact]
     public async Task Watch_ReceivesReadyThenJobEvent_AndReconnectsAfterDrop()
     {
-        await using var agent = new MockAgentServer();
+        await using var agent = new MockAgentServer(eventsOnly: true);
         await using var client = new AgentClient(new AgentClientOptions
         {
             BaseUrl = agent.Origin,
@@ -85,19 +86,20 @@ public sealed class AgentClientMockAgentTests
             HeartbeatInterval = TimeSpan.FromSeconds(30),
         });
 
-        var states = new List<WatchState>();
-        var events = new List<JobEvent>();
-        using var watch = client.Watch(events.Add, states.Add);
+        var states = new ConcurrentQueue<WatchState>();
+        var events = new ConcurrentQueue<JobEvent>();
+        using var watch = client.Watch(events.Enqueue, states.Enqueue);
 
         await WaitUntil(() => states.Contains(WatchState.Connected));
         await agent.PublishAsync("""{"type":"scan.jobStatusChanged","jobId":"scan-1","revision":4}""");
-        await WaitUntil(() => events.Count >= 1);
-        Assert.Equal("scan.jobStatusChanged", events[0].Type);
-        Assert.Equal("scan-1", events[0].JobId);
+        await WaitUntil(() => !events.IsEmpty);
+        var received = Assert.Single(events);
+        Assert.Equal("scan.jobStatusChanged", received.Type);
+        Assert.Equal("scan-1", received.JobId);
 
         await agent.DropSocketsAsync();
         await WaitUntil(() => states.Contains(WatchState.Degraded) || states.Count(s => s == WatchState.Connecting) >= 2);
-        await WaitUntil(() => states.Last() == WatchState.Connected || states.Count(s => s == WatchState.Connected) >= 2);
+        await WaitUntil(() => states.Count(s => s == WatchState.Connected) >= 2);
     }
 
     [Fact]
