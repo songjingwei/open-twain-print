@@ -28,6 +28,11 @@ jobs:
         with:
           global-json-file: global.json
 
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: src/desktop/go.mod
+          cache-dependency-path: src/desktop/go.sum
+
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
@@ -42,6 +47,10 @@ jobs:
 
       - name: Test .NET solution
         run: dotnet test OpenTwainPrint.slnx
+
+      - name: Test desktop shell
+        run: go test ./...
+        working-directory: src/desktop
 
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y
@@ -83,6 +92,11 @@ jobs:
         with:
           global-json-file: global.json
 
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: src/desktop/go.mod
+          cache-dependency-path: src/desktop/go.sum
+
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
@@ -97,6 +111,10 @@ jobs:
 
       - name: Test .NET solution
         run: dotnet test OpenTwainPrint.slnx
+
+      - name: Test desktop shell
+        run: go test ./...
+        working-directory: src/desktop
 
       - name: Import Apple Developer certificate (when configured)
         if: ${{ secrets.APPLE_CERT_P12_BASE64 != '' && secrets.APPLE_CERT_PASSWORD != '' }}

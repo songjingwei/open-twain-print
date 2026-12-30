@@ -25,7 +25,7 @@
 
 | 平台 | 扫描 | 打印 |
 | --- | --- | --- |
-| **Windows x64** | TWAIN / WIA / eSCL | 系统队列静默打 PDF，支持原尺寸与偏移 |
+| **Windows x64** | TWAIN / WIA / eSCL | 系统队列静默打 PDF，支持原尺寸与偏移；**Win10 x64** 为交付目标，桌面窗需 **WebView2**（Win10 建议 **1809+**，Win11 通常已带） |
 | **macOS arm64 / x64** | eSCL | CUPS `lp` |
 | 无硬件 / 开发 | 内置 Mock | 内置 Mock |
 
@@ -50,12 +50,12 @@ Linux 可打包 Agent + 桌面，只有 Mock 与 HTTP，没有真机驱动。
 
 不需要 Node 或 .NET。进程必须跑在**当前登录用户**的会话里（不是 Windows 服务），扫描仪和打印机才能回调。
 
-Agent 是同一套。教室用桌面窗口请装**完整包**；机房 / 业务站只走浏览器或 SDK 可用更小的 **headless 包**（不含 `desktop/`，少一份 Avalonia 运行时）。
+Agent 是同一套。教室用桌面窗口请装**完整包**；机房 / 业务站只走浏览器或 SDK 可用更小的 **headless 包**（不含 `desktop/` 桌面壳）。
 
 | | 完整包 | Headless 包 |
 | --- | --- | --- |
 | Windows | `OpenTwainPrint-win-x64-setup.exe` / `.zip` | `OpenTwainPrint-win-x64-headless-setup.exe` / `-headless.zip` |
-| 窗口 | 有 `desktop/` 时拉起 Avalonia | 没有桌面文件，不拉窗口 |
+| 窗口 | 有 `desktop/` 时拉起 MyGo 桌面壳（系统 WebView） | 没有桌面文件，不拉窗口 |
 | 浏览器 | 始终 [http://127.0.0.1:19876/](http://127.0.0.1:19876/) | 同样 |
 | 完整包上不开窗 | 向导勾选「不打开桌面窗口」，或 `-Headless` / `OTP_HEADLESS=1` | 不需要 |
 
@@ -63,7 +63,7 @@ Agent 是同一套。教室用桌面窗口请装**完整包**；机房 / 业务�
 
 ### Windows
 
-双击 `OpenTwainPrint-win-x64-setup.exe`（当前用户安装，无需管理员）。默认装到 `%LOCALAPPDATA%\OpenTwainPrint\app`，可勾选登录自启。只要浏览器控制台、不要 Avalonia 窗口时，改用 `OpenTwainPrint-win-x64-headless-setup.exe`（同一安装目录与卸载项，从完整包改 headless 会删掉残留的 `desktop/`）。卸载用开始菜单或「应用和功能」。
+双击 `OpenTwainPrint-win-x64-setup.exe`（当前用户安装，无需管理员）。默认装到 `%LOCALAPPDATA%\OpenTwainPrint\app`，可勾选登录自启。只要浏览器控制台、不要桌面窗口时，改用 `OpenTwainPrint-win-x64-headless-setup.exe`（同一安装目录与卸载项，从完整包改 headless 会删掉残留的 `desktop/`）。卸载用开始菜单或「应用和功能」。
 
 没有代码签名时 SmartScreen 可能提示「仍要运行」。IT 静默安装：
 
@@ -101,7 +101,8 @@ bash ./install-autostart-mac.sh
 
 - 设备请手选。列表里标「模拟」的只联调，不会走扫描头也不会出纸。
 - 纸张就位后再开始。仅查看的队列不能提交。
-- 桌面可打 PDF / JPG / PNG（按选择顺序，合计最多 50 页、单文件 10 MB）；浏览器打印目前只收一个 PDF。
+- 桌面和浏览器的办公界面都支持 PDF、JPG、PNG，可调整文件顺序、页码范围和版式后预览。一次最多 20 个文件、共 50 页，单文件和最终 PDF 各限 10 MB。原卷套印使用单份批阅痕迹 PDF。
+- 展开「扫描预设」或「打印预设」，点击一项即可填入常用设置。确认参数后再开始作业。自己的设置可用「保存当前设置」命名保存，红笔套印预设在「原卷套印」中。
 - `completed` 表示系统已接收作业，**不保证已经出纸**。
 
 界面细节、套印校准、数据目录见 [FAQ](docs/faq.md) 与 [套印标定](docs/overprint-calibration.md)。
@@ -168,7 +169,7 @@ mise exec -- pnpm test
 mise exec -- pnpm test:e2e   # 需要 Edge，或 OTP_BROWSER=chrome
 ```
 
-`dotnet run` 的输出目录默认没有 `desktop/`，所以开发直跑通常没有 Avalonia 窗口。要连调 GUI，另开窗口跑 `OpenTwainPrint.Desktop`（传入 `--agent-url` 和 `--parent-pid`），或先打 zip。
+`dotnet run` 的输出目录默认没有 `desktop/`，所以开发直跑通常没有桌面窗口。要连调 GUI，先 `bash tools/build-desktop.sh windows amd64 <agent输出目录>/desktop`，再运行 `OpenTwainPrint.Desktop.exe --agent-url http://127.0.0.1:19876 --parent-pid <pid>`，或先打 zip。
 
 本地打包：
 

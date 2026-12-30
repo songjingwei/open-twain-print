@@ -14,8 +14,13 @@ import { pdfPrecheck, validatePdfFile } from "../lib/pdfFile";
 import { formatUserError } from "../lib/errors";
 import { PresetBar, type PresetValues } from "./PresetBar";
 import { A4 } from "../lib/overlayGeometry";
+import { printGrids, type PagesPerSheet } from "../lib/printDocument";
 
 export type PrintFormState = {
+  overprint?: boolean;
+  pageRange?: string;
+  perSheet?: PagesPerSheet;
+  landscape?: boolean;
   paperKey?: string;
   widthMm?: number;
   heightMm?: number;
@@ -190,10 +195,10 @@ export function printOptionsFromForm(
   const base: ConsolePrintOptions = {
     paperTray: selectedPaperTray(form, ctx?.caps ?? null),
     mediaSize: printMedia(form, ctx?.caps ?? null),
-    scaling: form.scaling === "fit" && printCaps?.scalingModes?.includes("fit") ? "fit" : "none",
+    scaling: !form.overprint && form.scaling === "fit" && printCaps?.scalingModes?.includes("fit") ? "fit" : "none",
     offsetMm: printOffsetFromForm(form),
-    copies: clampCopies(form.copies, printCaps?.copies),
-    duplex: pickBoolean(form.duplex, printCaps?.duplex, false),
+    copies: form.overprint ? 1 : clampCopies(form.copies, printCaps?.copies),
+    duplex: form.overprint ? false : pickBoolean(form.duplex, printCaps?.duplex, false),
     color: pickBoolean(form.color, printCaps?.color, printCaps?.color?.includes(true) ?? true),
   };
   const edges = printCaps?.duplexEdges;
@@ -244,7 +249,7 @@ export const PrintPanel: Component<{
   const duplexChoices = () => printCaps()?.duplex ?? [];
   const colorChoices = () => printCaps()?.color ?? [];
   const copiesValue = () => clampCopies(props.form.copies, copyRange());
-  const duplexValue = () => pickBoolean(props.form.duplex, duplexChoices(), false);
+  const duplexValue = () => !props.form.overprint && pickBoolean(props.form.duplex, duplexChoices(), false);
   const colorValue = () => pickBoolean(props.form.color, colorChoices(), true);
   const [notice, setNotice] = createSignal("");
   const [saving, setSaving] = createSignal(false);
@@ -253,12 +258,13 @@ export const PrintPanel: Component<{
     const caps = props.c.capabilities();
     if (!caps?.printOptions || !validMedia(props.form, caps)) return;
     const {paperTray, copies, color, duplex, duplexEdge, scaling, mediaSize} = printOptionsFromForm(props.form, {caps, mockDevice:false});
-    return {paperTray, copies, color, duplex, duplexEdge:duplex ? duplexEdge ?? "longEdge" : undefined, scaling:scaling === "fit" ? "fit" : "none",
+    const layoutScale = props.office && !props.form.overprint ? props.form.scaling ?? "fit" : scaling;
+    return {paperTray, copies, color, duplex, duplexEdge:duplex ? duplexEdge ?? "longEdge" : undefined, scaling:layoutScale === "fit" ? "fit" : "none",
       widthMm:mediaSize!.widthMm, heightMm:mediaSize!.heightMm};
   }
   function applyPreset(p: PresetValues) {
     const c = printCaps();
-    if (!c?.copies || !c.color?.includes(p.color!) || !c.duplex?.includes(p.duplex!) || !c.scalingModes?.includes(p.scaling!) ||
+    if (!c?.copies || !c.color?.includes(p.color!) || !c.duplex?.includes(p.duplex!) || (!props.office && !c.scalingModes?.includes(p.scaling!)) ||
         (p.paperTray && !trayChoices().includes(p.paperTray)) || p.copies! < c.copies.min || p.copies! > c.copies.max ||
         (p.duplex && !(c.duplexEdges ?? ["longEdge"]).includes(p.duplexEdge!))) return false;
     let paperKey = selectedKey();
@@ -407,6 +413,14 @@ export const PrintPanel: Component<{
 
   return (
     <div class="ctl-print">
+      <Show when={props.office}>
+        <div class="ofc-mode" role="group" aria-label="打印方式">
+          <button type="button" aria-pressed={!props.form.overprint} disabled={props.disabled || props.validating} onClick={() => props.onChange({ overprint: false, offsetX: 0, offsetY: 0 })}>普通打印</button>
+          <button type="button" aria-pressed={!!props.form.overprint} disabled={props.disabled || props.validating} onClick={() => props.onChange({ overprint: true, offsetX: 0, offsetY: 0 })}>原卷套印</button>
+        </div>
+        <Show when={props.form.overprint}><p class="ctl-hint">按原卷顺序装纸。批阅痕迹按原尺寸、单面、每张一页打印。</p></Show>
+      </Show>
+      <Show when={!props.office}>
       <p class="ctl-hint" hidden={props.office && props.c.device()?.mock !== false}>
         <Show when={!props.office}>纸盒 {trayLabel()}。套印时请核对纸张尺寸和进纸方向。</Show>
         <Show when={props.c.device()?.mock === false && !props.c.device()?.discoveryOnly}>
@@ -469,6 +483,7 @@ export const PrintPanel: Component<{
           )}
         </Show>
       </div>
+      </Show>
 
       <Show when={!props.office && props.c.device()?.mock && !props.pdf}>
         <button
@@ -529,7 +544,7 @@ export const PrintPanel: Component<{
         </Show>
       </Show>
 
-      <Show when={showCopies()}>
+      <Show when={showCopies() && !props.form.overprint}>
         <div class="ctl-row">
           <label class="ctl-row-label" for="ctl-print-copies">
             份数
@@ -597,7 +612,7 @@ export const PrintPanel: Component<{
         </div>
       </Show>
 
-      <Show when={duplexChoices().length > 1}>
+      <Show when={duplexChoices().length > 1 && !props.form.overprint}>
         <div class="ctl-row">
           <span class="ctl-row-label" id="ctl-print-duplex-label">单双面</span>
           <div class="ctl-row-ctrl" role="radiogroup" aria-labelledby="ctl-print-duplex-label">
@@ -661,7 +676,7 @@ export const PrintPanel: Component<{
         </Show>
       </Show>
 
-      <Show when={printCaps()?.scalingModes?.includes("fit")}>
+      <Show when={!props.office && printCaps()?.scalingModes?.includes("fit")}>
         <div class="ctl-row">
           <label class="ctl-row-label" for="ctl-print-scaling">缩放</label>
           <div class="ctl-row-ctrl ctl-row-ctrl--wide ctl-row-ctrl--fill">
@@ -673,11 +688,20 @@ export const PrintPanel: Component<{
         <Show when={props.form.scaling === "fit"}><p class="ctl-field-note">缩放可能改变套印位置，预览不含驱动缩放。</p></Show>
       </Show>
 
-      <PresetBar kind="print" disabled={props.disabled || !printCaps()} capture={capturePreset} apply={applyPreset}/>
+      <PresetBar kind="print" office={props.office} overprint={props.form.overprint} disabled={props.disabled || !printCaps()} capture={capturePreset} apply={applyPreset}/>
 
+      <Show when={!props.form.overprint}>
       <details class="ctl-fold">
-        <summary>高级设置</summary>
-        <div class="ctl-fold-body">
+        <summary><span>{props.office ? "版式与页码" : "高级设置"}</span><Show when={props.office}><small>{props.form.landscape ? "横向" : "纵向"} · {(props.form.perSheet ?? 1) === 1 ? "每张 1 页" : `每张 ${props.form.perSheet} 页`}</small></Show></summary>
+        <div class="ctl-fold-body ctl-layout">
+          <Show when={props.office}>
+            <div class="paper-pair paper-pair--plain">
+              <label>方向<select class="ctl-select" disabled={props.disabled} value={props.form.landscape ? "landscape" : "portrait"} onChange={e => props.onChange({ landscape: e.currentTarget.value === "landscape" })}><option value="portrait">纵向</option><option value="landscape">横向</option></select></label>
+              <label>每张页数<select class="ctl-select" disabled={props.disabled} value={props.form.perSheet ?? 1} onChange={e => props.onChange({ perSheet: Number(e.currentTarget.value) as PagesPerSheet })}><For each={Object.keys(printGrids)}>{count => <option value={count}>{count} 页</option>}</For></select></label>
+              <label>缩放<select class="ctl-select" disabled={props.disabled || (props.form.perSheet ?? 1) > 1} value={(props.form.perSheet ?? 1) > 1 ? "fit" : props.form.scaling ?? "fit"} onChange={e => props.onChange({ scaling: e.currentTarget.value === "none" ? "none" : "fit" })}><option value="fit">适合纸张</option><option value="none">原尺寸</option></select></label>
+              <label>页码范围<input disabled={props.disabled} placeholder="全部，例如 1,3-5" value={props.form.pageRange ?? ""} onInput={e => props.onChange({ pageRange: e.currentTarget.value })} /></label>
+            </div>
+          </Show>
           <Show when={duplexValue() && printCaps()?.duplexEdges?.length}>
             <div class="ctl-row">
               <label class="ctl-row-label" for="ctl-print-edge">双面翻转</label>
@@ -693,8 +717,9 @@ export const PrintPanel: Component<{
           </Show>
         </div>
       </details>
+      </Show>
 
-      <Show when={printCaps()?.offsetMm || !props.office}>
+      <Show when={!props.office || props.form.overprint || printCaps()?.offsetMm}>
       <details class="ctl-fold ctl-calibrate">
         <summary>
           <span>套印校准</span>

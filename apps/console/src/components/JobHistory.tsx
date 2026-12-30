@@ -139,7 +139,7 @@ const HistoryRowItem: Component<{
       errorCode: job().errorCode,
     });
 
-  const canPreview = () => kind() === "scan" && job().pageCount > 0;
+  const canPreview = () => kind() === "scan" && (job().pageCount > 0 || job().status === "failed");
   const progressLabel = () => jobProgressLine(job());
   const trackingOpen = () =>
     kind() === "print" && selected() && !props.c.printTrackingCollapsed?.();
@@ -209,8 +209,8 @@ const HistoryRowItem: Component<{
             class="jh-link"
             onClick={() => props.onPreview(job().jobId)}
           >
-            <span class="jh-link-long">查看预览</span>
-            <span class="jh-link-short">预览</span>
+            <span class="jh-link-long">{job().pageCount > 0 ? "查看预览" : "查看失败原因"}</span>
+            <span class="jh-link-short">{job().pageCount > 0 ? "预览" : "原因"}</span>
           </button>
         </Show>
         <Show when={kind() === "print"}>

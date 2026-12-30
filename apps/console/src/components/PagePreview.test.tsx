@@ -12,6 +12,7 @@ vi.mock("../lib/scanExport", () => ({
   bytesFromUrl: vi.fn(async (url: string) => new Uint8Array([url.length])),
   mergeScanPagesToPdf: vi.fn(async (pages: Uint8Array[]) => new Uint8Array([pages.length, 9])),
   downloadBlob: vi.fn(),
+  encodeScanImage: vi.fn(),
 }));
 
 function localPdf() {
@@ -267,20 +268,20 @@ describe("PagePreview", () => {
     expect(revoke).toHaveBeenCalledWith("blob:pdf-test");
   });
 
-  it("office print always uses ordinary PDF preview without overlay copy", async () => {
+  it("office print renders a PDF canvas without enabling overlay in regular printing", async () => {
     const { c } = createMockConsole();
+    vi.mocked(openOverlayPdf).mockReturnValue({
+      promise: new Promise(() => {}), destroy: vi.fn(async () => {}),
+    } as unknown as ReturnType<typeof openOverlayPdf>);
     const file = localPdf();
     dispose = render(
       () => <PagePreview office c={c} mode="print" pdf={file} offsetMm={{ x: 0, y: 0 }} />,
       document.body,
     );
-    await tick();
-    expect(document.querySelector("#pp-heading")?.textContent).toBe("普通 PDF 预览");
-    expect(document.querySelector("object[type=\"application/pdf\"]")).toBeTruthy();
+    await vi.waitFor(() => expect(openOverlayPdf).toHaveBeenCalledOnce());
+    expect(document.querySelector("#pp-heading")?.textContent).toBe("打印预览");
+    expect(document.querySelector(".pp-proof canvas")).toBeTruthy();
     expect(document.querySelector(".pp-view-toggle")).toBeNull();
-    expect(document.body.textContent).not.toContain("扫描原卷");
-    expect(document.body.textContent).not.toContain("套印");
-    expect(openOverlayPdf).not.toHaveBeenCalled();
   });
 
   it("office scan pages, saves current JPG, and merges a multi-page PDF in order", async () => {

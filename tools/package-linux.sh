@@ -13,7 +13,7 @@ Usage: package-linux.sh [options]
   --skip-frontend-build               Skip pnpm build
   -h, --help                          Show this help
 
-Linux zip is Agent + Avalonia desktop (HTTP/WS only). Scanner/print drivers are not productized on Linux.
+Linux zip is Agent + MyGo desktop (HTTP/WS only). Scanner/print drivers are not productized on Linux.
 EOF
 }
 
@@ -86,14 +86,12 @@ package_one() {
     -o "$publish_dir" \
     "${PUBLISH_PROPS[@]}"
 
-  echo "Publishing OpenTwainPrint.Desktop beside Agent ($publish_dir/desktop)..."
-  dotnet publish "$REPO_ROOT/src/OpenTwainPrint.Desktop" \
-    -c Release \
-    -f net10.0 \
-    -r "$target_rid" \
-    --self-contained \
-    -o "$publish_dir/desktop" \
-    "${PUBLISH_PROPS[@]}"
+  local goarch="amd64"
+  if [[ "$target_rid" == "linux-arm64" ]]; then
+    goarch="arm64"
+  fi
+  echo "Building MyGo desktop shell beside Agent ($publish_dir/desktop)..."
+  bash "$REPO_ROOT/tools/build-desktop.sh" linux "$goarch" "$publish_dir/desktop"
 
   bash "$REPO_ROOT/tools/strip-publish-dir.sh" "$publish_dir"
 

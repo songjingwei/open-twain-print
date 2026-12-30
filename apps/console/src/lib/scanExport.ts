@@ -67,6 +67,27 @@ export async function mergeScanPagesToPdf(pages: Uint8Array[]): Promise<Uint8Arr
   return doc.save();
 }
 
+export async function encodeScanImage(source: Blob, rotation: number, type: "image/png" | "image/jpeg"): Promise<Blob> {
+  const image = await createImageBitmap(source);
+  try {
+    const canvas = document.createElement("canvas");
+    const swap = rotation % 180 !== 0;
+    canvas.width = swap ? image.height : image.width;
+    canvas.height = swap ? image.width : image.height;
+    const context = canvas.getContext("2d")!;
+    if (type === "image/jpeg") {
+      context.fillStyle = "white";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    context.translate(canvas.width / 2, canvas.height / 2);
+    context.rotate(rotation * Math.PI / 180);
+    context.drawImage(image, -image.width / 2, -image.height / 2);
+    return await new Promise((resolve, reject) => {
+      canvas.toBlob(result => result ? resolve(result) : reject(new Error("无法生成扫描图像。")), type, 0.92);
+    });
+  } finally { image.close(); }
+}
+
 export function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");

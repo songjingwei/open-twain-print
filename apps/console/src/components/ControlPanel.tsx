@@ -102,11 +102,17 @@ export const ControlPanel: Component<{
   const [scanForm, setScanForm] = createSignal<ScanFormState>(defaultScanForm());
   const [fileError, setFileError] = createSignal<string | null>(null);
   const [pdfValidating, setPdfValidating] = createSignal(false);
+  const [confirmation, setConfirmation] = createSignal<{
+    file: File;
+    deviceId: string;
+    options: ReturnType<typeof printOptionsFromForm>;
+  }>();
+  let printDialog!: HTMLDialogElement;
 
   createEffect(on(() => props.c.device()?.deviceId, () => {
     setScanForm(defaultScanForm());
     props.onPrintChange({paperKey: undefined, widthMm: undefined, heightMm: undefined, duplexEdge: undefined,
-      scaling: "none", offsetX: 0, offsetY: 0});
+      offsetX: 0, offsetY: 0});
   }, {defer:true}));
 
   const patchScan = (patch: Partial<ScanFormState>) =>
@@ -122,7 +128,13 @@ export const ControlPanel: Component<{
     !!scanOptionsFromForm(scanForm(), props.c.capabilities()?.maxPages, mockCtx());
   const hasMedia = () => props.c.device()?.mock !== false || !!props.c.capabilities()?.printOptions?.mediaSizes?.length ||
     !!props.c.capabilities()?.printPaperSizes?.customRanges?.length;
-  const canSubmitPrint = () => !props.c.refreshingDevices() && hasMedia() && validMedia(props.printForm, props.c.capabilities()) &&
+  const overprintUnsupported = () => {
+    if (!props.office || !props.printForm.overprint) return false;
+    const options = props.c.capabilities()?.printOptions;
+    return !!options && (!options.scalingModes.includes("none") || !options.duplex.includes(false) ||
+      options.copies.min > 1 || options.copies.max < 1);
+  };
+  const canSubmitPrint = () => !props.c.refreshingDevices() && !overprintUnsupported() && hasMedia() && validMedia(props.printForm, props.c.capabilities()) &&
     !!props.pdf && !!props.c.capabilities() && !fileError() && !pdfValidating();
 
   const primaryDisabled = () => {
@@ -139,7 +151,11 @@ export const ControlPanel: Component<{
       return dev && requiresExplicitScannerSelection(dev) ? "开始真实扫描" : "开始扫描";
     }
     if (printBusy()) return "提交中…";
-    if (props.office) return isMockDevice() ? "模拟打印" : props.c.capabilities() && !hasMedia() ? "缺少可用纸张" : "开始打印";
+    if (props.office) {
+      if (isMockDevice()) return props.printForm.overprint ? "模拟套印" : "模拟打印";
+      if (props.c.capabilities() && !hasMedia()) return "缺少可用纸张";
+      return props.printForm.overprint ? "开始套印" : "开始打印";
+    }
     if (jobUnavailable()) return "提交打印";
     return isMockDevice() ? "提交模拟打印" : !hasMedia() ? "缺少可用纸张" : "提交真实打印";
   };
@@ -171,6 +187,14 @@ export const ControlPanel: Component<{
     const file = props.pdf;
     if (!file) return;
     const options = printOptionsFromForm(props.printForm, ctx);
+    // The office PDF already has the selected paper dimensions and layout.
+    if (props.office) options.scaling = "none";
+    const device = props.c.device();
+    if (props.office && device && !ctx.mockDevice) {
+      setConfirmation({ file, deviceId: device.deviceId, options });
+      printDialog.showModal();
+      return;
+    }
     if (!ctx.mockDevice) {
       const copies = options.copies ?? 1;
       const ok = window.confirm(
@@ -184,6 +208,34 @@ export const ControlPanel: Component<{
   return (
     <section class="ctl-root" classList={{ "ctl-root--print": props.mode === "print" }} aria-label="扫描与打印操作">
       {props.children}
+      <Show when={props.office}>
+        <dialog class="ofc-printDialog" ref={printDialog} aria-labelledby="ofc-print-confirm-heading" onClose={() => setConfirmation(undefined)}>
+          <Show when={confirmation()}>{request => (
+            <>
+              <h2 id="ofc-print-confirm-heading">{props.printForm.overprint ? "确认原卷套印" : "确认打印"}</h2>
+              <p class="ofc-confirmFile" title={request().file.name}>{request().file.name}</p>
+              <dl>
+                <dt>打印机</dt><dd>{props.c.device()?.name}</dd>
+                <dt>纸张</dt><dd>{request().options.mediaSize?.widthMm} × {request().options.mediaSize?.heightMm} mm · {paperTrayLabel(request().options.paperTray!)}</dd>
+                <dt>输出</dt><dd>{request().options.copies} 份 · {request().options.duplex ? (request().options.duplexEdge === "shortEdge" ? "双面短边" : "双面长边") : "单面"} · {request().options.color ? "彩色" : "黑白"}</dd>
+                <Show when={props.printForm.overprint}>
+                  <dt>套印偏移</dt><dd>X {request().options.offsetMm?.x} / Y {request().options.offsetMm?.y} mm</dd>
+                </Show>
+              </dl>
+              <Show when={request().options.paperTray?.startsWith("ipp:")}><p class="ctl-hint">IPP 直印会绕过 Windows 打印队列，请在设备上核对任务。</p></Show>
+              <Show when={props.printForm.overprint}><p class="ctl-hint">请确认原卷面朝正确方向，页序与批阅文件一致。</p></Show>
+              <div class="ofc-confirmActions">
+                <button type="button" class="ctl-quiet" autofocus onClick={() => printDialog.close()}>取消</button>
+                <button type="button" class="ctl-primary" disabled={primaryDisabled() || props.pdf !== request().file || props.c.device()?.deviceId !== request().deviceId}
+                  onClick={() => { const { file, options } = request(); printDialog.close(); void props.c.submitPrint(file, options); }}>
+                  {props.printForm.overprint ? "确认套印" : "确认打印"}
+                </button>
+              </div>
+            </>
+          )}</Show>
+        </dialog>
+      </Show>
+      <Show when={props.office}><h2 class="ofc-settingsTitle">{props.mode === "scan" ? "扫描设置" : "打印设置"}</h2></Show>
       <Show when={!props.office}>
       <div class="ctl-seg" role="tablist" aria-label="操作模式">
         <button
@@ -218,7 +270,8 @@ export const ControlPanel: Component<{
           id="ctl-panel-scan"
           class="ctl-pane"
           role="tabpanel"
-          aria-labelledby="ctl-tab-scan"
+          aria-label={props.office ? "扫描设置" : undefined}
+          aria-labelledby={props.office ? undefined : "ctl-tab-scan"}
           hidden={props.mode !== "scan"}
         >
           <ScanPanel
@@ -233,7 +286,8 @@ export const ControlPanel: Component<{
           id="ctl-panel-print"
           class="ctl-pane"
           role="tabpanel"
-          aria-labelledby="ctl-tab-print"
+          aria-label={props.office ? "打印设置" : undefined}
+          aria-labelledby={props.office ? undefined : "ctl-tab-print"}
           hidden={props.mode !== "print"}
         >
           <PrintPanel
@@ -253,6 +307,14 @@ export const ControlPanel: Component<{
       </div>
 
       <div class="ctl-foot">
+        <Show when={props.mode === "print" && overprintUnsupported()}>
+          <p class="ctl-err" role="status">这台打印机不支持单份、单面、原尺寸套印。</p>
+        </Show>
+        <Show when={props.office && props.mode === "print" && !props.c.refreshingDevices() && !overprintUnsupported()}>
+          <Show when={!props.c.device() || !props.pdf}>
+            <p class="ofc-actionHint">{!props.c.device() ? "请选择打印机。" : "文件就绪后即可打印。"}</p>
+          </Show>
+        </Show>
         <button
           type="button"
           class={`ctl-primary ${props.mode === "print" ? "ctl-primary--print" : ""}`}

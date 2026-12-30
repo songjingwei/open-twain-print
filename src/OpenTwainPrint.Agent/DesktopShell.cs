@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 namespace OpenTwainPrint.Agent;
 
 /// <summary>
-/// Optional companion Avalonia process. Same lifetime rules as before: closing the window
+/// Optional companion MyGo process. Same lifetime rules as before: closing the window
 /// must not stop the Agent. Headless / missing desktop files → HTTP/WS only.
 /// </summary>
 public static class DesktopShell
@@ -29,7 +29,7 @@ public static class DesktopShell
             return false;
         if (!Environment.UserInteractive)
             return false;
-        // Linux without DISPLAY cannot show Avalonia; stay HTTP/WS only.
+        // Linux without DISPLAY cannot show a window; stay HTTP/WS only.
         if (OperatingSystem.IsLinux() && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DISPLAY")))
             return false;
         return true;

@@ -11,6 +11,7 @@ import { printMedia, printOffsetFromForm, type PrintFormState } from "./componen
 import { requiresExplicitScannerSelection } from "./lib/deviceOptions";
 import { connectionTypeLabel, protocolLabel } from "./lib/labels";
 import { DeviceTelemetryPanel } from "./components/DeviceTelemetry";
+import logo from "./assets/logo.png";
 import "./shell.css";
 
 const deviceGroups = [
@@ -20,25 +21,7 @@ const deviceGroups = [
 ];
 
 function BrandMark() {
-  return (
-    <svg
-      class="otp-brandMark"
-      viewBox="0 0 36 36"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-hidden="true"
-    >
-      <rect width="36" height="36" rx="10" fill="#255DDD" />
-      <rect x="8" y="8" width="20" height="20" rx="3" stroke="#fff" stroke-width="2" />
-      <path
-        d="M11 24h14M11 19h14M11 14h9"
-        stroke="#fff"
-        stroke-width="1.6"
-        stroke-linecap="round"
-      />
-      <circle cx="25" cy="13" r="2.2" fill="#A8C4FF" />
-    </svg>
-  );
+  return <img class="otp-brandMark" src={logo} alt="" />;
 }
 
 function DeviceMfpIllustration() {

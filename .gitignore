@@ -20,6 +20,10 @@ src/OpenTwainPrint.Agent/wwwroot/
 # Publish artifacts
 artifacts/
 
+# Go desktop shell
+src/desktop/OpenTwainPrint.Desktop
+src/desktop/OpenTwainPrint.Desktop.exe
+
 # IDE / env
 .vscode/
 .idea/

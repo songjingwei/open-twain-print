@@ -13,7 +13,7 @@
     <ProjectReference Include="../OpenTwainPrint.Core/OpenTwainPrint.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Kept on disk as untracked history; not compiled. Desktop is a sibling Avalonia process. -->
+    <!-- Kept on disk as untracked history; not compiled. Desktop is a sibling MyGo process. -->
     <Compile Remove="WindowsDesktopHost.cs" />
   </ItemGroup>
   <ItemGroup>

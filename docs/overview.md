@@ -9,7 +9,7 @@
 - **HTTP** `/api/v1`：发现设备、提交/查询/取消任务、下载扫描页（权威状态）
 - **WebSocket** `/api/v1/events`：任务变更通知（不执行任务）
 - **内置控制台**：同源静态页 [http://127.0.0.1:19876/](http://127.0.0.1:19876/)，始终可用（无桌面时的 UI / 调试入口）
-- **Avalonia 桌面**（可选壳）：独立进程 `desktop/OpenTwainPrint.Desktop`，只走 HTTP/WebSocket（`OpenTwainPrint.Client`）
+- **MyGo 桌面壳**（可选）：独立进程 `desktop/OpenTwainPrint.Desktop`，用系统 WebView 打开 Agent 同源办公界面
 - **纯 TS SDK** `@open-twain-print/sdk`：给业务站点用，不含 Mock 调试接口
 
 默认只监听环回 `http://127.0.0.1:19876`。浏览器关控制台后，已提交任务仍由本机进程执行。本仓库原创代码为 Apache-2.0，第三方与 LGPL 替换见仓库根目录 `LICENSE`、`NOTICE`、`THIRD-PARTY-NOTICES.md`。
@@ -18,15 +18,15 @@
 
 ## 运行形态
 
-GUI 与 headless 是**同一 Agent** 的两种一等公民模式，不是两套扫打引擎。完整包带 `desktop/`；另打一份 **headless 包**（无 `desktop/`）给只要浏览器 / SDK 的机器，少一份 Avalonia 运行时。
+GUI 与 headless 是**同一 Agent** 的两种一等公民模式，不是两套扫打引擎。完整包带 `desktop/`；另打一份 **headless 包**（无 `desktop/`）给只要浏览器 / SDK 的机器。
 
 | 形态 | 什么 | 不是什么 |
 | --- | --- | --- |
 | **Agent** | 环回 HTTP/WS + 任务引擎 | 不是系统服务 |
 | **完整包** | Windows setup/zip 与各平台 zip 含 `desktop/` | 不是必须开窗口才能扫打 |
-| **GUI** | Agent 拉起 Avalonia 可选壳；桌面只走 Client | 不是另一个扫打引擎 |
+| **GUI** | Agent 拉起 MyGo 桌面壳（WebView） | 不是另一个扫打引擎 |
 | **Headless** | 不拉窗口：headless 包、`OTP_HEADLESS=1`、完整包向导勾选 / `-Headless` / `--headless`、无 `desktop/`、非交互、Linux 无 `DISPLAY` | ≠ Windows 服务 / Session 0；TWAIN/打印仍要用户交互会话 |
-| **浏览器控制台** | [http://127.0.0.1:19876/](http://127.0.0.1:19876/) 始终可用 | 不和 Avalonia 抢「主界面」 |
+| **浏览器控制台** | [http://127.0.0.1:19876/](http://127.0.0.1:19876/) 始终可用 | 不和桌面壳抢「主界面」 |
 
 关 GUI 窗口 **不** 停 Agent 任务。有 `desktop/` 时 Agent 用实际 loopback `--agent-url` 与 `--parent-pid` 拉起桌面进程。
 
@@ -34,7 +34,7 @@ GUI 与 headless 是**同一 Agent** 的两种一等公民模式，不是两套�
 
 | 平台 | 扫描 | 打印 | 状态 |
 | --- | --- | --- | --- |
-| Windows x64 | NAPS2：TWAIN / WIA / eSCL | 系统队列 PDF 静默打印（PDFium 300 DPI），真实纸盒 | 产品路径；学校签收仍须 Win10 x64 真机 |
+| Windows x64 | NAPS2：TWAIN / WIA / eSCL | 系统队列 PDF 静默打印（PDFium 300 DPI），真实纸盒 | 产品路径；学校签收仍须 Win10 x64 真机。桌面壳需 **WebView2**；实务最低常按 **Win10 1809+ x64** 规划，浏览器/headless 不依赖桌面壳 |
 | macOS arm64 / x64 | NAPS2：eSCL（AirScan） | CUPS `lp` 静默下发 PDF，解析 InputSlot 等 | 产品路径；不能替代 Win10 签收 |
 | Linux | 扫描后端抛 `PlatformNotSupportedException` | 无产品打印适配 | 可打 Agent+桌面 zip（仅 Mock / HTTP）；真机驱动非范围 |
 | 任意（含无硬件） | Mock：`mock-01` / `mock-scanner` / `mock-printer` | 同上 | 仅 Development / `OTP_MOCK=1`；安装包默认隐藏；不可当签收 |

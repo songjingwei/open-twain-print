@@ -52,18 +52,8 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $desktopDir = Join-Path $publishDir "desktop"
-Write-Host "Publishing OpenTwainPrint.Desktop beside Agent ($desktopDir)..."
-dotnet publish (Join-Path $repoRoot "src\OpenTwainPrint.Desktop") `
-    -c Release `
-    -f net10.0 `
-    -r win-x64 `
-    --self-contained `
-    -o $desktopDir `
-    @publishProps
-
-if ($LASTEXITCODE -ne 0) {
-    throw "dotnet publish failed with exit code $LASTEXITCODE"
-}
+Write-Host "Building MyGo desktop shell beside Agent ($desktopDir)..."
+& (Join-Path $repoRoot "tools\build-desktop.ps1") -Goos windows -Goarch amd64 -DestDir $desktopDir
 
 $extraFiles = @(
     (Join-Path $repoRoot "LICENSE"),

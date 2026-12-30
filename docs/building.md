@@ -9,6 +9,7 @@
 | Node.js | **22**（CI `setup-node` 的 `node-version: 22`） | 未写入 `mise.toml`；本机请自行装 22+ |
 | pnpm | **10.28.2** | `mise.toml`、`package.json` 的 `packageManager` |
 | .NET SDK | **10.0.405**（`rollForward: disable`） | `mise.toml`、`global.json` |
+| Go | **1.27.5** | `mise.toml`、`src/desktop/go.mod`（编桌面壳） |
 
 推荐用 [mise](https://mise.jdx.dev/)：
 
@@ -28,14 +29,16 @@ mise exec -- pnpm build          # SDK + 控制台（控制台进 Agent wwwroot�
 mise exec -- pnpm typecheck
 mise exec -- pnpm test           # 前端包测试
 mise exec -- dotnet test OpenTwainPrint.slnx
-# GUI：HTTP/WS；旁路有 desktop/ 时拉起 Avalonia
+# GUI：HTTP/WS；旁路有 desktop/ 时拉起 MyGo 桌面壳
 mise exec -- dotnet run --project src/OpenTwainPrint.Agent
 # Headless：同一 Agent，不拉窗口；浏览器仍可打开 http://127.0.0.1:19876/
 OTP_HEADLESS=1 mise exec -- dotnet run --project src/OpenTwainPrint.Agent
-# mise exec -- dotnet run --project src/OpenTwainPrint.Desktop -- --agent-url http://127.0.0.1:19876 --parent-pid <pid>
+# 先编桌面壳，再手动连调：
+# bash tools/build-desktop.sh windows amd64 artifacts/win-x64/OpenTwainPrint/desktop
+# artifacts/win-x64/OpenTwainPrint/desktop/OpenTwainPrint.Desktop.exe --agent-url http://127.0.0.1:19876 --parent-pid <pid>
 ```
 
-Agent 与 Desktop 都是 `net10.0`。完整 zip 把 Desktop 放在 Agent 旁的 `desktop/`；另打一份 **headless zip**（无 `desktop/`）。无桌面文件、`OTP_HEADLESS=1`、非交互、或 Linux 无 `DISPLAY` 时只跑 HTTP/WS。关掉桌面窗口不会停已提交任务。`dotnet run` 默认没有 `desktop/`，开发直跑通常等于 headless。
+Agent 仍是 `net10.0`。桌面壳是 `src/desktop` 的 Go 单文件，打包脚本交叉编译到 `desktop/OpenTwainPrint.Desktop[.exe]`。完整 zip 带 `desktop/`；另打 **headless zip**（无 `desktop/`）。无桌面文件、`OTP_HEADLESS=1`、非交互、或 Linux 无 `DISPLAY` 时只跑 HTTP/WS。关掉桌面窗口不会停已提交任务。`dotnet run` 默认没有 `desktop/`，开发直跑通常等于 headless。
 
 `pnpm build` 只编 `@open-twain-print/sdk` 和 `@open-twain-print/console`。Agent 本体用 `dotnet run` / `dotnet publish`。
 
@@ -72,7 +75,7 @@ OTP_BROWSER=chrome mise exec -- pnpm test:e2e
 
 产物进 `artifacts/`。前端会先 `pnpm build`，除非脚本加了 skip。
 
-**Windows x64**（在 Windows 上跑；self-contained `win-x64`，`net10.0` Agent + `desktop/OpenTwainPrint.Desktop.exe`）。发布后会去掉 pdb / dump helper / 控制台 source map，不把调试符号打进 zip 和 setup.exe。Agent 与 Desktop 仍各带一份运行时：桌面 Avalonia 用 Skia 2.88，扫描栈用 Skia 4.x，不能合并到同一目录。
+**Windows x64**（在 Windows 上跑；self-contained `win-x64` Agent + Go 桌面壳）。发布后会去掉 pdb / dump helper / 控制台 source map，不把调试符号打进 zip 和 setup.exe。桌面壳是系统 WebView + 轻量 Go 二进制，不再带 Avalonia 运行时。
 
 ```bash
 mise exec -- pnpm package:win-x64
@@ -137,7 +140,7 @@ mise exec -- pnpm package:mac-x64
 
 ## 登录自启脚本
 
-打进发行目录的脚本在 `tools/`。进程必须在用户登录后的交互会话里跑（不是 Session 0 / 系统服务），否则 TWAIN 与打印驱动无法回调。不需要管理员。完整包与 headless 包是同一 Agent；headless 包只是不带 Avalonia。`OTP_HEADLESS` 仍可在完整包上不开窗。都不是 Windows 服务。
+打进发行目录的脚本在 `tools/`。进程必须在用户登录后的交互会话里跑（不是 Session 0 / 系统服务），否则 TWAIN 与打印驱动无法回调。不需要管理员。完整包与 headless 包是同一 Agent；headless 包只是不带 `desktop/`。`OTP_HEADLESS` 仍可在完整包上不开窗。都不是 Windows 服务。
 
 **Windows 用户**用 `OpenTwainPrint-win-x64-setup.exe`（向导勾选自启 / headless）。便携 zip 或脚本安装（解压后在包目录）：
 
@@ -205,11 +208,12 @@ macOS job 只认这些 **GitHub Actions secret 名**（仓库 Settings → Secre
 | --- | --- |
 | `src/OpenTwainPrint.Agent` | HTTP/WS、控制台静态资源；启动后可选拉起 `desktop/` |
 | `src/OpenTwainPrint.Client` | 独立 net10.0 HTTP/WS 客户端（无 Core/Agent 引用） |
-| `src/OpenTwainPrint.Desktop` | Avalonia 桌面；只通过 Client 调 Agent |
+| `src/desktop` | MyGo 桌面壳；WebView 加载 Agent 办公界面，托盘/关窗行为 |
 | `src/OpenTwainPrint.Core` | 任务引擎与适配器 |
 | `packages/sdk` | 对外 TS SDK |
 | `apps/console` | SolidJS 控制台 |
 | `tests/` | Core / Client 单测与 Playwright e2e |
 | `tools/package-win-x64.ps1` / `tools/package-mac.sh` / `tools/package-linux.sh` | 打 zip；Win 另编 Inno 安装包 |
+| `tools/build-desktop.sh` / `tools/build-desktop.ps1` | 交叉编译桌面壳到 `desktop/` |
 | `tools/win-installer.iss` / `tools/ChineseSimplified.isl` / `tools/sign-win.ps1` / `tools/start-agent.vbs` | Windows 向导（含简体中文）、可选签名、无窗口启动 |
 | `tools/install-autostart*.ps1` / `*.sh` | 登录自启（zip / 脚本路径） |

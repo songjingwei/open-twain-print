@@ -1,6 +1,6 @@
 Option Explicit
 ' Hidden per-user launcher for OpenTwainPrint.Agent (interactive session, not Session 0).
-' Optional first argument: headless -> OTP_HEADLESS=1 (no Avalonia window).
+' Optional first argument: headless -> OTP_HEADLESS=1 (no desktop window).
 ' Optional otp-user.env in this folder: KEY=value lines applied to the process environment.
 ' Second click: if this install's Agent is already running, open the desktop window.
 ' This file must stay ASCII so Windows Script Host can parse it.

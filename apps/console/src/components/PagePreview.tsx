@@ -2,6 +2,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  For,
   onCleanup,
   Show,
   type Component,
@@ -9,6 +10,8 @@ import {
 import type { PrintOffsetMm } from "@open-twain-print/sdk";
 import type { ConsoleStore } from "../hooks/useConsole";
 import { OverlayPreview } from "./OverlayPreview";
+import { PrintProof } from "./PrintProof";
+import { apiErrorLabel } from "../lib/errors";
 import "./preview.css";
 
 export interface PagePreviewProps {
@@ -17,8 +20,8 @@ export interface PagePreviewProps {
   pdf: File | null;
   offsetMm: PrintOffsetMm;
   media?: import("@open-twain-print/sdk").PrintMediaSize;
-  /** Office home: no overlay; scan save/export. Defaults to debug-console overlay. */
   office?: boolean;
+  overprint?: boolean;
 }
 
 function IconChevronLeft() {
@@ -176,12 +179,15 @@ export const PagePreview: Component<PagePreviewProps> = (props) => {
   const [pdfUrl, setPdfUrl] = createSignal<string | null>(null);
   const [pdfRejected, setPdfRejected] = createSignal(false);
   const [preferOverlay, setPreferOverlay] = createSignal(true);
-  const [exportBusy, setExportBusy] = createSignal(false);
+  const [exportBusy, setExportBusy] = createSignal<false | "image" | "pdf">(false);
   const [exportError, setExportError] = createSignal<string | null>(null);
+  const [imageZoom, setImageZoom] = createSignal(1);
+  const [rotations, setRotations] = createSignal<Record<string, number>>({});
+  const [expanded, setExpanded] = createSignal(false);
   let exportGen = 0;
 
   const overlayCandidate = () => {
-    if (office() || props.mode !== "print" || !props.c.selectedScanJobId()) return null;
+    if ((office() && !props.overprint) || props.mode !== "print" || !props.c.selectedScanJobId()) return null;
     return props.pdf?.type === "application/pdf" ? props.pdf : null;
   };
   const overlayFile = () => preferOverlay() ? overlayCandidate() : null;
@@ -193,6 +199,11 @@ export const PagePreview: Component<PagePreviewProps> = (props) => {
 
   const totalPages = () => sortedPages().length;
   const currentPage = () => sortedPages()[pageIndex()] ?? null;
+  const rotation = () => rotations()[currentPage()?.pageId ?? ""] ?? 0;
+  const rotate = () => {
+    const page = currentPage();
+    if (page) setRotations(previous => ({ ...previous, [page.pageId]: ((previous[page.pageId] ?? 0) + 90) % 360 }));
+  };
   const currentUrl = () => {
     const p = currentPage();
     return p ? props.c.previewUrls()[p.pageId] : undefined;
@@ -218,6 +229,8 @@ export const PagePreview: Component<PagePreviewProps> = (props) => {
   createEffect(() => {
     props.c.selectedScanJobId();
     setPageIndex(0);
+    setImageZoom(1);
+    setRotations({});
     exportGen += 1;
     setExportBusy(false);
     setExportError(null);
@@ -282,7 +295,7 @@ export const PagePreview: Component<PagePreviewProps> = (props) => {
   const title = () => {
     if (props.mode === "scan") return "扫描预览";
     if (overlayFile()) return "套印叠加预览";
-    return pdfUrl() ? "普通 PDF 预览" : "打印预览";
+    return !office() && pdfUrl() ? "普通 PDF 预览" : "打印预览";
   };
 
   const goPrev = () => setPageIndex((i) => Math.max(0, i - 1));
@@ -298,6 +311,10 @@ export const PagePreview: Component<PagePreviewProps> = (props) => {
     const url = currentUrl();
     const p = currentPage();
     if (!url || !p) return;
+    if (office() && rotation()) {
+      void downloadImage("jpg");
+      return;
+    }
     const a = document.createElement("a");
     a.href = url;
     a.download = office()
@@ -307,23 +324,53 @@ export const PagePreview: Component<PagePreviewProps> = (props) => {
     a.click();
   };
 
+  const downloadImage = async (format: "jpg" | "png") => {
+    const url = currentUrl();
+    const page = currentPage();
+    if (!url || !page || exportBusy()) return;
+    const angle = rotation();
+    const gen = ++exportGen;
+    setExportError(null);
+    setExportBusy("image");
+    try {
+      const { downloadBlob, encodeScanImage } = await import("../lib/scanExport");
+      const response = await fetch(url);
+      if (!response.ok) throw new Error("无法读取扫描页。");
+      const image = await encodeScanImage(await response.blob(), angle, format === "png" ? "image/png" : "image/jpeg");
+      if (gen === exportGen) downloadBlob(image, `扫描第${page.sequence}页.${format}`);
+    } catch (error) {
+      if (gen === exportGen) setExportError(error instanceof Error ? error.message : "无法保存扫描图像。");
+    } finally {
+      if (gen === exportGen) setExportBusy(false);
+    }
+  };
+
   const downloadMergedPdf = () => {
     if (!canMergePdf()) return;
     const gen = ++exportGen;
     const jobId = props.c.selectedScanJobId();
     const pages = sortedPages();
     const urls = { ...props.c.previewUrls() };
+    const angles = rotations();
     setExportError(null);
-    setExportBusy(true);
+    setExportBusy("pdf");
     void (async () => {
       try {
-        const { bytesFromUrl, mergeScanPagesToPdf, downloadBlob } = await import("../lib/scanExport");
+        const { bytesFromUrl, mergeScanPagesToPdf, downloadBlob, encodeScanImage } = await import("../lib/scanExport");
         if (gen !== exportGen) return;
         const buffers: Uint8Array[] = [];
         for (const page of pages) {
           const url = urls[page.pageId];
           if (!url) throw new Error("扫描页尚未全部就绪，无法合并 PDF。");
-          buffers.push(await bytesFromUrl(url));
+          const bytes = await bytesFromUrl(url);
+          if (gen !== exportGen) return;
+          const angle = angles[page.pageId];
+          if (angle) {
+            const image = await encodeScanImage(new Blob([new Uint8Array(bytes)]), angle, "image/jpeg");
+            buffers.push(new Uint8Array(await image.arrayBuffer()));
+          } else {
+            buffers.push(bytes);
+          }
           if (gen !== exportGen) return;
         }
         const pdfBytes = await mergeScanPagesToPdf(buffers);
@@ -345,9 +392,12 @@ export const PagePreview: Component<PagePreviewProps> = (props) => {
   const scanStatus = () => {
     if (props.mode !== "scan" || !office()) return null;
     const job = selectedJob();
-    if (exportBusy()) return { kind: "busy" as const, text: "正在生成多页 PDF…" };
+    if (exportBusy()) return { kind: "busy" as const, text: exportBusy() === "image" ? "正在生成扫描图像…" : "正在生成多页 PDF…" };
     if (job?.status === "failed") {
-      return { kind: "error" as const, text: "扫描失败。已出的页仍可保存为 JPG，但无法按顺序合并全部页。" };
+      const reason = job.errorCode === "device.outOfPaper"
+        ? "设备报告缺纸。使用单面或双面进纸时，请将纸放入自动进纸器。如果纸放在玻璃上，请改选「平板」。"
+        : job.errorCode && apiErrorLabel(job.errorCode);
+      return { kind: "error" as const, text: `${reason ? `扫描失败：${reason}` : "扫描失败，请检查设备后重试。"}${totalPages() > 0 ? "已扫出的页面仍可单独保存。" : ""}` };
     }
     if (job?.status === "cancelled") {
       return { kind: "error" as const, text: "扫描已取消。已出的页仍可保存为 JPG。" };
@@ -372,7 +422,8 @@ export const PagePreview: Component<PagePreviewProps> = (props) => {
   };
 
   return (
-    <section class="pp-card" classList={{ "pp-card--office": office() }} aria-labelledby="pp-heading">
+    <section class="pp-card" classList={{ "pp-card--office": office(), "pp-card--expanded": expanded() }} aria-labelledby="pp-heading"
+      onKeyDown={event => { if (event.key === "Escape" && expanded()) { event.preventDefault(); setExpanded(false); } }}>
       <header class="pp-head">
         <h2 id="pp-heading" class="pp-title">
           {title()}
@@ -388,9 +439,7 @@ export const PagePreview: Component<PagePreviewProps> = (props) => {
             >
               <IconChevronLeft />
             </button>
-            <span class="pp-page-label" aria-live="polite">
-              {pageIndex() + 1} / {totalPages()}
-            </span>
+            <span class="pp-page-label" aria-live="polite">{pageIndex() + 1} / {totalPages()}</span>
             <button
               type="button"
               class="pp-icon-btn"
@@ -432,6 +481,7 @@ export const PagePreview: Component<PagePreviewProps> = (props) => {
               >
                 保存当前 JPG
               </button>
+              <button type="button" class="pp-text-btn" disabled={!currentUrl() || !!exportBusy()} onClick={() => void downloadImage("png")}>保存 PNG</button>
               <button
                 type="button"
                 class="pp-text-btn"
@@ -439,7 +489,7 @@ export const PagePreview: Component<PagePreviewProps> = (props) => {
                 onClick={downloadMergedPdf}
                 aria-label="按顺序合并全部扫描页下载多页 PDF"
               >
-                {exportBusy() ? "生成中…" : "下载多页 PDF"}
+                {exportBusy() === "pdf" ? "生成中…" : "下载多页 PDF"}
               </button>
             </Show>
           </div>
@@ -449,6 +499,10 @@ export const PagePreview: Component<PagePreviewProps> = (props) => {
             onClick={() => setPreferOverlay((value) => !value)}>
             {overlayFile() ? "普通 PDF 预览" : "叠加预览"}
           </button>
+        </Show>
+        <Show when={office() && (currentUrl() && props.mode === "scan" || props.mode === "print" && props.pdf)}>
+          <button type="button" class="pp-icon-btn" aria-label={expanded() ? "退出全屏预览" : "全屏预览"}
+            title={expanded() ? "退出全屏预览（Esc）" : "全屏预览"} onClick={() => setExpanded(value => !value)}><IconExpand /></button>
         </Show>
       </header>
 
@@ -467,7 +521,10 @@ export const PagePreview: Component<PagePreviewProps> = (props) => {
       <Show when={!office() && pdfUrl() && !props.c.selectedScanJobId()}>
         <p class="pp-overlay-status pp-loading">在任务记录中查看扫描原卷，再返回打印即可叠加预览。</p>
       </Show>
-      <Show when={!overlayFile()}>
+      <Show when={office() && props.mode === "print" && props.pdf && !overlayFile() ? props.pdf : null}>
+        {file => <PrintProof file={file()} offsetX={props.offsetMm.x} offsetY={props.offsetMm.y} />}
+      </Show>
+      <Show when={!overlayFile() && !(office() && props.mode === "print" && props.pdf)}>
       <div class="pp-body">
         <div class="pp-canvas">
           <Show
@@ -482,10 +539,8 @@ export const PagePreview: Component<PagePreviewProps> = (props) => {
                       <div class="pp-layer">
                         <div class="pp-empty">
                           <PrintEmptyArt />
-                          <p class="pp-empty-title">等待选择 PDF</p>
-                          <p class="pp-empty-hint">
-                            选择 PDF 后，可在这里预览文件。
-                          </p>
+                          <p class="pp-empty-title">尚无打印预览</p>
+                          <p class="pp-empty-hint">{office() ? "添加文件后即可查看打印版面。" : "选择 PDF 后即可预览。"}</p>
                         </div>
                       </div>
                     }
@@ -533,10 +588,10 @@ export const PagePreview: Component<PagePreviewProps> = (props) => {
                     <div class="pp-layer">
                       <div class="pp-empty">
                         <ScanEmptyArt />
-                        <p class="pp-empty-title">等待扫描</p>
-                        <p class="pp-empty-hint">
-                          扫描后可在这里逐页查看图像
-                        </p>
+                        <p class="pp-empty-title">{office() && selectedJob()?.status === "failed" ? "未收到扫描页" : "等待扫描"}</p>
+                        <Show when={!office() || selectedJob()?.status !== "failed"}>
+                          <p class="pp-empty-hint">扫描后可在这里逐页查看图像</p>
+                        </Show>
                       </div>
                     </div>
                   }
@@ -560,9 +615,10 @@ export const PagePreview: Component<PagePreviewProps> = (props) => {
                 }
               >
               {(url) => (
-                <div class="pp-layer">
+                <div class="pp-layer" classList={{ "pp-scanZoom": office() && imageZoom() > 1 }}>
                   <img
                     class="pp-image"
+                    style={office() ? { transform: `rotate(${rotation()}deg)`, ...(imageZoom() > 1 ? { width: `${imageZoom() * 100}%`, "max-width": "none", "max-height": "none" } : rotation() % 180 ? { "max-width": "75%", "max-height": "75%" } : {}) } : undefined}
                     src={url()}
                     alt={
                       currentPage()
@@ -577,6 +633,25 @@ export const PagePreview: Component<PagePreviewProps> = (props) => {
           </Show>
         </div>
       </div>
+      </Show>
+      <Show when={office() && props.mode === "scan" && totalPages() > 1}>
+        <div class="pp-thumbnails" role="group" aria-label="扫描页缩略图">
+          <For each={sortedPages()}>{(page, index) => (
+            <button type="button" aria-label={`查看扫描第 ${page.sequence} 页`} aria-pressed={pageIndex() === index()}
+              onClick={() => setPageIndex(index())}>
+              <Show when={props.c.previewUrls()[page.pageId]}>{url => <img loading="lazy" src={url()} alt="" />}</Show>
+              <span>{page.sequence}</span>
+            </button>
+          )}</For>
+        </div>
+      </Show>
+      <Show when={office() && props.mode === "scan" && currentUrl()}>
+        <div class="pp-proofTools" role="group" aria-label="扫描预览缩放">
+          <button type="button" class="pp-text-btn" disabled={imageZoom() === 1} onClick={() => setImageZoom(value => Math.max(1, value - 0.25))} aria-label="缩小扫描页">−</button>
+          <button type="button" class="pp-text-btn" onClick={() => setImageZoom(1)}>{imageZoom() === 1 ? "适合窗口" : `${imageZoom() * 100}%`}</button>
+          <button type="button" class="pp-text-btn" disabled={imageZoom() >= 2} onClick={() => setImageZoom(value => value + 0.25)} aria-label="放大扫描页">+</button>
+          <button type="button" class="pp-text-btn" onClick={rotate}>旋转页面</button>
+        </div>
       </Show>
       <Show keyed when={overlayFile()}>
         {(file) => (

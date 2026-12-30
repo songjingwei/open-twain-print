@@ -2,8 +2,6 @@
   <Project Path="src/OpenTwainPrint.Agent/OpenTwainPrint.Agent.csproj" />
   <Project Path="src/OpenTwainPrint.Client/OpenTwainPrint.Client.csproj" />
   <Project Path="src/OpenTwainPrint.Core/OpenTwainPrint.Core.csproj" />
-  <Project Path="src/OpenTwainPrint.Desktop/OpenTwainPrint.Desktop.csproj" />
   <Project Path="tests/OpenTwainPrint.Client.Tests/OpenTwainPrint.Client.Tests.csproj" />
   <Project Path="tests/OpenTwainPrint.Core.Tests/OpenTwainPrint.Core.Tests.csproj" />
-  <Project Path="tests/OpenTwainPrint.Desktop.Tests/OpenTwainPrint.Desktop.Tests.csproj" />
 </Solution>

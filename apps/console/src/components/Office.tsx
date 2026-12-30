@@ -9,7 +9,9 @@ import { StatusBar } from "./StatusBar";
 import { ControlPanel } from "./ControlPanel";
 import { PagePreview } from "./PagePreview";
 import { JobHistory } from "./JobHistory";
-import { printMedia, printOffsetFromForm, type PrintFormState } from "./PrintPanel";
+import { printMedia, printOffsetFromForm, validMedia, type PrintFormState } from "./PrintPanel";
+import { PrintFiles } from "./PrintFiles";
+import logo from "../assets/logo.png";
 import "./office.css";
 
 type OfficeView = "scan" | "print" | "jobs";
@@ -22,27 +24,7 @@ const deviceGroups = [
 
 function BrandMark() {
   return (
-    <svg class="ofc-brandMark" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <rect width="36" height="36" rx="10" fill="#255DDD" />
-      <rect x="8" y="8" width="20" height="20" rx="3" stroke="#fff" stroke-width="2" />
-      <path d="M11 24h14M11 19h14M11 14h9" stroke="#fff" stroke-width="1.6" stroke-linecap="round" />
-      <circle cx="25" cy="13" r="2.2" fill="#A8C4FF" />
-    </svg>
-  );
-}
-
-function DeviceArt() {
-  return (
-    <svg class="ofc-deviceArt" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <ellipse cx="32" cy="58" rx="22" ry="4" fill="#233454" fill-opacity="0.08" />
-      <rect x="10" y="18" width="44" height="34" rx="5" fill="#f4f7fb" stroke="#c5d0e0" />
-      <rect x="14" y="8" width="36" height="14" rx="3" fill="#255ddd" />
-      <rect x="18" y="11" width="28" height="8" rx="2" fill="#edf3ff" fill-opacity="0.35" />
-      <rect x="16" y="26" width="18" height="22" rx="2" fill="#fff" stroke="#c8d4e6" />
-      <path d="M19 31h12M19 35h12M19 39h8" stroke="#94a8c4" stroke-width="1.2" stroke-linecap="round" />
-      <rect x="38" y="28" width="12" height="18" rx="2" fill="#e8eef8" stroke="#b8c6dc" />
-      <circle cx="44" cy="37" r="2.5" fill="#255ddd" />
-    </svg>
+    <img class="ofc-brandMark" src={logo} alt="" />
   );
 }
 
@@ -91,7 +73,10 @@ export const Office: Component<{ c: ConsoleStore }> = (props) => {
     copies: 1,
     duplex: false,
     color: true,
+    scaling: "fit",
   });
+  const media = () => printMedia(printForm(), props.c.capabilities());
+  const patchPrint = (patch: Partial<PrintFormState>) => setPrintForm(previous => ({ ...previous, ...patch }));
   const [consoleRefreshing, setConsoleRefreshing] = createSignal(false);
   let previewAnchor: HTMLDivElement | undefined;
 
@@ -117,6 +102,13 @@ export const Office: Component<{ c: ConsoleStore }> = (props) => {
     }
     setJobsOpen(false);
     setMode(next);
+  };
+
+  const scanFeederFailure = () => {
+    const device = props.c.device();
+    if (mode() !== "scan" || !device || device.mock) return false;
+    const latest = props.c.scanJobs().find(job => job.deviceId === device.deviceId);
+    return latest?.status === "failed" && latest.errorCode === "device.outOfPaper";
   };
 
   const realCandidates = () =>
@@ -173,10 +165,7 @@ export const Office: Component<{ c: ConsoleStore }> = (props) => {
           <div class="ofc-topRow">
             <div class="ofc-brand">
               <BrandMark />
-              <div class="ofc-brandCopy">
-                <span class="ofc-product">OpenTwainPrint</span>
-                <span class="ofc-subtitle">办公客户端</span>
-              </div>
+              <span class="ofc-product">OpenTwainPrint</span>
             </div>
             <div class="ofc-topActions">
               <StatusBar
@@ -221,54 +210,41 @@ export const Office: Component<{ c: ConsoleStore }> = (props) => {
       </div>
 
       <div class="ofc-shell">
-        <section class="ofc-device" aria-label="当前设备">
-          <div class="ofc-deviceMain">
-            <DeviceArt />
-            <div class="ofc-deviceCopy">
-              <div class="ofc-deviceTitleRow">
-                <h1 class="ofc-deviceName">
-                  <Show
-                    when={
-                      props.c.availableDevices().length > 1 ||
-                      (!props.c.device() && props.c.availableDevices().length > 0)
-                    }
-                    fallback={props.c.device()?.name ?? "未发现设备"}
-                  >
-                    <select
-                      aria-label={mode() === "scan" ? "选择扫描设备" : "选择打印设备"}
-                      disabled={devicesBusy()}
-                      onChange={(e) => props.c.selectDevice(e.currentTarget.value)}
-                    >
-                      <Show when={!props.c.device()}>
-                        <option value="" disabled selected>
-                          请选择{mode() === "scan" ? "扫描" : "打印"}设备
-                        </option>
-                      </Show>
-                      <For each={deviceGroups}>
-                        {(group) => {
-                          const options = () => props.c.availableDevices().filter(group.includes);
-                          return (
-                            <Show when={options().length > 0}>
-                              <optgroup label={group.label}>
-                                <For each={options()}>
-                                  {(dev) => (
-                                    <option value={dev.deviceId} selected={props.c.device()?.deviceId === dev.deviceId}>
-                                      {dev.name}
-                                    </option>
-                                  )}
-                                </For>
-                              </optgroup>
-                            </Show>
-                          );
-                        }}
-                      </For>
-                    </select>
-                  </Show>
-                </h1>
-                <DeviceTelemetryPanel device={props.c.liveDevice?.() ?? props.c.device()} mode={mode()} />
-              </div>
-              <p class={hintClass()}>{deviceHint()}</p>
-            </div>
+        <section class="ofc-device" aria-label="当前设备" hidden={jobsOpen()}>
+          <div class="ofc-deviceCopy">
+            <label class="ofc-deviceLabel" for="ofc-device-select">设备</label>
+            <select
+              id="ofc-device-select"
+              aria-label={mode() === "scan" ? "选择扫描设备" : "选择打印设备"}
+              disabled={devicesBusy()}
+              onChange={(e) => props.c.selectDevice(e.currentTarget.value)}
+            >
+              <Show when={!props.c.device()}>
+                <option value="" disabled selected>
+                  {props.c.availableDevices().length ? `请选择${mode() === "scan" ? "扫描" : "打印"}设备` : "未发现设备"}
+                </option>
+              </Show>
+              <For each={deviceGroups}>
+                {(group) => {
+                  const options = () => props.c.availableDevices().filter(group.includes);
+                  return (
+                    <Show when={options().length > 0}>
+                      <optgroup label={group.label}>
+                        <For each={options()}>
+                          {(dev) => (
+                            <option value={dev.deviceId} selected={props.c.device()?.deviceId === dev.deviceId}>
+                              {dev.name}
+                            </option>
+                          )}
+                        </For>
+                      </optgroup>
+                    </Show>
+                  );
+                }}
+              </For>
+            </select>
+            <DeviceTelemetryPanel device={props.c.liveDevice?.() ?? props.c.device()} mode={mode()} scanFeederFailure={scanFeederFailure()} />
+            <p class={hintClass()}>{deviceHint()}</p>
           </div>
           <button
             type="button"
@@ -278,7 +254,7 @@ export const Office: Component<{ c: ConsoleStore }> = (props) => {
             onClick={refreshDevicesOnly}
           >
             <RefreshGlyph />
-            <span class="ofc-refreshText">{devicesBusy() ? "刷新中…" : "刷新设备"}</span>
+            <span class="ofc-refreshText">{devicesBusy() ? "刷新中…" : "刷新"}</span>
           </button>
         </section>
 
@@ -308,15 +284,22 @@ export const Office: Component<{ c: ConsoleStore }> = (props) => {
             pdf={pdf()}
             onPdf={setPdf}
             printForm={printForm()}
-            onPrintChange={(patch) => setPrintForm((prev) => ({ ...prev, ...patch }))}
+            onPrintChange={patchPrint}
           />
           <div class="ofc-preview" ref={previewAnchor}>
+            <div hidden={mode() !== "print"}>
+              <PrintFiles form={printForm()} media={media()}
+                disabled={props.c.busy() === "print"}
+                valid={validMedia(printForm(), props.c.capabilities())}
+                onPdf={setPdf} onChange={patchPrint} />
+            </div>
             <PagePreview
               office
               c={props.c}
               mode={mode()}
               pdf={pdf()}
-              media={printMedia(printForm(), props.c.capabilities())}
+              media={media()}
+              overprint={printForm().overprint}
               offsetMm={printOffsetFromForm(printForm())}
             />
           </div>

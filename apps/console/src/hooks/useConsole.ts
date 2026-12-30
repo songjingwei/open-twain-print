@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
 import {
   createClient,
   OtpError,
@@ -293,8 +293,15 @@ export function useConsole() {
     });
   }
 
+  const feederFailure = createMemo(() => {
+    if (mode() !== "scan") return null;
+    const latest = scanJobs().find(job => job.deviceId === statusDeviceId());
+    return latest?.status === "failed" && latest.errorCode === "device.outOfPaper" ? latest.jobId : null;
+  });
+
   createEffect(() => {
     const id = statusDeviceId();
+    if (feederFailure() && id) untrack(() => markStatusStale(id));
     const gen = ++statusGen;
     if (statusTimer !== undefined) {
       clearTimeout(statusTimer);

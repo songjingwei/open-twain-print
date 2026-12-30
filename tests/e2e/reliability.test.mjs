@@ -586,6 +586,37 @@ test('Mock Agent reliability', async t => {
       await assert.rejects(agent.client.resumePrint(paused.jobId), { status: 409 });
       assert.equal((await agent.client.jobs('print')).length, count);
     });
+
+    await t.test('office composes mixed files and keeps the proof ready when printing', async () => {
+      const page = await browser.newPage();
+      try {
+        page.setDefaultTimeout(12000);
+        await page.goto(agent.url);
+        await page.getByRole('button', { name: '打印', exact: true }).click();
+        await page.getByLabel('选择打印设备').selectOption('mock-printer');
+        const presets = page.getByRole('region', { name: '打印预设' });
+        await presets.locator('summary').click();
+        assert.equal(await presets.getByRole('button', { name: /原卷红笔套印/ }).count(), 0);
+        await presets.getByRole('button', { name: '保存当前设置' }).click();
+        const savePreset = page.getByRole('dialog', { name: '保存当前设置' });
+        await savePreset.getByLabel('预设名称').fill('讲义设置');
+        await savePreset.getByRole('button', { name: '保存预设' }).click();
+        await presets.getByRole('button', { name: /讲义设置/ }).click();
+        await presets.getByRole('status').getByText(/已填入/).waitFor();
+        await page.locator('#ctl-print-file').setInputFiles(['docs/calibration-a4.pdf', 'apps/console/src/assets/logo.png']);
+        await page.locator('.pp-page-label').getByText('1 / 2').waitFor();
+        await page.getByText('版式与页码').click();
+        await page.getByLabel('每张页数').selectOption('2');
+        await page.locator('.pp-page-label').getByText('1 / 1').waitFor();
+        await page.locator('.pp-proof canvas:visible').waitFor();
+        const submitted = page.waitForResponse(response => response.url().endsWith('/print/jobs') &&
+          response.request().method() === 'POST' && response.status() === 202);
+        await page.getByRole('button', { name: '模拟打印' }).click();
+        await submitted;
+      } finally {
+        await page.close();
+      }
+    });
   } finally {
     await browser?.close();
     await agent?.stop();

@@ -123,7 +123,7 @@ export const ScanPanel: Component<{
         when={props.c.capabilities()}
         fallback={<p class="ctl-hint">请先刷新设备后再配置扫描。</p>}
       >
-        <PresetBar kind="scan" disabled={props.disabled} capture={capturePreset} apply={applyPreset}/>
+        <PresetBar kind="scan" office={props.office} disabled={props.disabled} capture={capturePreset} apply={applyPreset}/>
         <Show when={scanBlockReason()}>
           {(reason) => (
             <p class="ctl-err" role="alert">
@@ -146,6 +146,9 @@ export const ScanPanel: Component<{
               )}</For>
             </div>
           </div>
+        </Show>
+        <Show when={props.office && selected()?.paperSource === "flatbed" && !isMockDevice()}>
+          <p class="ctl-field-note">平板扫描读取玻璃面。即使没有放置原稿，也可能返回一张空白图像。</p>
         </Show>
         <div class="ctl-row">
           <span class="ctl-row-label" id="ctl-scan-dpi-label">

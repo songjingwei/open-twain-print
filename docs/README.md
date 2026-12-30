@@ -14,7 +14,7 @@ OpenTwainPrint 是本机扫描 / 打印 Agent（环回 HTTP + WebSocket）和给
 3. [faq.md](faq.md) — 环回、出纸、`unknown`、GUI vs headless、Linux、Mock、HTTPS
 4. [试卷二次套印精度与偏移标定](overprint-calibration.md) — 配合 [A4 校准页](calibration-a4.pdf) 测量偏差、计算补偿、验证原卷回印
 
-控制台：<http://127.0.0.1:19876/>（浏览器始终可用；无桌面时的 UI / 调试入口）。完整包可拉 Avalonia；headless 包不含 `desktop/`，体积更小。两种都不是 Windows 服务 / Session 0。关 GUI 窗口 ≠ 停 Agent；若已有托盘，「退出」才停。进程必须跑在**交互用户会话**里，TWAIN / 打印驱动才能回调。
+控制台：<http://127.0.0.1:19876/>（浏览器始终可用；无桌面时的 UI / 调试入口）。完整包可拉 MyGo 桌面壳；headless 包不含 `desktop/`。两种都不是 Windows 服务 / Session 0。关 GUI 窗口 ≠ 停 Agent；托盘「退出」只关桌面壳，不停 Agent。进程必须跑在**交互用户会话**里，TWAIN / 打印驱动才能回调。
 
 ### 业务接入（教育站调 SDK）
 

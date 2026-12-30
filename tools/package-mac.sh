@@ -166,14 +166,12 @@ package_one() {
     -o "$publish_dir" \
     "${PUBLISH_PROPS[@]}"
 
-  echo "Publishing OpenTwainPrint.Desktop beside Agent ($publish_dir/desktop)..."
-  dotnet publish "$REPO_ROOT/src/OpenTwainPrint.Desktop" \
-    -c Release \
-    -f net10.0 \
-    -r "$target_rid" \
-    --self-contained \
-    -o "$publish_dir/desktop" \
-    "${PUBLISH_PROPS[@]}"
+  local goarch="arm64"
+  if [[ "$target_rid" == "osx-x64" ]]; then
+    goarch="amd64"
+  fi
+  echo "Building MyGo desktop shell beside Agent ($publish_dir/desktop)..."
+  bash "$REPO_ROOT/tools/build-desktop.sh" darwin "$goarch" "$publish_dir/desktop"
 
   bash "$REPO_ROOT/tools/strip-publish-dir.sh" "$publish_dir"
 

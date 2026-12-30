@@ -22,6 +22,7 @@ Pinned in `mise.toml` and `global.json`:
 - **Node.js** 22+
 - **pnpm** 10.28.2
 - **.NET SDK** 10.0.405
+- **Go** 1.27.5（`src/desktop`，编办公桌面壳）
 
 ```bash
 mise exec -- pnpm install

@@ -18,6 +18,20 @@
 
 状态机：`accepted` → `running` → `completed` | `cancelled` | `failed`；打印可因缺纸等进入 `paused`，再 `resume`。漏掉的 WebSocket 事件不能当真相，以 HTTP 快照 + `revision` / `pageId` 为准。
 
+## Windows 10 低版本 / 没有 WebView2 能用吗？
+
+**Agent 与扫打引擎**仍面向 **Windows 10 x64**（与 [overview](overview.md) 一致）。能否装得上还取决于 **.NET 10 运行时** 在你校镜像上能否安装——这要在目标 Win10 构建号上实测，文档不替你做签收。
+
+**MyGo 桌面壳**（`desktop/OpenTwainPrint.Desktop`）在 Windows 上使用 **Edge WebView2 Runtime**（MyGo 官方要求 Win10 单独安装；Win11 通常已带）。WebView2 与 Edge 一样，实务上多按 **Windows 10 版本 1809（内部版本 17763）及以上 x64** 规划；比这更早的 Win10（如部分 1607 镜像）**不要指望桌面窗**，即使能装上 Evergreen Runtime，也仍须真机验收。
+
+| 用法 | Win10 低版本时 |
+| --- | --- |
+| **Headless 包** / `OTP_HEADLESS=1` / 只开浏览器 | 不依赖桌面壳；打开 <http://127.0.0.1:19876/> 即可（需本机有可用浏览器） |
+| **完整包桌面窗** | 需 x64 + WebView2；IT 可预装 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)（Evergreen Bootstrapper，当前用户即可） |
+| **验收基线** | 设计稿建议 **Win10 22H2 x64（19045）** 作对标；更低版本（如 1809 LTSC）建议在入校前单独记构建号与浏览器/WebView2 版本 |
+
+桌面壳创建 WebView 失败时，进程会退出；**Agent 与已提交任务不受影响**。此时用浏览器访问环回控制台即可。
+
 ## 支持 Linux 吗？
 
 **不在产品范围。** 扫描后端会抛 `PlatformNotSupportedException`，也没有产品打印适配。交付平台是 **Windows x64**（TWAIN / WIA / eSCL + 系统队列 PDF）和 **macOS arm64 / x64**（eSCL + CUPS `lp`）。学校签收仍以 Win10 x64 真机为准，macOS 不能替代。
@@ -34,7 +48,7 @@ HTTPS 页面默认不能打 `http://127.0.0.1`。通常要让本机 Agent 也提
 
 ## GUI 和 headless 有什么区别？没有窗口还能扫打吗？
 
-是**同一个** `OpenTwainPrint.Agent`，不是两套扫打引擎。Headless 可以是：完整包里勾选「不打开桌面窗口」/ `-Headless` / `OTP_HEADLESS=1`；或安装更小的 **headless 包**（Windows `*-headless-setup.exe` / `*-headless.zip`，不含 `desktop/`，体积大约少一份 Avalonia 运行时）。浏览器 <http://127.0.0.1:19876/> 仍是 UI / 调试入口；HTTP/WS 与任务引擎一样可用。
+是**同一个** `OpenTwainPrint.Agent`，不是两套扫打引擎。Headless 可以是：完整包里勾选「不打开桌面窗口」/ `-Headless` / `OTP_HEADLESS=1`；或安装更小的 **headless 包**（Windows `*-headless-setup.exe` / `*-headless.zip`，不含 `desktop/`）。浏览器 <http://127.0.0.1:19876/> 仍是 UI / 调试入口；HTTP/WS 与任务引擎一样可用。
 
 **能扫打**，但仍是用户交互会话里的本机 Agent。Headless ≠ Windows 服务 / Session 0。TWAIN 与打印驱动仍要登录后的交互桌面会话。
 

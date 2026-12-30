@@ -73,11 +73,11 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [CustomMessages]
 english.TaskGroupStartup=When I sign in:
 english.TaskAutostart=Start OpenTwainPrint automatically (current user, not a Windows service)
-english.TaskHeadless=Do not open the desktop window (browser console at http://127.0.0.1:19876/ still works)
+english.TaskHeadless=Do not open the desktop window (needs WebView2 on Win10; browser console at http://127.0.0.1:19876/ still works)
 english.LaunchAfterInstall=Start OpenTwainPrint now
 chinesesimplified.TaskGroupStartup=登录后：
 chinesesimplified.TaskAutostart=当前用户登录时自动启动（不是 Windows 服务）
-chinesesimplified.TaskHeadless=不打开桌面窗口（仍可用浏览器控制台 http://127.0.0.1:19876/）
+chinesesimplified.TaskHeadless=不打开桌面窗口（Win10 桌面窗需 WebView2；仍可用浏览器 http://127.0.0.1:19876/）
 chinesesimplified.LaunchAfterInstall=立即启动 OpenTwainPrint
 
 [Files]

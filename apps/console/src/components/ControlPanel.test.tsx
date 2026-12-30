@@ -87,14 +87,20 @@ it("asks to confirm a real print with device, file and copies, and cancel does n
 
 it("submits a real print after confirm in the office view", () => {
   const submitPrint = vi.fn();
-  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
   const { dispose, primary } = mount({ office: true, submitPrint, copies: 2, name: "Office printer" });
   try {
+    const dialog = document.querySelector<HTMLDialogElement>(".ofc-printDialog")!;
+    dialog.showModal = () => { dialog.open = true; };
+    dialog.close = () => { dialog.open = false; };
     expect(primary().textContent).toContain("开始打印");
     primary().click();
-    expect(confirm).toHaveBeenCalledTimes(1);
-    expect(confirm.mock.calls[0]![0]).toMatch(/Office printer.*sample.pdf/);
-    expect(confirm.mock.calls[0]![0]).toMatch(/2 份/);
+    expect(dialog.open).toBe(true);
+    expect(dialog.textContent).toContain("Office printer");
+    expect(dialog.textContent).toContain("sample.pdf");
+    expect(dialog.textContent).toContain("2 份");
+    expect(submitPrint).not.toHaveBeenCalled();
+    dialog.querySelector<HTMLButtonElement>(".ctl-primary")!.click();
+    expect(dialog.open).toBe(false);
     expect(submitPrint).toHaveBeenCalledTimes(1);
     expect(submitPrint.mock.calls[0]![1]).toMatchObject({ copies: 2, color: false });
   } finally {
