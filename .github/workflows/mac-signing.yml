@@ -1,0 +1,63 @@
+name: macOS Signing Verification
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mac-signing-verification
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: src/desktop/go.mod
+          cache-dependency-path: src/desktop/go.sum
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Sign and notarize full and headless macOS packages
+        env:
+          OTP_APP_VERSION: 0.0.0
+          MYGO_UPDATER_PUBLIC_KEY: ${{ vars.MYGO_UPDATER_PUBLIC_KEY }}
+          APPLE_CERT_P12_BASE64: ${{ secrets.APPLE_CERT_P12_BASE64 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+          APPLE_SIGN_IDENTITY: ${{ secrets.APPLE_SIGN_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for key in APPLE_CERT_P12_BASE64 APPLE_CERT_PASSWORD APPLE_ID APPLE_TEAM_ID APPLE_APP_PASSWORD; do
+            [[ -n "${!key:-}" ]] || { echo "::error::Missing $key"; exit 1; }
+          done
+          bash tools/ci-mac.sh
+      - name: Verify signatures, tickets and package contents
+        run: |
+          set -euo pipefail
+          for dmg in artifacts/OpenTwainPrint-osx-arm64*.dmg; do
+            codesign --verify --strict "$dmg"
+            xcrun stapler validate "$dmg"
+            spctl --assess --type open --context context:primary-signature "$dmg"
+          done
+          go run tools/check-packages.go osx-arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenTwainPrint-osx-arm64-signed-test
+          path: artifacts/verified/*
+          retention-days: 7
+          if-no-files-found: error
+          compression-level: 0

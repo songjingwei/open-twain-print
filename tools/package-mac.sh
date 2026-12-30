@@ -111,16 +111,23 @@ notarize_archive() {
   if [[ "$(uname -s)" != "Darwin" ]]; then
     return 0
   fi
+  local auth result status
   if [[ -n "$NOTARY_PROFILE" ]]; then
-    echo "Submitting $archive_path for notarization (profile: $NOTARY_PROFILE)..."
-    xcrun notarytool submit "$archive_path" --keychain-profile "$NOTARY_PROFILE" --wait
+    auth=(--keychain-profile "$NOTARY_PROFILE")
   elif [[ -n "${APPLE_ID:-}" && -n "${APPLE_TEAM_ID:-}" && -n "${APPLE_APP_PASSWORD:-}" ]]; then
-    echo "Submitting $archive_path for notarization (Apple ID)..."
-    xcrun notarytool submit "$archive_path" \
-      --apple-id "$APPLE_ID" \
-      --team-id "$APPLE_TEAM_ID" \
-      --password "$APPLE_APP_PASSWORD" \
-      --wait
+    auth=(--apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD")
+  else
+    return 0
+  fi
+  echo "Submitting $archive_path for notarization..."
+  result=$(xcrun notarytool submit "$archive_path" "${auth[@]}" --wait --output-format json)
+  status=$(printf '%s' "$result" | plutil -extract status raw -o - -)
+  echo "Notarization: $status"
+  if [[ "$status" != Accepted ]]; then
+    local submission
+    submission=$(printf '%s' "$result" | plutil -extract id raw -o - -)
+    xcrun notarytool log "$submission" "${auth[@]}" | jq '.issues[]? | {path, message}'
+    return 1
   fi
 }
 
