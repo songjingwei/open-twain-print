@@ -9,6 +9,26 @@ import (
 	"testing"
 )
 
+// The signed DMG workflow passes the copied app's real resources to this test.
+func TestInstalledMacAgent(t *testing.T) {
+	resources := os.Getenv("OTP_TEST_MAC_RESOURCES")
+	if resources == "" {
+		t.Skip("requires a mounted macOS package")
+	}
+	root := t.TempDir()
+	first, err := deployAgent(resources, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !agentComplete(first) {
+		t.Fatal("missing agent files")
+	}
+	cached, err := deployAgent(t.TempDir(), root)
+	if err != nil || cached != first {
+		t.Fatalf("cached Agent: %s, %v", cached, err)
+	}
+}
+
 func TestAgentBootstrapVersions(t *testing.T) {
 	root := t.TempDir()
 	for _, version := range []string{"0.1.9", "0.1.10", "1.0.0", ".stage-untrusted"} {

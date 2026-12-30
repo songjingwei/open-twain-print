@@ -8,6 +8,15 @@ once a `v*` GitHub Release exists. Until then, treat `main` as unreleased.
 
 ## [Unreleased]
 
+## [0.1.1]
+
+### Fixed
+
+- macOS Apple Silicon 完整版 DMG 改用经过签名和公证的 `OpenTwainPrint.app`。拖入「应用程序」后启动，无需执行 `Install.command`。首次启动自动部署 Agent，菜单栏可选登录自启。
+- 打包时挂载 DMG，检查应用签名、Gatekeeper、公证票据及内置服务启动。
+
+## [0.1.0]
+
 ### Added
 
 - In-app update checks against GitHub Releases (`/api/v1/update/*`): same platform + full/headless artifact, `SHA256SUMS.txt` verification, Windows silent per-user installer apply, macOS zip + `install-autostart-mac.sh` via Terminal.
@@ -31,4 +40,6 @@ once a `v*` GitHub Release exists. Until then, treat `main` as unreleased.
 
 - MyGo 桌面壳在系统 WebView / WebView2 不可用时不再直接退出：留托盘与说明窗，通知用户用浏览器打开环回控制台；Agent 继续跑任务。
 
-[Unreleased]: https://github.com/songjingwei/open-twain-print/compare/HEAD
+[Unreleased]: https://github.com/songjingwei/open-twain-print/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/songjingwei/open-twain-print/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/songjingwei/open-twain-print/releases/tag/v0.1.0

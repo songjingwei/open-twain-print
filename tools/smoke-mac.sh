@@ -5,6 +5,7 @@ work=$2
 # Copy like Finder, then check that the embedded Agent can run independently.
 ditto "$app" "$work/OpenTwainPrint.app"
 resources="$work/OpenTwainPrint.app/Contents/Resources"
+(cd src/desktop && OTP_TEST_MAC_RESOURCES="$resources" go test -count=1 -run '^TestInstalledMacAgent$' .)
 ditto -x -k "$resources/agent.zip" "$work/bootstrap"
 cd "$work/bootstrap/OpenTwainPrint"
 test -x OpenTwainPrint.Agent
@@ -12,6 +13,9 @@ test -s wwwroot/index.html
 test ! -e desktop
 if [[ -n ${APPLE_SIGN_IDENTITY:-} ]]; then
   codesign --verify --strict ./OpenTwainPrint.Agent
+  team=$(codesign -dv --verbose=4 ./OpenTwainPrint.Agent 2>&1 | sed -n 's/^TeamIdentifier=//p')
+  [[ $team =~ ^[A-Z0-9]{10}$ ]]
+  codesign --verify --deep --strict -R "=anchor apple generic and identifier \"com.songjingwei.opentwainprint.desktop\" and certificate leaf[subject.OU] = \"$team\"" "$app"
 fi
 export OTP_MANAGED_MAC=1 OTP_HEADLESS=1 OTP_MOCK=1 OTP_DATA_DIR="$work/test-data"
 export Kestrel__Endpoints__Smoke__Url=http://127.0.0.1:0
