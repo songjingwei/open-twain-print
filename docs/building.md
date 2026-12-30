@@ -200,6 +200,16 @@ macOS job 只认这些 **GitHub Actions secret 名**（仓库 Settings → Secre
 
 本机脚本额外认 `APPLE_NOTARY_PROFILE`（CI 工作流正文里没有同名 secret）。
 
+## 用私有仓库的 M4 构建 Agent 的 macOS 包
+
+日常 Push、PR 和 `desktop-v*` 更新继续使用 GitHub 托管运行器。只有 `v*` 的 Agent Release 和手动的 **M4 package bridge** 使用跨仓库调度。不要把个人电脑的 Runner 注册到公开仓库。
+
+1. 在私有仓库 `songjingwei/open-twain-print-build` 配置 `MYGO_UPDATER_PUBLIC_KEY` 变量和 `APPLE_CERT_P12_BASE64`、`APPLE_CERT_PASSWORD`、`APPLE_ID`、`APPLE_TEAM_ID`、`APPLE_APP_PASSWORD` 五个 Actions Secrets。这里只需要桌面更新公钥。
+2. 由仓库所有者创建有期限的 fine-grained PAT，仅选私有构建仓库，授予 Actions 读写和默认 Metadata 读取权限。保存到主仓库 Actions Secret `MAC_BUILD_TOKEN`。不要把该值写到 Variables、工作流输入或日志中。
+3. 在主仓库 `main` 上手动运行 **M4 package bridge**，验证未签名测试包的调度和回传。测试会把完整和 Headless 的 ZIP、DMG 作为公开仓库的 Actions 产物保留 7 天。私有仓库的 **M4 macOS packages** 勾选 `sign` 可单独验证签名和公证。
+4. 在主仓库设置 Actions 变量 `USE_M4_RUNNER=true` 启用正式发布。主仓库与私有仓库都检查标签解析出的提交属于公开仓库的 `main` 历史。私有仓库在托管 Linux 上完成校验，仅所有者可调度。macOS 任务固定检出该 SHA，主仓库只下载对应运行编号、提交和签名类型的产物。
+5. M4 构建失败会阻止发布。临时改用云端时，在 **Release** 中填写同一个尚未发布的标签并勾选 `hosted_mac`。长期停用可将 `USE_M4_RUNNER` 改为 `false`，并撤销令牌。保护两边的 `main`、工作流文件和发布标签，限制写入者。当前用户运行的 Runner 能访问该用户的本地文件。
+
 ## 桌面客户端独立更新
 
 首次安装仍使用完整包。Agent 启动桌面进程，传入环回 URL 和父进程 PID。MyGo 仅管理 `desktop/` 中的应用和资源。退出或更新桌面进程不停止 Agent，重启桌面前请保存尚未提交的操作。扫描、打印、PDF 预览等 SolidJS 页面由 Agent 的 `wwwroot` 提供，随 Agent 发版。独立发布应保持 `--agent-url`、`--parent-pid` 和 `/api/v1` 向后兼容。

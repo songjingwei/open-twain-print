@@ -8,6 +8,10 @@ on:
         description: Existing Agent tag (e.g. v0.1.0)
         required: true
         type: string
+      hosted_mac:
+        description: Use GitHub-hosted macOS even if M4 builds are enabled
+        type: boolean
+        default: false
       prerelease:
         description: Mark as prerelease
         default: false
@@ -17,13 +21,22 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    outputs:
+      m4: ${{ steps.route.outputs.m4 }}
     steps:
       - name: Validate Agent version
+        id: route
         env:
+          M4: ${{ vars.USE_M4_RUNNER == 'true' && !inputs.hosted_mac }}
+          TOKEN_READY: ${{ secrets.MAC_BUILD_TOKEN != '' }}
           TAG: ${{ inputs.tag || github.ref_name }}
           PUBLIC_KEY: ${{ vars.MYGO_UPDATER_PUBLIC_KEY }}
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || exit 1
+          if [[ "$M4" == true && "$TOKEN_READY" != true ]]; then
+            echo '::error::Missing MAC_BUILD_TOKEN for M4 release'; exit 1
+          fi
+          echo "m4=$M4" >> "$GITHUB_OUTPUT"
           if [[ -z "$PUBLIC_KEY" ]]; then
             echo '::warning::Desktop self-updates will be disabled in this release (no MYGO_UPDATER_PUBLIC_KEY).'
           fi
@@ -32,9 +45,22 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       tag: ${{ inputs.tag || github.ref_name }}
+      external_mac: ${{ needs.validate.outputs.m4 == 'true' }}
     secrets: inherit
+  mac:
+    needs: validate
+    if: needs.validate.outputs.m4 == 'true'
+    uses: ./.github/workflows/m4-package.yml
+    with:
+      tag: ${{ inputs.tag || github.ref_name }}
+    secrets:
+      MAC_BUILD_TOKEN: ${{ secrets.MAC_BUILD_TOKEN }}
   publish:
-    needs: packages
+    needs: [validate, packages, mac]
+    if: >-
+      !cancelled() && needs.validate.result == 'success' && needs.packages.result == 'success' &&
+      ((needs.validate.outputs.m4 == 'true' && needs.mac.result == 'success') ||
+       (needs.validate.outputs.m4 == 'false' && needs.mac.result == 'skipped'))
     permissions:
       contents: write
     runs-on: ubuntu-latest

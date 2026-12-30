@@ -7,6 +7,9 @@ on:
   workflow_dispatch:
   workflow_call:
     inputs:
+      external_mac:
+        type: boolean
+        default: false
       tag:
         required: true
         type: string
@@ -22,12 +25,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { runner: windows-latest, rid: win-x64 }
-          - { runner: macos-latest, rid: osx-arm64 }
-          - { runner: ubuntu-24.04, rid: linux-x64 }
-          - { runner: ubuntu-24.04, rid: linux-arm64 }
-    runs-on: ${{ matrix.runner }}
+        rid: ${{ fromJSON(inputs.external_mac && '["win-x64","linux-x64","linux-arm64"]' || '["win-x64","osx-arm64","linux-x64","linux-arm64"]') }}
+    runs-on: ${{ matrix.rid == 'win-x64' && 'windows-latest' || matrix.rid == 'osx-arm64' && 'macos-latest' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     env:
       OTP_APP_VERSION: ${{ inputs.tag || '0.0.0' }}

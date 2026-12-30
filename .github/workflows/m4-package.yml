@@ -1,0 +1,85 @@
+name: M4 package bridge
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+    secrets:
+      MAC_BUILD_TOKEN:
+        required: true
+permissions:
+  contents: read
+jobs:
+  bridge:
+    if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && (inputs.tag || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 105
+    env:
+      BUILD_REPO: songjingwei/open-twain-print-build
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: main
+          persist-credentials: false
+      - id: source
+        name: Resolve trusted source
+        run: |
+          set -euo pipefail
+          commit=$(git rev-parse HEAD)
+          suffix=test
+          if [[ -n "$TAG" ]]; then
+            [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
+            commit=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
+            git merge-base --is-ancestor "$commit" HEAD
+            suffix=signed
+          fi
+          echo "sha=$commit" >> "$GITHUB_OUTPUT"
+          echo "artifact=OpenTwainPrint-osx-arm64-$commit-$suffix" >> "$GITHUB_OUTPUT"
+      - name: Dispatch and wait for the exact private build
+        id: dispatch
+        env:
+          GH_TOKEN: ${{ secrets.MAC_BUILD_TOKEN }}
+          SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          set -euo pipefail
+          : "${GH_TOKEN:?Configure MAC_BUILD_TOKEN in repository secrets}"
+          payload=$(jq -nc --arg tag "$TAG" --arg sha "$SHA" '{ref:"main",inputs:{tag:$tag,sha:$sha,sign:($tag!="")}}')
+          run=$(gh api -H 'X-GitHub-Api-Version: 2026-03-10' "repos/$BUILD_REPO/actions/workflows/mac.yml/dispatches" --input - --jq .workflow_run_id <<< "$payload")
+          [[ $run =~ ^[0-9]+$ ]]
+          echo "Private build $run"
+          echo "id=$run" >> "$GITHUB_OUTPUT"
+          while true; do
+            status=$(gh api "repos/$BUILD_REPO/actions/runs/$run" --jq '.conclusion // .status')
+            case "$status" in
+              success) break ;;
+              queued|in_progress|pending|waiting|requested) sleep 30 ;;
+              *) echo "Private build ended with $status"; exit 1 ;;
+            esac
+          done
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ secrets.MAC_BUILD_TOKEN }}
+          repository: songjingwei/open-twain-print-build
+          run-id: ${{ steps.dispatch.outputs.id }}
+          name: ${{ steps.source.outputs.artifact }}
+          path: packages
+      - name: Require both full and headless packages
+        run: |
+          set -eu
+          for file in packages/OpenTwainPrint-osx-arm64{,-headless}.{zip,dmg}; do
+            test -s "$file"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenTwainPrint-osx-arm64
+          path: |
+            packages/OpenTwainPrint-osx-arm64.zip
+            packages/OpenTwainPrint-osx-arm64.dmg
+            packages/OpenTwainPrint-osx-arm64-headless.zip
+            packages/OpenTwainPrint-osx-arm64-headless.dmg
+          compression-level: 0
+          retention-days: 7
