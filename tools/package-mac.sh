@@ -98,17 +98,14 @@ sign_directory() {
     --sign "$SIGN_IDENTITY" \
     "$target_dir/OpenTwainPrint.Agent"
 
-  if [[ ! -f "$target_dir/desktop/OpenTwainPrint.Desktop" ]]; then
-    echo "Missing desktop executable to sign: $target_dir/desktop/OpenTwainPrint.Desktop" >&2
-    exit 1
-  fi
+  local desktop_app="$target_dir/desktop/OpenTwainPrint.Desktop.app"
   codesign --force --options runtime --timestamp \
     --entitlements "$ENTITLEMENTS" \
     --sign "$SIGN_IDENTITY" \
-    "$target_dir/desktop/OpenTwainPrint.Desktop"
+    "$desktop_app"
 
   codesign --verify --deep --strict --verbose=2 "$target_dir/OpenTwainPrint.Agent"
-  codesign --verify --deep --strict --verbose=2 "$target_dir/desktop/OpenTwainPrint.Desktop"
+  codesign --verify --deep --strict --verbose=2 "$desktop_app"
   echo "Code signature verified (Agent + Desktop)."
 }
 
@@ -135,8 +132,8 @@ resolve_packaged_version() {
     echo "${OTP_APP_VERSION#v}"
     return
   fi
-  if git -C "$REPO_ROOT" describe --tags --abbrev=0 >/dev/null 2>&1; then
-    git -C "$REPO_ROOT" describe --tags --abbrev=0 | sed 's/^v//'
+  if git -C "$REPO_ROOT" describe --tags --match 'v[0-9]*' --abbrev=0 >/dev/null 2>&1; then
+    git -C "$REPO_ROOT" describe --tags --match 'v[0-9]*' --abbrev=0 | sed 's/^v//'
     return
   fi
   echo "0.0.0"
@@ -181,13 +178,13 @@ package_one() {
   cp "$REPO_ROOT/tools/install-autostart-mac.sh" "$publish_dir/"
   cp "$REPO_ROOT/tools/uninstall-autostart-mac.sh" "$publish_dir/"
   chmod +x "$publish_dir/OpenTwainPrint.Agent" \
-           "$publish_dir/desktop/OpenTwainPrint.Desktop" \
+           "$publish_dir/desktop/OpenTwainPrint.Desktop.app/Contents/MacOS/OpenTwainPrint.Desktop" \
            "$publish_dir/install-autostart-mac.sh" \
            "$publish_dir/uninstall-autostart-mac.sh"
 
   for required in \
     "$publish_dir/OpenTwainPrint.Agent" \
-    "$publish_dir/desktop/OpenTwainPrint.Desktop" \
+    "$publish_dir/desktop/OpenTwainPrint.Desktop.app/Contents/MacOS/OpenTwainPrint.Desktop" \
     "$publish_dir/wwwroot/index.html" \
     "$publish_dir/LICENSE" \
     "$publish_dir/NOTICE" \

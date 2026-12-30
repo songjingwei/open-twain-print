@@ -51,13 +51,22 @@ public sealed class AppUpdateTests : IDisposable
         Assert.True(!Directory.Exists(updates) || !Directory.EnumerateFiles(updates).Any());
     }
 
+    [Theory]
+    [InlineData("v1.2.3", true)]
+    [InlineData("v1.2.3-beta.1", true)]
+    [InlineData("desktop-v9.0.0", false)]
+    [InlineData("v", false)]
+    [InlineData(null, false)]
+    public void AgentFeedIgnoresDesktopTags(string? tag, bool expected) =>
+        Assert.Equal(expected, GitHubReleaseFeed.IsAgentTag(tag));
+
     [Fact]
     public void WindowsInstallArgs_AreSilentPerUser()
     {
         if (!OperatingSystem.IsWindows())
             return;
         var info = AppUpdateService.CreateInstallStartInfo(@"C:\tmp\OpenTwainPrint-win-x64-setup.exe");
-        Assert.Equal("/VERYSILENT /NORESTART", info.Arguments);
+        Assert.Equal("/VERYSILENT /NORESTART /OTPAGENTUPDATE=1", info.Arguments);
         Assert.True(info.UseShellExecute);
     }
 

@@ -82,8 +82,13 @@ public static class DesktopShell
     public static string? FindDesktopExecutable(string? baseDirectory = null)
     {
         var root = baseDirectory ?? AppContext.BaseDirectory;
-        var fileName = OperatingSystem.IsWindows() ? DesktopBaseName + ".exe" : DesktopBaseName;
-        var path = Path.Combine(root, DesktopDirectoryName, fileName);
+        var desktop = Path.Combine(root, DesktopDirectoryName);
+        var packaged = OperatingSystem.IsMacOS()
+            ? Path.Combine(desktop, DesktopBaseName + ".app", "Contents", "MacOS", DesktopBaseName)
+            : Path.Combine(desktop, OperatingSystem.IsWindows() ? DesktopBaseName + ".exe" : "opentwainprint-desktop");
+        if (File.Exists(packaged)) return packaged;
+        // Earlier macOS and Linux zip layouts shipped the bare executable.
+        var path = OperatingSystem.IsWindows() ? packaged : Path.Combine(desktop, DesktopBaseName);
         return File.Exists(path) ? path : null;
     }
 

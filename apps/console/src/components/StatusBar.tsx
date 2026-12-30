@@ -113,7 +113,7 @@ export const StatusBar: Component<{
               上次刷新：{props.lastRefreshAt.toLocaleString("zh-CN")}
             </p>
           )}
-          <p class="otp-connectMeta">版本：{props.appVersion || "未知"}</p>
+          <p class="otp-connectMeta">Agent 版本：{props.appVersion || "未知"}</p>
           <Show when={props.update?.updateAvailable}>
             <p class="otp-connectMeta">可更新到 {props.update?.latestVersion}</p>
           </Show>
@@ -132,7 +132,7 @@ export const StatusBar: Component<{
               disabled={props.updateBusy}
               onClick={() => props.onCheckUpdate?.()}
             >
-              {props.updateBusy ? "检查中…" : "检查更新"}
+              {props.updateBusy ? "检查中…" : "检查 Agent 更新"}
             </button>
             <Show when={props.update?.updateAvailable}>
               <button
@@ -141,7 +141,7 @@ export const StatusBar: Component<{
                 disabled={props.updateBusy}
                 onClick={() => props.onApplyUpdate?.()}
               >
-                安装更新
+                安装 Agent 更新
               </button>
             </Show>
           </div>

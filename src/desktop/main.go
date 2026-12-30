@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/updater"
 )
 
 //go:embed resources/tray.png
@@ -21,6 +22,7 @@ func main() {
 	}
 
 	mygo.App.SetName("OpenTwainPrint")
+	mygo.Use(updater.New(updater.Options{Language: "zh-Hans", OfferRelaunch: true}))
 	mygo.App.OnNotificationClick(func(id string) {
 		if id == webViewFallbackNotificationID {
 			go openAgentInBrowser(args.AgentURL)
@@ -106,6 +108,9 @@ func installTray(win *mygo.Window, agentURL string, webview bool) bool {
 			{Label: openLabel, Click: func(*mygo.MenuItem, *mygo.Window) { showWindow(win) }},
 			{Label: "在浏览器中打开", Click: func(*mygo.MenuItem, *mygo.Window) {
 				go openAgentInBrowser(agentURL)
+			}},
+			{Label: "检查桌面客户端更新… (" + mygo.App.Version() + ")", Click: func(*mygo.MenuItem, *mygo.Window) {
+				updater.CheckForUpdates()
 			}},
 			{Label: "退出", Click: func(*mygo.MenuItem, *mygo.Window) {
 				// Close the office UI only. The Agent keeps running jobs.

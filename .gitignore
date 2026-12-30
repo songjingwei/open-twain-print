@@ -33,3 +33,4 @@ src/desktop/OpenTwainPrint.Desktop.exe
 .env.*
 *.pfx
 *.p12
+mygo-update*.key

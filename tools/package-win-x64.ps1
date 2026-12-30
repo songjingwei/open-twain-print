@@ -35,7 +35,12 @@ if (Test-Path -LiteralPath $publishDir) {
 }
 New-Item -ItemType Directory -Force -Path $publishDir | Out-Null
 
-$version = Resolve-PackagedVersion
+$version = if ($AppVersion) { $AppVersion.TrimStart('v') }
+    elseif ($env:OTP_APP_VERSION) { $env:OTP_APP_VERSION.TrimStart('v') }
+    else {
+        $tag = git -C $repoRoot tag --list 'v[0-9]*' --sort=-version:refname | Select-Object -First 1
+        if ($tag) { $tag.TrimStart('v') } else { '0.0.0' }
+    }
 $publishProps = @("-p:Version=$version", "-p:InformationalVersion=$version")
 
 Write-Host "Publishing OpenTwainPrint.Agent (net10.0, win-x64, self-contained, version $version)..."
@@ -156,21 +161,6 @@ function Find-ISCC {
         if ($c -and (Test-Path -LiteralPath $c -PathType Leaf)) { return $c }
     }
     return $null
-}
-
-function Resolve-PackagedVersion {
-    if (-not [string]::IsNullOrWhiteSpace($AppVersion)) { return $AppVersion.TrimStart("v") }
-    if (-not [string]::IsNullOrWhiteSpace($env:OTP_APP_VERSION)) { return $env:OTP_APP_VERSION.TrimStart("v") }
-    try {
-        $tag = & git -C $repoRoot describe --tags --abbrev=0 2>$null
-        if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($tag)) {
-            return ([string]$tag).Trim().TrimStart("v")
-        }
-    }
-    catch {
-        # no git / no tags
-    }
-    return "0.0.0"
 }
 
 $iscc = Find-ISCC

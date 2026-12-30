@@ -243,7 +243,7 @@ public sealed class AppUpdateService
             return new ProcessStartInfo(path)
             {
                 UseShellExecute = true,
-                Arguments = "/VERYSILENT /NORESTART",
+                Arguments = "/VERYSILENT /NORESTART /OTPAGENTUPDATE=1",
                 WorkingDirectory = Path.GetDirectoryName(path) ?? Environment.CurrentDirectory,
             };
         }
@@ -282,10 +282,10 @@ if [[ -z "$ROOT" ]]; then
 fi
 DIR="$(cd "$(dirname "$ROOT")" && pwd)"
 HEADLESS_FLAG=""
-if [[ ! -x "$DIR/desktop/OpenTwainPrint.Desktop" ]]; then
+if [[ ! -x "$DIR/desktop/OpenTwainPrint.Desktop" && ! -d "$DIR/desktop/OpenTwainPrint.Desktop.app" ]]; then
   HEADLESS_FLAG="--headless"
 fi
-bash "$DIR/install-autostart-mac.sh" --source-dir "$DIR" $HEADLESS_FLAG
+OTP_AGENT_UPDATE=1 bash "$DIR/install-autostart-mac.sh" --source-dir "$DIR" $HEADLESS_FLAG
 """);
             File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             Process.Start(new ProcessStartInfo("/usr/bin/open")
@@ -310,7 +310,7 @@ public sealed class GitHubReleaseFeed : IReleaseFeed
     {
         _http = http;
         _latestUrl = $"https://api.github.com/repos/{owner}/{repo}/releases/latest";
-        _releasesUrl = $"https://api.github.com/repos/{owner}/{repo}/releases?per_page=8";
+        _releasesUrl = $"https://api.github.com/repos/{owner}/{repo}/releases?per_page=100";
     }
 
     public async Task<GitHubRelease?> GetLatestAsync(bool includePrerelease, CancellationToken cancellationToken)
@@ -324,7 +324,7 @@ public sealed class GitHubReleaseFeed : IReleaseFeed
                 .ConfigureAwait(false);
             return releases?
                 .Select(ToModel)
-                .FirstOrDefault(r => r.Assets.Count > 0);
+                .FirstOrDefault(r => IsAgentTag(r.TagName) && r.Assets.Count > 0);
         }
 
         using var response = await SendAsync(_latestUrl, cancellationToken).ConfigureAwait(false);
@@ -333,7 +333,12 @@ public sealed class GitHubReleaseFeed : IReleaseFeed
         response.EnsureSuccessStatusCode();
         var wire = await response.Content.ReadFromJsonAsync(AppUpdateJson.Default.GitHubReleaseWire, cancellationToken)
             .ConfigureAwait(false);
-        return wire is null ? null : ToModel(wire);
+        return wire is null || !IsAgentTag(wire.TagName) ? null : ToModel(wire);
+    }
+
+    internal static bool IsAgentTag(string? tag)
+    {
+        return tag is ['v', >= '0' and <= '9', ..];
     }
 
     public async Task<string> DownloadTextAsync(string url, CancellationToken cancellationToken)

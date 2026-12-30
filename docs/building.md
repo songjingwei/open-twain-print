@@ -38,7 +38,7 @@ OTP_HEADLESS=1 mise exec -- dotnet run --project src/OpenTwainPrint.Agent
 # artifacts/win-x64/OpenTwainPrint/desktop/OpenTwainPrint.Desktop.exe --agent-url http://127.0.0.1:19876 --parent-pid <pid>
 ```
 
-Agent 仍是 `net10.0`。桌面壳是 `src/desktop` 的 Go 单文件，打包脚本交叉编译到 `desktop/OpenTwainPrint.Desktop[.exe]`。完整 zip 带 `desktop/`；另打 **headless zip**（无 `desktop/`）。无桌面文件、`OTP_HEADLESS=1`、非交互、或 Linux 无 `DISPLAY` 时只跑 HTTP/WS。关掉桌面窗口不会停已提交任务。`dotnet run` 默认没有 `desktop/`，开发直跑通常等于 headless。
+Agent 仍是 `net10.0`。`tools/build-desktop.mjs` 用 `src/desktop/go.mod` 固定的 `go tool mygo build` 构建桌面客户端。Windows 使用 `desktop/OpenTwainPrint.Desktop.exe`，macOS 使用 `desktop/OpenTwainPrint.Desktop.app`，Linux 使用 `desktop/opentwainprint-desktop`。完整 zip 带 `desktop/`；另打 **headless zip**（无 `desktop/`）。无桌面文件、`OTP_HEADLESS=1`、非交互、或 Linux 无 `DISPLAY` 时只跑 HTTP/WS。关掉桌面窗口不会停已提交任务。`dotnet run` 默认没有 `desktop/`，开发直跑通常等于 headless。
 
 `pnpm build` 只编 `@open-twain-print/sdk` 和 `@open-twain-print/console`。Agent 本体用 `dotnet run` / `dotnet publish`。
 
@@ -121,7 +121,7 @@ mise exec -- pnpm package:mac-x64
 
 ## 打 `v*` Release（应用内升级的前提）
 
-本机「检查更新」**只读 GitHub Releases**，不读 `main`、CI artifact 或本机 `artifacts/`。没有 `v*` 标签且没有挂上资产的 Release 时，界面会显示「还没有正式发行包」——这不是 bug。**发版前请勿忘打这个标签**，否则装好的客户端永远检不到更新。
+本机「检查 Agent 更新」**只读 GitHub Releases**，不读 `main`、CI artifact 或本机 `artifacts/`。没有 `v*` 标签且没有挂上资产的 Release 时，界面会显示「还没有正式发行包」——这不是 bug。**发版前请勿忘打这个标签**，否则装好的客户端永远检不到更新。
 
 1. CHANGELOG 里写清这一版要公布的变更。
 2. 在 `main` 打 **semver 标签**，必须是 `v*`（例如 `v0.1.0`；预发行 `v0.1.0-rc.1`）并 **push 该标签**：
@@ -201,6 +201,19 @@ macOS job 只认这些 **GitHub Actions secret 名**（仓库 Settings → Secre
 没有 p12 时 macOS 仍会打未签名 zip。job 结束会删临时钥匙串。不要提交 `.p12`、密码或钥匙串 profile。
 
 本机脚本额外认 `APPLE_NOTARY_PROFILE`（CI 工作流正文里没有同名 secret）。
+
+## 桌面客户端独立更新
+
+首次安装仍使用完整包。Agent 启动桌面进程，传入环回 URL 和父进程 PID。MyGo 仅管理 `desktop/` 中的应用和资源。退出或更新桌面进程不停止 Agent，重启桌面前请保存尚未提交的操作。扫描、打印、PDF 预览等 SolidJS 页面由 Agent 的 `wwwroot` 提供，随 Agent 发版。独立发布应保持 `--agent-url`、`--parent-pid` 和 `/api/v1` 向后兼容。
+
+1. 在 `src/desktop` 运行 `go tool mygo keygen`，将私钥备份在仓库外。把 `mygo-update.pub` 内容设置为 GitHub Actions 仓库变量 `MYGO_UPDATER_PUBLIC_KEY`，把 `mygo-update.key` 内容设置为同名体系的 Secret `MYGO_UPDATER_PRIVATE_KEY`。签名密钥与平台代码签名证书独立。
+2. **首次完整包发布前配置公钥**。本地打包可通过同名环境变量传入公钥。没有公钥仍可开发和打包，MyGo 不会自更新，需手动安装含公钥的完整包。已有 `.mygo-files` 的客户端在应用内 Agent 升级时会保留，完整包手动重装可替换它。
+3. 更新 `src/desktop/mygo.json` 的 `version`，提交后推送完全匹配的 `desktop-v<version>` 标签。`desktop-release.yml` 生成各平台的 `update-*.json`、已签名的 `.tar.gz` 和可用的 `.delta`，发布时保持 Agent 的 latest 标记。预发布版本使用带连字符的版本号。首版没有增量基线，离线测试可设 `OTP_SKIP_DELTAS=1`。
+4. 在旧的已配置客户端点托盘「检查桌面客户端更新…」，验证版本、下载、重启、托盘和浏览器入口。MyGo 默认自动检查，用户可在更新窗口选择稍后安装。测试 Agent 的 `v*` 升级后再检查桌面版本是否保留。Headless 包应始终没有 `desktop/`。
+
+本地可用 `node tools/build-desktop.mjs windows amd64 artifacts/desktop` 检查安装目录。测试发布时同时设置两个密钥变量与 `GITHUB_REF_NAME=desktop-v<version>`，追加 `--release` 并使用独立输出目录。此命令只生成更新资产。不要在工作区保存私钥或把测试公钥用于正式版。
+
+官方参考 [MyGo 分发](https://mygo.run/zh/docs/distribution)、[签名与增量更新](https://mygo.run/zh/docs/updates)、[原生更新插件](https://mygo.run/zh/docs/plugins/updater)。
 
 ## 相关路径
 

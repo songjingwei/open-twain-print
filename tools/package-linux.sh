@@ -55,8 +55,8 @@ resolve_packaged_version() {
     echo "${OTP_APP_VERSION#v}"
     return
   fi
-  if git -C "$REPO_ROOT" describe --tags --abbrev=0 >/dev/null 2>&1; then
-    git -C "$REPO_ROOT" describe --tags --abbrev=0 | sed 's/^v//'
+  if git -C "$REPO_ROOT" describe --tags --match 'v[0-9]*' --abbrev=0 >/dev/null 2>&1; then
+    git -C "$REPO_ROOT" describe --tags --match 'v[0-9]*' --abbrev=0 | sed 's/^v//'
     return
   fi
   echo "0.0.0"
@@ -99,11 +99,11 @@ package_one() {
   cp "$REPO_ROOT/NOTICE" "$publish_dir/"
   cp "$REPO_ROOT/THIRD-PARTY-NOTICES.md" "$publish_dir/"
   chmod +x "$publish_dir/OpenTwainPrint.Agent" \
-           "$publish_dir/desktop/OpenTwainPrint.Desktop"
+           "$publish_dir/desktop/opentwainprint-desktop"
 
   for required in \
     "$publish_dir/OpenTwainPrint.Agent" \
-    "$publish_dir/desktop/OpenTwainPrint.Desktop" \
+    "$publish_dir/desktop/opentwainprint-desktop" \
     "$publish_dir/wwwroot/index.html" \
     "$publish_dir/LICENSE" \
     "$publish_dir/NOTICE" \

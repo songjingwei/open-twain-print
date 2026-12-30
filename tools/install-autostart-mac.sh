@@ -78,8 +78,19 @@ pkill -f "OpenTwainPrint\.Agent" 2>/dev/null || true
 if [[ "$TARGET_DIR" != "$SOURCE_DIR" ]]; then
   echo "Installing OpenTwainPrint to: $TARGET_DIR"
   mkdir -p "$TARGET_DIR"
-  rm -rf "$TARGET_DIR"/*
-  ditto "$SOURCE_DIR" "$TARGET_DIR"
+  desktop="desktop/OpenTwainPrint.Desktop.app/Contents/MacOS/OpenTwainPrint.Desktop"
+  if [[ "${OTP_AGENT_UPDATE:-0}" == 1 && -x "$SOURCE_DIR/$desktop" && -x "$TARGET_DIR/$desktop" ]]; then
+    # Preserve the independently updated app. First installs and explicit flavor changes still replace it.
+    for file in "$TARGET_DIR"/*; do
+      [[ "${file##*/}" == desktop ]] || rm -rf "$file"
+    done
+    for file in "$SOURCE_DIR"/*; do
+      [[ "${file##*/}" == desktop ]] || ditto "$file" "$TARGET_DIR/${file##*/}"
+    done
+  else
+    rm -rf "$TARGET_DIR"/*
+    ditto "$SOURCE_DIR" "$TARGET_DIR"
+  fi
 else
   echo "Registering OpenTwainPrint in place: $TARGET_DIR"
 fi

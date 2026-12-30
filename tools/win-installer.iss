@@ -81,7 +81,10 @@ chinesesimplified.TaskHeadless=不打开桌面窗口（Win10 桌面窗需 WebVie
 chinesesimplified.LaunchAfterInstall=立即启动 OpenTwainPrint
 
 [Files]
-Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "\desktop\*"; Flags: ignoreversion recursesubdirs createallsubdirs
+#ifndef HeadlessFlavor
+Source: "{#SourceDir}\desktop\*"; DestDir: "{app}\desktop"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: InstallDesktop
+#endif
 
 #ifdef HeadlessFlavor
 [InstallDelete]
@@ -113,6 +116,22 @@ Type: files; Name: "{app}\start-agent.ps1"
 Type: files; Name: "{app}\otp-user.env"
 
 [Code]
+var
+  PreserveDesktop: Boolean;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssInstall then
+    PreserveDesktop := (ExpandConstant('{param:OTPAGENTUPDATE|0}') = '1') and
+      FileExists(ExpandConstant('{app}\desktop\.mygo-files')) and
+      FileExists(ExpandConstant('{app}\desktop\OpenTwainPrint.Desktop.exe'));
+end;
+
+function InstallDesktop: Boolean;
+begin
+  Result := not PreserveDesktop;
+end;
+
 function IsHeadlessTask: Boolean;
 begin
 #ifdef HeadlessFlavor

@@ -1,0 +1,85 @@
+name: Desktop updates
+on:
+  push:
+    tags: ['desktop-v*']
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { runner: windows-latest, os: windows, arch: amd64 }
+          - { runner: macos-latest, os: darwin, arch: arm64 }
+          - { runner: macos-latest, os: darwin, arch: amd64 }
+          - { runner: ubuntu-latest, os: linux, arch: amd64 }
+          - { runner: ubuntu-latest, os: linux, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: src/desktop/go.mod
+          cache-dependency-path: src/desktop/go.sum
+      - run: go test ./...
+        working-directory: src/desktop
+      - name: Import optional Developer ID and notarization profile
+        if: runner.os == 'macOS'
+        env:
+          P12: ${{ secrets.APPLE_CERT_P12_BASE64 }}
+          PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$P12" ]]; then exit 0; fi
+          chain="$RUNNER_TEMP/mygo.keychain-db"
+          pass=$(openssl rand -hex 24)
+          security create-keychain -p "$pass" "$chain"
+          security unlock-keychain -p "$pass" "$chain"
+          security list-keychains -d user -s "$chain" login.keychain-db
+          printf %s "$P12" | base64 --decode > "$RUNNER_TEMP/desktop.p12"
+          security import "$RUNNER_TEMP/desktop.p12" -P "$PASSWORD" -A -t cert -f pkcs12 -k "$chain"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pass" "$chain"
+          identity=$(security find-identity -v -p codesigning "$chain" | awk '/Developer ID Application/ {print $2; exit}')
+          test -n "$identity"
+          echo "APPLE_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+          if [[ -n "$APPLE_ID" ]]; then
+            xcrun notarytool store-credentials desktop --keychain "$chain" --apple-id "$APPLE_ID" --team-id "$TEAM_ID" --password "$APP_PASSWORD"
+            echo "OTP_NOTARY_KEYCHAIN=$chain" >> "$GITHUB_ENV"
+          fi
+      - name: Build signed MyGo updates
+        env:
+          MYGO_UPDATER_PUBLIC_KEY: ${{ vars.MYGO_UPDATER_PUBLIC_KEY }}
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+          OTP_WINDOWS_PFX: ${{ runner.os == 'Windows' && secrets.WINDOWS_CERT_PFX_BASE64 || '' }}
+          MYGO_WINDOWS_CERTIFICATE_PASSWORD: ${{ runner.os == 'Windows' && secrets.WINDOWS_CERT_PASSWORD || '' }}
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/build-desktop.mjs ${{ matrix.os }} ${{ matrix.arch }} updates --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.os }}-${{ matrix.arch }}
+          path: updates/
+          if-no-files-found: error
+  publish:
+    permissions:
+      contents: write
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: updates
+          merge-multiple: true
+      - name: Publish without changing the Agent latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          args=(--latest=false --verify-tag --generate-notes)
+          if [[ "${GITHUB_REF_NAME#desktop-v}" == *-* ]]; then args+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" "${args[@]}" updates/*
