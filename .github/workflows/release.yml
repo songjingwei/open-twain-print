@@ -65,6 +65,11 @@ jobs:
       contents: write
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/release-assets.txt
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v4
         with:
           pattern: OpenTwainPrint-*
@@ -79,8 +84,10 @@ jobs:
           PRERELEASE: ${{ inputs.prerelease }}
         run: |
           set -euo pipefail
-          files=(OpenTwainPrint-*)
-          [[ ${#files[@]} -eq 24 ]]
+          mapfile -t files < ../tools/release-assets.txt
+          for file in "${files[@]}"; do
+            [[ "$file" =~ ^OpenTwainPrint-[a-z0-9.-]+$ && -s "$file" ]]
+          done
           sha256sum "${files[@]}" > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
           flags=(--verify-tag --generate-notes)

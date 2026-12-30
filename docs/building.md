@@ -128,9 +128,9 @@ mise exec -- pnpm package:mac          # Apple Silicon (arm64)
    ```
    手动运行 **Release** 时填写已存在的标签，例如 `v0.1.0`。工作流检出该标签的代码，仅创建新发行版。带预发布后缀的标签会标为预发布。
 3. 等工作流将以下产物上传到 **GitHub Release**。
-   - Windows：`OpenTwainPrint-win-x64-setup.exe` 与 `-headless-setup.exe`，以及对应 zip
-   - macOS arm64 提供完整与 Headless 的 DMG 和 ZIP。打开磁盘映像后双击 `Install.command`，安装到当前用户目录。
-   - Linux x64 和 arm64 各提供完整与 Headless 的 DEB、RPM、TAR.GZ 和 ZIP。安装 DEB 或 RPM 后，在用户会话中运行 `opentwainprint`。Linux 仅支持 HTTP 和 Mock，系统安装目录由包管理器更新。
+   - Windows x64 提供完整和 Headless 两个 EXE 安装程序。
+   - macOS arm64 提供完整 DMG 和两个版本的 ZIP。应用内更新使用 ZIP。打开磁盘映像后双击 `Install.command`，安装到当前用户目录。
+   - Linux x64 和 arm64 各提供一个完整版 ZIP，仅用于 HTTP 和 Mock 联调。其他格式可从 CI 的 Artifacts 下载。
    - **`SHA256SUMS.txt`**（必需；应用下载后按此校验，没有哈希不装）
 4. 发布时工作流把 `OTP_APP_VERSION` 写进 Agent 程序集。桌面版本来自 `src/desktop/mygo.json`。客户端只对应 **同一平台 + 同一 full/headless** 的资产。预发行默认不计入检查；本机 `OTP_UPDATE_PRERELEASE=1` 才包含预发行。
 
@@ -172,7 +172,7 @@ macOS **日志**在 `~/Library/Logs/OpenTwainPrint/`，不是数据目录。终�
 在仓库 Settings → Actions → General 启用 Actions，允许使用 `actions/*` 和 `pnpm/action-setup`。日常构建只读仓库，无需证书、PAT 或更新密钥。发布任务单独申请 `contents: write`，需仓库或组织策略允许。建议保护 `v*` 和 `desktop-v*` 标签，仅允许可信维护者发布。
 
 - [CI](../.github/workflows/ci.yml) 在推送到 `main`、向 `main` 提交 PR 或手动运行时执行。四个目标分别测试并打包，校验 ZIP 内容，在 Actions 运行页面保留 14 天。常规 CI 不读取签名私钥。
-- [Release](../.github/workflows/release.yml) 在 Agent 标签或手动触发时复用 CI，发布 24 个包和 `SHA256SUMS.txt`。签名证书可选。首次发行前应配置桌面更新公钥。
+- [Release](../.github/workflows/release.yml) 在 Agent 标签或手动触发时复用 CI，按 [发布文件清单](../tools/release-assets.txt) 上传 7 个包和 `SHA256SUMS.txt`。签名证书可选。首次发行前应配置桌面更新公钥。
 - [Desktop updates](../.github/workflows/desktop-release.yml) 单独发布桌面签名更新，必须配置下文的 MyGo 公私钥。
 
 CI 用 Node **22** + `global.json` 里的 SDK。前端 `pnpm install --frozen-lockfile`。

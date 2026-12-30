@@ -54,7 +54,7 @@ Agent 是同一套。教室用桌面窗口请装**完整包**；机房 / 业务�
 
 | | 完整包 | Headless 包 |
 | --- | --- | --- |
-| Windows | `OpenTwainPrint-win-x64-setup.exe` / `.zip` | `OpenTwainPrint-win-x64-headless-setup.exe` / `-headless.zip` |
+| Windows | `OpenTwainPrint-win-x64-setup.exe` | `OpenTwainPrint-win-x64-headless-setup.exe` |
 | 窗口 | 有 `desktop/` 时拉起 MyGo 桌面壳（系统 WebView） | 没有桌面文件，不拉窗口 |
 | 浏览器 | 始终 [http://127.0.0.1:19876/](http://127.0.0.1:19876/) | 同样 |
 | 完整包上不开窗 | 向导勾选「不打开桌面窗口」，或 `-Headless` / `OTP_HEADLESS=1` | 不需要 |
@@ -82,7 +82,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install-autostart.ps1
 
 卸载：`uninstall-autostart.ps1`（可选 `-RemoveFiles` / `-RemoveData`）。
 
-正式安装包从 [Releases](https://github.com/songjingwei/open-twain-print/releases) 的 `v*` 版本下载。测试包可从 [CI](https://github.com/songjingwei/open-twain-print/actions/workflows/ci.yml) 成功运行页面的 Artifacts 下载。Linux x64 和 arm64 提供 DEB、RPM、TAR.GZ 和 ZIP，仅用于 HTTP 和 Mock 联调。
+正式安装包从 [Releases](https://github.com/songjingwei/open-twain-print/releases) 的 `v*` 版本下载。测试包可从 [CI](https://github.com/songjingwei/open-twain-print/actions/workflows/ci.yml) 成功运行页面的 Artifacts 下载。Linux x64 和 arm64 正式版各提供一个完整 ZIP，仅用于 HTTP 和 Mock 联调。Windows 便携 ZIP、macOS Headless DMG 和 Linux 其他格式可从 CI 下载。
 
 **桌面客户端和 Agent 分开更新。** 托盘「检查桌面客户端更新…」通过 MyGo 更新窗口、托盘和原生功能，需要安装时已嵌入更新公钥。办公界面的「检查 Agent 更新」升级扫打引擎、API 和网页资源。Headless 只使用 Agent 更新。两个入口都从 GitHub Releases 获取正式版本，详见[构建和更新](docs/building.md#桌面客户端独立更新)。
 

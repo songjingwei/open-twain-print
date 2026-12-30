@@ -1,0 +1,7 @@
+OpenTwainPrint-win-x64-setup.exe
+OpenTwainPrint-win-x64-headless-setup.exe
+OpenTwainPrint-osx-arm64.dmg
+OpenTwainPrint-osx-arm64.zip
+OpenTwainPrint-osx-arm64-headless.zip
+OpenTwainPrint-linux-x64.zip
+OpenTwainPrint-linux-arm64.zip
