@@ -11,6 +11,11 @@ import { PagePreview } from "./PagePreview";
 import { JobHistory } from "./JobHistory";
 import { printMedia, printOffsetFromForm, validMedia, type PrintFormState } from "./PrintPanel";
 import { PrintFiles } from "./PrintFiles";
+import {
+  groupOfficeScanDevices,
+  officeDeviceOptionLabel,
+  officeScanHasAlternateChannels,
+} from "../lib/officeDeviceOptions";
 import logo from "../assets/logo.png";
 import "./office.css";
 
@@ -127,7 +132,14 @@ export const Office: Component<{ c: ConsoleStore }> = (props) => {
         ? "当前为模拟设备，不会实际扫描或打印。请手选真机，不会自动改用或提交。"
         : "模拟设备，不会实际扫描或打印";
     }
-    return mode() === "print" ? "真实打印会出纸，请核对设备和纸张" : "扫描会操作所选的真实设备";
+    if (mode() === "print") return "真实打印会出纸，请核对设备和纸张";
+    if (dev.protocol === "twain" || dev.protocol === "wia") {
+      return "本机驱动扫描，状态非实时。优先使用带「网络扫描」的入口以查看进纸器与纸盒。";
+    }
+    if (dev.protocol === "escl" && officeScanHasAlternateChannels(props.c.availableDevices())) {
+      return "扫描会操作所选的真实设备 · 网络扫描（可查看实时状态）";
+    }
+    return "扫描会操作所选的真实设备";
   };
 
   const hintClass = () => {
@@ -221,24 +233,68 @@ export const Office: Component<{ c: ConsoleStore }> = (props) => {
                   {props.c.availableDevices().length ? `请选择${mode() === "scan" ? "扫描" : "打印"}设备` : "未发现设备"}
                 </option>
               </Show>
-              <For each={deviceGroups}>
-                {(group) => {
-                  const options = () => props.c.availableDevices().filter(group.includes);
-                  return (
-                    <Show when={options().length > 0}>
-                      <optgroup label={group.label}>
-                        <For each={options()}>
-                          {(dev) => (
-                            <option value={dev.deviceId} selected={props.c.device()?.deviceId === dev.deviceId}>
-                              {dev.name}
-                            </option>
-                          )}
-                        </For>
-                      </optgroup>
-                    </Show>
-                  );
-                }}
-              </For>
+              <Show
+                when={mode() === "scan"}
+                fallback={
+                  <For each={deviceGroups}>
+                    {(group) => {
+                      const options = () => props.c.availableDevices().filter(group.includes);
+                      return (
+                        <Show when={options().length > 0}>
+                          <optgroup label={group.label}>
+                            <For each={options()}>
+                              {(dev) => (
+                                <option value={dev.deviceId} selected={props.c.device()?.deviceId === dev.deviceId}>
+                                  {dev.name}
+                                </option>
+                              )}
+                            </For>
+                          </optgroup>
+                        </Show>
+                      );
+                    }}
+                  </For>
+                }
+              >
+                <For each={deviceGroups.filter((group) => group.label !== "设备")}>
+                  {(group) => {
+                    const options = () => props.c.availableDevices().filter(group.includes);
+                    return (
+                      <Show when={options().length > 0}>
+                        <optgroup label={group.label}>
+                          <For each={options()}>
+                            {(dev) => (
+                              <option value={dev.deviceId} selected={props.c.device()?.deviceId === dev.deviceId}>
+                                {officeDeviceOptionLabel(dev, "scan")}
+                              </option>
+                            )}
+                          </For>
+                        </optgroup>
+                      </Show>
+                    );
+                  }}
+                </For>
+                <For each={groupOfficeScanDevices(props.c.availableDevices())}>
+                  {(scanGroup) => (
+                    <optgroup label={scanGroup.alternate.length ? `${scanGroup.title} · 其他连接` : scanGroup.title}>
+                      <For each={scanGroup.primary}>
+                        {(dev) => (
+                          <option value={dev.deviceId} selected={props.c.device()?.deviceId === dev.deviceId}>
+                            {officeDeviceOptionLabel(dev, "scan")}
+                          </option>
+                        )}
+                      </For>
+                      <For each={scanGroup.alternate}>
+                        {(dev) => (
+                          <option value={dev.deviceId} selected={props.c.device()?.deviceId === dev.deviceId}>
+                            {officeDeviceOptionLabel(dev, "scan")}
+                          </option>
+                        )}
+                      </For>
+                    </optgroup>
+                  )}
+                </For>
+              </Show>
             </select>
             <DeviceTelemetryPanel device={props.c.liveDevice?.() ?? props.c.device()} mode={mode()} scanFeederFailure={scanFeederFailure()} />
             <p class={hintClass()}>{deviceHint()}</p>

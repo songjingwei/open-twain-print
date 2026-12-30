@@ -79,7 +79,7 @@ stop();
 
 - `discover()` 刷新列表；`devices()` 只读缓存。
 - 仅 `canScan` / `canPrint` 且 `discoveryOnly !== true` 可提交。虚拟队列（FILE:、OneNote 等）只读纸型。
-- 真机须用户明确选择，提交前建议二次确认（Mock 可跳过确认）。始终用返回的 `deviceId`，不要用 IP/驱动名代替。同一台扫描仪可能按 `twain` / `wia` / `escl` 分多条。
+- 真机须用户明确选择，提交前建议二次确认（Mock 可跳过确认）。始终用返回的 `deviceId`，不要用 IP/驱动名代替。同一台扫描仪可能按 `twain` / `wia` / `escl` 分多条；同名机型优先选 `protocol: "escl"`（实时状态与 ADF），`twain`/`wia` 仅作本机驱动备选。
 - 切换设备后丢掉旧 capabilities；切换扫描纸源后重载该源的 dpi / 色彩 / 纸型。
 - 扫描纸型优先当前纸源的 `scanSources[].paperSizes`，不要把别的纸源自定义范围套过来。预置传名字或 `{ name }`，自定义传 `{ widthMm, heightMm }`，互斥。
 - 打印 `mediaSize` 用毫米宽高；`offsetMm` 正方向右、下。布尔不要从字符串 `"false"` 乱转。
