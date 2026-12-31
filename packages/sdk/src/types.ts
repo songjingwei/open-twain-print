@@ -92,6 +92,8 @@ export interface DeviceTelemetry {
 
 export interface Device {
   deviceId: string;
+  /** Matching eSCL or IPP endpoint when only one of each shares the address. */
+  relatedDeviceId?: string;
   name: string;
   status: string;
   mock?: boolean;

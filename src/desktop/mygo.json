@@ -4,6 +4,12 @@
   "identifier": "com.songjingwei.opentwainprint.desktop",
   "version": "0.1.1",
   "icon": "resources/icon.png",
+  "macos": {
+    "infoPlist": {
+      "NSLocalNetworkUsageDescription": "在局域网中查找打印机和扫描仪，读取设备状态并提交您选择的作业。",
+      "NSBonjourServices": ["_ipp._tcp", "_ipps._tcp", "_uscan._tcp", "_uscans._tcp"]
+    }
+  },
   "windows": { "displayName": "OpenTwainPrint" },
   "out": "artifacts/mygo"
 }

@@ -10,6 +10,7 @@ import { ControlPanel } from "./ControlPanel";
 import { PagePreview } from "./PagePreview";
 import { JobHistory } from "./JobHistory";
 import { printMedia, printOffsetFromForm, validMedia, type PrintFormState } from "./PrintPanel";
+import { NetworkPrinters } from "./NetworkPrinters";
 import { PrintFiles } from "./PrintFiles";
 import {
   groupOfficeScanDevices,
@@ -124,7 +125,12 @@ export const Office: Component<{ c: ConsoleStore }> = (props) => {
     const reals = realCandidates();
     if (!dev) {
       if (reals.length) return "请手动选择要使用的设备。发现真实设备时不会自动选中或提交。";
+      if (mode() === "print" && !props.c.availableDevices().length) return devicesBusy() ? "正在查找系统队列和局域网打印机…" : "请刷新或手动添加打印机。macOS 请允许访问本地网络。";
       return props.c.availableDevices().length ? "请手动选择要使用的设备" : "请刷新以发现可用设备";
+    }
+    if (dev.deviceId.startsWith("network-print-")) {
+      if (dev.discoveryOnly) return "此设备仅供查看，请在系统设置中添加打印机，使用驱动打印。";
+      return dev.protocol === "ipps" ? "IPPS 直印 · 请核对设备与纸张" : "IPP 直印未加密 · 请确认这是可信设备";
     }
     if (dev.discoveryOnly) return "仅供查看 · 无法提交作业";
     if (dev.mock) {
@@ -297,8 +303,20 @@ export const Office: Component<{ c: ConsoleStore }> = (props) => {
               </Show>
             </select>
             <DeviceTelemetryPanel device={props.c.liveDevice?.() ?? props.c.device()} mode={mode()} scanFeederFailure={scanFeederFailure()} />
-            <p class={hintClass()}>{deviceHint()}</p>
+            <p class={hintClass()}>
+              {deviceHint()}
+              <Show when={props.c.device()?.relatedDeviceId}>{id => (
+                <button class="ctl-quiet" type="button" disabled={devicesBusy()} onClick={() => {
+                  const target = id();
+                  go(mode() === "scan" ? "print" : "scan");
+                  props.c.selectDevice(target);
+                }}>{mode() === "scan" ? "用同一设备打印" : "用同一设备扫描"}</button>
+              )}</Show>
+            </p>
           </div>
+          <Show when={mode() === "print"}>
+            <NetworkPrinters refresh={() => props.c.refreshDevices()} disabled={devicesBusy()} />
+          </Show>
           <button
             type="button"
             class="ofc-refresh"

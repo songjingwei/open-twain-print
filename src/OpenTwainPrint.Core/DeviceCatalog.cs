@@ -31,11 +31,14 @@ public sealed class DeviceCatalog : IDeviceProvider
     private Snapshot Refresh()
     {
         var devices = new List<DeviceAdapter>();
+        // Overlap the Bonjour response window with native driver discovery.
+        var network = _providers.OfType<NetworkPrinterProvider>().FirstOrDefault();
+        var browsing = network == null ? null : Task.Run(network.Discover);
         foreach (var provider in _providers)
         {
             try
             {
-                devices.AddRange(provider.Discover().ToArray());
+                if (provider != network) devices.AddRange(provider.Discover().ToArray());
             }
             catch (Exception ex)
             {
@@ -43,9 +46,32 @@ public sealed class DeviceCatalog : IDeviceProvider
             }
         }
 
-        var snapshot = Snapshot.Create(devices);
+        if (network != null && browsing != null)
+        {
+            try { devices.AddRange(browsing.GetAwaiter().GetResult()); }
+            catch (Exception ex) { _onDiscoveryError?.Invoke(network, ex); }
+        }
+        var snapshot = Snapshot.Create(GroupNetworkDevices(devices));
         Volatile.Write(ref _snapshot, snapshot);
         return snapshot;
+    }
+
+    // Group a single eSCL and IPP endpoint on the same host without merging
+    // their IDs, capability sets or independent scan/print selections.
+    internal static IEnumerable<DeviceAdapter> GroupNetworkDevices(List<DeviceAdapter> devices)
+    {
+        var groups = devices.Where(d => d.ScannerStatusEndpoint != null || d.Printer is NetworkPdfPrinter)
+            .GroupBy(d => (d.ScannerStatusEndpoint ?? new Uri(d.QueuePort!)).IdnHost, StringComparer.OrdinalIgnoreCase);
+        var related = new Dictionary<string, string>();
+        foreach (var group in groups)
+        {
+            if (group.Count() != 2 || group.Count(d => d.ScannerStatusEndpoint != null) != 1) continue;
+            var printer = group.Single(d => d.Printer is NetworkPdfPrinter);
+            var scanner = group.Single(d => d.ScannerStatusEndpoint != null);
+            related[scanner.DeviceId] = printer.DeviceId;
+            related[printer.DeviceId] = scanner.DeviceId;
+        }
+        return devices.Select(d => related.TryGetValue(d.DeviceId, out var id) ? d with { RelatedDeviceId = id } : d);
     }
 
     private sealed record Snapshot(

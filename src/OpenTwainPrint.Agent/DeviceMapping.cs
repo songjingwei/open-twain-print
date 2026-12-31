@@ -11,7 +11,7 @@ internal static class DeviceMapping
             !adapter.DiscoveryOnly && adapter.Scanner is not null,
             !adapter.DiscoveryOnly && adapter.Printer is not null,
             adapter.ConnectionType, adapter.Protocol, adapter.Manufacturer, adapter.Model, adapter.DriverName,
-            adapter.DiscoveryOnly, live?.Telemetry);
+            adapter.DiscoveryOnly, live?.Telemetry, adapter.RelatedDeviceId);
 
     public static CapabilitiesDto ToCapabilities(DeviceCapabilities capabilities) =>
         new(

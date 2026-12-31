@@ -91,6 +91,7 @@ public sealed record DeviceAdapter(
 {
     // Spooler lookup only. Never include the port in the public device DTO.
     internal string? QueuePort { get; init; }
+    public string? RelatedDeviceId { get; init; }
     internal Uri? ScannerStatusEndpoint { get; init; }
     internal MockDeviceState? MockState { get; init; }
     internal IPrintJobTracker? PrintTracker { get; init; }

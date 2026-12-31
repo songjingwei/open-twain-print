@@ -32,7 +32,7 @@ internal static class IppAttributes
         return stream.ToArray();
     }
 
-    internal static bool TryRead(ReadOnlySpan<byte> data, out List<(string Name, byte Tag, byte[] Value)> printer)
+    internal static bool TryRead(ReadOnlySpan<byte> data, out List<(string Name, byte Tag, byte[] Value)> printer, string[]? requested = null)
     {
         printer = [];
         if (data.Length < 9 || data[0] is not (1 or 2) ||
@@ -66,7 +66,7 @@ internal static class IppAttributes
                 collectionDepth--;
             }
             else if (collectionDepth == 0 && group == 4 && value.Length <= 4096 &&
-                IppPrinterTelemetry.RequestedAttributes.Contains(name))
+                (requested ?? IppPrinterTelemetry.RequestedAttributes).Contains(name))
                 printer.Add((name, tag, value.ToArray()));
         }
         return false;

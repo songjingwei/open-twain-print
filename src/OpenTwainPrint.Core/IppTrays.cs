@@ -4,7 +4,8 @@ using System.Text;
 
 namespace OpenTwainPrint.Core;
 
-// Only use the endpoint associated with the installed queue. A tray ID never contains a URL.
+// Queue discovery is bound to the installed port. Direct jobs use a verified
+// NetworkPrinterProfile. Neither path accepts an endpoint from a tray or job.
 internal sealed record IppTrays(Uri Printer, string Identity, string[] Sources)
 {
     private static readonly HttpClient Client = new(new SocketsHttpHandler
@@ -67,7 +68,7 @@ internal sealed record IppTrays(Uri Printer, string Identity, string[] Sources)
     private static int Status(ReadOnlySpan<byte> data) => data.Length >= 9 && data[0] is 1 or 2 && data[^1] == 3 &&
         BinaryPrimitives.ReadInt32BigEndian(data[4..]) == 1 ? BinaryPrimitives.ReadUInt16BigEndian(data[2..]) : -1;
 
-    internal static byte[] JobPacket(Uri uri, PrintRequest options, bool validate, string? jobName = null)
+    internal static byte[] JobPacket(Uri uri, PrintRequest options, bool validate, string? jobName = null, NetworkPrinterProfile? direct = null)
     {
         using var packet = new Packet(uri, validate ? (byte)4 : (byte)2);
         packet.Field(0x22, "ipp-attribute-fidelity", [1]);
@@ -75,13 +76,24 @@ internal sealed record IppTrays(Uri Printer, string Identity, string[] Sources)
         if (!string.IsNullOrEmpty(jobName))
             packet.Text(0x42, "job-name", jobName);
         packet.WriteByte(2);
-        packet.Integer("copies", options.Copies);
-        packet.Text(0x44, "sides", !options.Duplex ? "one-sided" : options.DuplexEdge == "shortEdge" ? "two-sided-short-edge" : "two-sided-long-edge");
-        packet.Text(0x44, "print-color-mode", options.Color ? "color" : "monochrome");
-        packet.Text(0x44, "print-scaling", "none");
+        if (direct is null || options.Copies > 1) packet.Integer("copies", options.Copies);
+        if (direct is null || direct.HasSides)
+            packet.Text(0x44, "sides", !options.Duplex ? "one-sided" : options.DuplexEdge == "shortEdge" ? "two-sided-short-edge" : "two-sided-long-edge");
+        if (direct is null || direct.HasColorMode)
+            packet.Text(0x44, "print-color-mode", options.Color ? "color" : "monochrome");
+        if (direct is null || direct.HasScaling) packet.Text(0x44, "print-scaling", "none");
+        var auto = options.PaperTray is "auto" or "default";
+        if (direct != null && auto && direct.Media.TryGetValue(options.MediaSize, out var keyword))
+        {
+            packet.Text(0x44, "media", keyword);
+            return packet.Finish();
+        }
         packet.Field(0x34, "media-col", []);
-        packet.Text(0x4a, "", "media-source");
-        packet.Text(0x44, "", options.PaperTray[4..]);
+        if (!auto)
+        {
+            packet.Text(0x4a, "", "media-source");
+            packet.Text(0x44, "", options.PaperTray[4..]);
+        }
         packet.Text(0x4a, "", "media-size");
         packet.Field(0x34, "", []);
         packet.Text(0x4a, "", "x-dimension");
@@ -99,9 +111,15 @@ internal sealed record IppTrays(Uri Printer, string Identity, string[] Sources)
         var current = await DiscoverAsync(port, token).ConfigureAwait(false);
         if (current?.Printer != Printer || current.Identity != Identity || !current.Sources.Contains(options.PaperTray[4..]))
             throw new JobException(409, "device.capabilityMismatch", "Printer or tray changed. Refresh devices.");
+        return await SubmitVerifiedAsync(Printer, options, pdf, jobName, token).ConfigureAwait(false);
+    }
+
+    internal static async Task<NativeJobObservation?> SubmitVerifiedAsync(Uri printer, PrintRequest options,
+        byte[] pdf, string? jobName, CancellationToken token, NetworkPrinterProfile? direct = null)
+    {
         try
         {
-            var check = await SendAsync(Printer, JobPacket(Printer, options, true, jobName), null, token).ConfigureAwait(false);
+            var check = await SendAsync(printer, JobPacket(printer, options, true, jobName, direct), null, token).ConfigureAwait(false);
             if (Status(check) != 0) throw new JobException(409, "device.capabilityMismatch", "Printer rejected the selected paper path.");
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException)
@@ -112,7 +130,7 @@ internal sealed record IppTrays(Uri Printer, string Identity, string[] Sources)
         token.ThrowIfCancellationRequested();
         try
         {
-            var reply = await SendAsync(Printer, JobPacket(Printer, options, false, jobName), pdf, token).ConfigureAwait(false);
+            var reply = await SendAsync(printer, JobPacket(printer, options, false, jobName, direct), pdf, token).ConfigureAwait(false);
             if (Status(reply) == 0)
             {
                 if (jobName is null || !IppJobAttributes.TryBindSubmittedJob(reply, jobName, out var jobId))
@@ -127,14 +145,15 @@ internal sealed record IppTrays(Uri Printer, string Identity, string[] Sources)
         throw new JobException(409, JobErrorCodes.PrintOutcomeUnknown, "Check printer output before retrying.");
     }
 
-    private static async Task<byte[]> SendAsync(Uri printer, byte[] header, byte[]? pdf, CancellationToken token)
+    internal static async Task<byte[]> SendAsync(Uri printer, byte[] header, byte[]? pdf, CancellationToken token)
     {
         var target = new UriBuilder(printer) { Scheme = printer.Scheme == "ipps" ? "https" : "http", Port = printer.Port < 0 ? 631 : printer.Port };
         using var content = new ByteArrayContent(pdf == null ? header : [.. header, .. pdf]);
         content.Headers.ContentType = new MediaTypeHeaderValue("application/ipp");
         using var response = await Client.PostAsync(target.Uri, content, token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
-        if (response.Content.Headers.ContentType?.MediaType != "application/ipp") throw new IOException("Invalid IPP response.");
+        if (!string.Equals(response.Content.Headers.ContentType?.MediaType, "application/ipp", StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Invalid IPP response.");
         return await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false);
     }
 

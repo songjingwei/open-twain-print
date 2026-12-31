@@ -41,7 +41,7 @@ try {
     writeFileSync(join(work, 'resources/agent-version'), version);
   }
   if ((dmg || release) && os === 'darwin' && env.APPLE_SIGN_IDENTITY) {
-    config.macos = { signingIdentity: env.APPLE_SIGN_IDENTITY };
+    config.macos.signingIdentity = env.APPLE_SIGN_IDENTITY;
     if (env.OTP_NOTARY_KEYCHAIN) {
       config.macos.notarize = { keychainProfile: 'desktop', keychain: env.OTP_NOTARY_KEYCHAIN };
     }

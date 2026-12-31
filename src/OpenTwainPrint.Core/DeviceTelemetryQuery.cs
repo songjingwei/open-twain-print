@@ -71,6 +71,8 @@ public sealed class DeviceTelemetryQuery
             return await EsclScannerTelemetry.ReadAsync(endpoint, token).ConfigureAwait(false);
         if (!device.IsPrintQueue) return null;
 
+        if (device.DeviceId.StartsWith("network-print-", StringComparison.Ordinal))
+            return await QueueIppEndpoint.QueryTelemetryAsync(device.QueuePort, device.Capabilities.PaperTrays, token);
         var queueTask = ReadQueueAsync(device, token);
         var trays = OperatingSystem.IsWindows() && device.Printer is WindowsPdfPrinter printer
             ? printer.CurrentCapabilities.PaperTrays : device.Capabilities.PaperTrays;

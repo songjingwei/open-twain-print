@@ -719,7 +719,7 @@ export const PrintPanel: Component<{
       </details>
       </Show>
 
-      <Show when={!props.office || props.form.overprint || printCaps()?.offsetMm}>
+      <Show when={printCaps()?.offsetMm?.max !== 0 && (!props.office || props.form.overprint || printCaps()?.offsetMm)}>
       <details class="ctl-fold ctl-calibrate">
         <summary>
           <span>套印校准</span>

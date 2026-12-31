@@ -13,6 +13,7 @@
     <PackageReference Include="System.Drawing.Common" Version="10.0.13" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.13" />
     <PackageReference Include="NAPS2.Sdk" Version="1.6.1" />
+    <PackageReference Include="NAPS2.Mdns" Version="1.0.1" />
     <PackageReference Include="NAPS2.Images.Gdi" Version="1.6.1" />
     <PackageReference Include="NAPS2.Images.Skia" Version="1.6.1" />
     <PackageReference Include="NAPS2.Sdk.Worker.Win32" Version="1.6.1" />

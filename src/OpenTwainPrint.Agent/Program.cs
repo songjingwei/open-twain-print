@@ -29,6 +29,9 @@ builder.Services.AddSingleton(options);
 builder.Services.AddSingleton<MockDeviceProvider>();
 if (options.IncludeMockDevices)
     builder.Services.AddSingleton<IDeviceProvider>(sp => sp.GetRequiredService<MockDeviceProvider>());
+builder.Services.AddSingleton(new NetworkPrinterProvider(options.DataDirectory));
+if (NetworkPrinterProvider.Supported)
+    builder.Services.AddSingleton<IDeviceProvider>(sp => sp.GetRequiredService<NetworkPrinterProvider>());
 builder.Services.AddSingleton<IDeviceProvider, WindowsPrintQueueProvider>();
 builder.Services.AddSingleton<IDeviceProvider, MacPrintQueueProvider>();
 builder.Services.AddSingleton<WindowsQueuePaperSizes>();
@@ -138,6 +141,18 @@ api.MapPost("/update/apply", async (HttpRequest request, AppUpdateService update
 var deviceApi = api.MapGroup("/devices");
 deviceApi.MapGet("", (DeviceCatalog devices) => ListDevices(devices.GetDevices()));
 deviceApi.MapPost("/discover", (DeviceCatalog devices) => ListDevices(devices.Discover()));
+deviceApi.MapPost("/network-printers/{action}", async (string action, HttpRequest request,
+    NetworkPrinterProvider printers, JsonElement body, CancellationToken token) =>
+{
+    if (!LocalSettingsRequest(request)) return Results.StatusCode(403);
+    if (!NetworkPrinterProvider.Supported) return Results.Text("unsupported", statusCode: 400);
+    if (action == "list") return Results.Json(printers.SavedAddresses());
+    if (action is not ("add" or "remove") || body.ValueKind != JsonValueKind.Object ||
+        !body.TryGetProperty("address", out var value) || value.ValueKind != JsonValueKind.String)
+        return Results.BadRequest();
+    var result = await printers.ConfigureAsync(value.GetString()!, action == "remove", token);
+    return Results.Text(result, statusCode: result is "ok" or "discoveryOnly" ? 200 : 400);
+});
 
 deviceApi.MapGet("/{deviceId}/capabilities", async (string deviceId, DeviceCatalog devices,
     WindowsQueuePaperSizes queueSizes, HttpContext ctx) =>
