@@ -28,7 +28,7 @@ if (state?.live) {
 
 `null` 或缺少字段表示未获知。`false` 表示明确的否定值，`0` 是有效读数。不要把无法获取状态解释成离线、缺纸或无故障。某个纸盒缺纸时，其他纸路仍可能可用。若设备只报告整机缺纸，请勿给每个纸盒都标上“无纸”。
 
-Windows 使用系统打印队列状态，macOS 使用 CUPS。对可定位的 IPP 设备还会查询打印机本体。`media-empty-report` 是提示，`media-jam-error` 是故障。若同一台扫描仪同时提供 WIA 和 eSCL，可选 eSCL 获取设备报告的进纸器状态。TWAIN、WIA 在空闲时可能只有 `catalog` 发现信息，执行中发生的驱动错误仍可从任务 `errorCode` 获取。
+系统队列在 Windows 上读取打印队列状态，在 macOS 上读取 CUPS 状态。对可定位的 IPP 设备还会查询打印机本体。源码新增的独立网络打印机直接查询 IPP 状态，不关联本机队列。`relatedDeviceId` 仅提示可能属于同一复合机，扫描状态和打印状态仍按各自的 ID 查询。`media-empty-report` 是提示，`media-jam-error` 是故障。若同一台扫描仪同时提供 WIA 和 eSCL，可选 eSCL 获取设备报告的进纸器状态。TWAIN、WIA 在空闲时可能只有 `catalog` 发现信息，执行中发生的驱动错误仍可从任务 `errorCode` 获取。
 
 C# 使用 `await client.GetDeviceStatusAsync(deviceId, cancellationToken)`。只轮询当前选中的设备。建议上一次请求结束后等待 3–5 秒再查；切换设备时取消旧请求或丢弃迟到的结果。查询设备状态不需要重新发现设备、重新加载纸型或提交试印任务。
 
@@ -75,6 +75,6 @@ C# 使用 `await client.GetPrintTrackingAsync(jobId, cancellationToken)`。状�
 
 - Windows 使用打印队列作业编号和提交时的文档标识核对。队列报告的页数是处理进度，无法确认实际出纸时保留 `unknown`，不把队列释放、删除或作业消失当作完成。
 - IPP 直印使用 `Print-Job` 返回的编号，随后通过 `Get-Job-Attributes` 查询同一份作业。只有设备报告纸张数时才显示对应数值。
-- macOS 使用 `lp` 返回的队列作业编号，通过本机 CUPS 查询。若本地服务不可达、作业名称被隐藏或编号已被复用，界面可能只能显示历史读数或无法跟踪。
+- macOS 系统队列使用 `lp` 返回的队列作业编号，通过本机 CUPS 查询。若本地服务不可达、作业名称被隐藏或编号已被复用，界面可能只能显示历史读数或无法跟踪。
 
 `Job.status` 仍描述 Agent 的提交过程。任务显示 `completed` 时，外部作业仍有可能处于 `processing`。跟踪信息应通过该接口单独查询，不能依赖任务 `revision` 推断设备已经完成。面计数、纸张计数均取决于来源，缺失时保留 `null`。双面、合版、多份或奇数页会改变纸张对应关系，禁止用已处理面数除以二推断续打位置。原卷套印卡纸后，应先核对最后一张正确输出的原卷和下一张待进纸的原卷，再决定如何处理余下批次。

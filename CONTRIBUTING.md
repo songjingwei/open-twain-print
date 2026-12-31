@@ -1,8 +1,8 @@
 # Contributing / 贡献指南
 
-Thanks for looking at OpenTwainPrint. This is a localhost scan/print agent for Windows x64 and macOS. Linux is out of scope.
+OpenTwainPrint supports physical scanners and printers on Windows x64 and Apple Silicon Macs. Linux builds support HTTP and mock devices for integration testing.
 
-欢迎贡献。本项目是本机扫描 / 打印 Agent，产品范围是 **Windows x64** 与 **macOS**（仅 Apple Silicon arm64）。**Linux 不在范围。**
+欢迎贡献。真机扫打支持 **Windows x64** 和 **macOS Apple Silicon（arm64）**。Linux x64 和 arm64 可用于 HTTP 和 Mock 联调。
 
 ## Before you open anything / 动手前
 
@@ -58,7 +58,7 @@ mise exec -- pnpm test:e2e
 - Do **not** commit secrets, `.p12` files, Apple/notarization passwords, `APPLE_APP_PASSWORD`, or raw API keys. CI uses GitHub Secrets.
 - Do **not** rewrite `LICENSE` unless the change is the point of the PR.
 - Fill `.github/PULL_REQUEST_TEMPLATE.md`.
-- **Shipping a user-visible version** is not a PR: push a `v*` tag (e.g. `v0.1.0`) so [Release](.github/workflows/release.yml) publishes GitHub Release assets. In-app “检查更新” only sees those Releases; without the tag the UI says there is no published package. Steps: [docs/building.md](docs/building.md#打-v-release应用内升级的前提).
+- Document new features under [Unreleased](CHANGELOG.md#unreleased). Agent releases use `v*` tags and include the web console. MyGo desktop updates use `desktop-v*` tags. See the [release guide](docs/building.md#打-v-release应用内升级的前提).
 
 对 **`main`** 开 PR。不要提交证书、密码、密钥。
 

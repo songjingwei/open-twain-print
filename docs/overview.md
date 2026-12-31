@@ -1,4 +1,4 @@
-# OpenTwainPrint 当前范围（给人看）
+# OpenTwainPrint 架构与支持范围
 
 本文描述当前实现。文档入口见 [README.md](README.md)。业务站点对接见 [business-integration.md](business-integration.md)。命令、安装与打包见仓库根 [README](../README.md) 和 [building.md](building.md)。
 
@@ -9,7 +9,7 @@
 - **HTTP** `/api/v1`：发现设备、提交/查询/取消任务、下载扫描页（权威状态）
 - **WebSocket** `/api/v1/events`：任务变更通知（不执行任务）
 - **内置控制台**：同源静态页 [http://127.0.0.1:19876/](http://127.0.0.1:19876/)，始终可用（无桌面时的 UI / 调试入口）
-- **MyGo 桌面壳**（可选）：独立进程 `desktop/OpenTwainPrint.Desktop`，用系统 WebView 打开 Agent 同源办公界面
+- **MyGo 桌面客户端**（可选）在独立进程中通过系统 WebView 打开 Agent 同源办公界面，原生窗口处理更新和 WebView 缺失提示。
 - **纯 TS SDK** `@open-twain-print/sdk`：给业务站点用，不含 Mock 调试接口
 
 默认只监听环回 `http://127.0.0.1:19876`。浏览器关控制台后，已提交任务仍由本机进程执行。本仓库原创代码为 Apache-2.0，第三方与 LGPL 替换见仓库根目录 `LICENSE`、`NOTICE`、`THIRD-PARTY-NOTICES.md`。
@@ -18,17 +18,15 @@
 
 ## 运行形态
 
-GUI 与 headless 是**同一 Agent** 的两种一等公民模式，不是两套扫打引擎。完整包带 `desktop/`；另打一份 **headless 包**（无 `desktop/`）给只要浏览器 / SDK 的机器。
+完整包和 Headless 共用扫描打印引擎。启动方式取决于安装包。
 
-| 形态 | 什么 | 不是什么 |
-| --- | --- | --- |
-| **Agent** | 环回 HTTP/WS + 任务引擎 | 不是系统服务 |
-| **完整包** | Windows setup/zip 与各平台 zip 含 `desktop/` | 不是必须开窗口才能扫打 |
-| **GUI** | Agent 拉起 MyGo 桌面壳（WebView） | 不是另一个扫打引擎 |
-| **Headless** | 不拉窗口：headless 包、`OTP_HEADLESS=1`、完整包向导勾选 / `-Headless` / `--headless`、无 `desktop/`、非交互、Linux 无 `DISPLAY` | ≠ Windows 服务 / Session 0；TWAIN/打印仍要用户交互会话 |
-| **浏览器控制台** | [http://127.0.0.1:19876/](http://127.0.0.1:19876/) 始终可用 | 不和桌面壳抢「主界面」 |
+| 安装方式 | 启动顺序 |
+| --- | --- |
+| Windows 完整包、含 `desktop/` 的目录版 | Agent 开始监听后，传递 `--agent-url` 和 `--parent-pid` 启动 MyGo。 |
+| macOS 拖拽版（v0.1.1 起） | MyGo 先检查本机服务，必要时将内置 Agent 部署到 `~/Library/Application Support/OpenTwainPrint/agent/` 并启动，服务就绪后打开办公界面。 |
+| Headless 包或直接以 `OTP_HEADLESS=1` 运行 Agent | 仅启动 Agent，浏览器和 SDK 都可连接。真机驱动仍需交互用户会话。 |
 
-关 GUI 窗口 **不** 停 Agent 任务。有 `desktop/` 时 Agent 用实际 loopback `--agent-url` 与 `--parent-pid` 拉起桌面进程。
+关窗或从托盘退出桌面进程后，已提交的作业由 Agent 继续处理。
 
 ## 平台
 
@@ -39,7 +37,11 @@ GUI 与 headless 是**同一 Agent** 的两种一等公民模式，不是两套�
 | Linux | 扫描后端抛 `PlatformNotSupportedException` | 无产品打印适配 | 可打 Agent+桌面 zip（仅 Mock / HTTP）；真机驱动非范围 |
 | 任意（含无硬件） | Mock：`mock-01` / `mock-scanner` / `mock-printer` | 同上 | 仅 Development / `OTP_MOCK=1`；安装包默认隐藏；不可当签收 |
 
-Windows 虚拟队列（`FILE:`、OneNote 等）`discoveryOnly: true`，只能看纸型，不能提交打印。打印 `completed` 表示已进入系统队列或 `lp` 成功，**不保证已经出纸**。
+### 网络打印（未发布）
+
+Windows 和 macOS 的 Agent 会并行查找系统队列与 Bonjour 发布的 IPP/IPPS 服务，合并手动保存的地址。直印前重新读取能力、核对设备标识并执行 `Validate-Job`。同一地址的 eSCL 和可直印设备一一对应时，通过 `relatedDeviceId` 关联，两者保留独立的 `deviceId`。详见[发现条件](faq.md#没有安装系统打印机能直接打印吗)和[接入说明](business-integration.md#局域网打印机直印未发布)。
+
+Windows 虚拟队列和不满足直印条件的网络设备可能标记为 `discoveryOnly: true`，不能提交作业。打印 `completed` 表示队列或设备已接受任务，**不保证已经出纸**。
 
 ## 访问控制
 
@@ -64,14 +66,18 @@ HTTPS 业务站通常需要本机 Agent 也开 HTTPS（混合内容）。证书�
 
 | 路径 | 职责 |
 | --- | --- |
-| `src/OpenTwainPrint.Agent` | HTTP/WS 入口、中间件、控制台静态资源、Windows 桌面壳 |
+| `src/OpenTwainPrint.Agent` | HTTP/WS 入口、中间件、控制台静态资源、目录版桌面进程启动 |
+| `src/desktop` | MyGo 客户端、托盘、桌面更新及 macOS 拖拽版 Agent 部署 |
+| `src/OpenTwainPrint.Client` | .NET HTTP/WS 客户端 |
 | `src/OpenTwainPrint.Core` | 任务引擎、SQLite、Win/Mac/Mock 适配器 |
 | `packages/sdk` | 对外 TS SDK |
 | `apps/console` | SolidJS 控制台（构建进 Agent `wwwroot`） |
 | `tests/` | Core 单测与 Playwright e2e |
-| `tools/` | Win/Mac 打包与登录自启 |
+| `tools/` | 三平台打包、发行清单、安装检查和登录自启 |
 | `docs/example/` | 业务站最小示例 |
 
 ## 发布与验收缺口
 
-工程上已有 Windows / macOS 打包、登录自启、CI、`Release` 工作流与应用内检查更新。仓库 **尚未打 `v*` 标签**；没有 GitHub Release 时「检查更新」只会提示还没有正式发行包。发版记得推 `v*`，见 [building.md](building.md#打-v-release应用内升级的前提)。设计 P0（Win10 x64 真机：清洁安装、ADF、套印公差、休眠、卡纸）仍须现场记录，Mock 与 CI 不能签收。P1 托盘 / Windows 桌面壳（关窗口藏托盘、托盘退出才停进程）**进行中**；日志导出、容量告警仍未做。macOS 原生窗口未做（Agent 仍提供浏览器控制台）。
+[v0.1.1](https://github.com/songjingwei/open-twain-print/releases/tag/v0.1.1) 已发布，包含签名并公证的 Apple Silicon 拖拽安装包。Agent 和 Desktop 使用独立的[发行与更新流程](building.md#桌面客户端独立更新)。
+
+网络直印已通过模拟 IPP 服务测试，真实机型的发现、纸盒映射、双面和出纸仍待验证。Win10 x64 学校现场还需记录清洁安装、ADF、套印公差、休眠与卡纸恢复结果。

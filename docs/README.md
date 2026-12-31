@@ -3,13 +3,15 @@
 OpenTwainPrint 是本机扫描 / 打印 Agent（环回 HTTP + WebSocket）和给教育业务站用的 TypeScript SDK。可以当普通扫打客户端，也可以让教育 Web 把现有复合机做成批阅一体机（扫原卷、痕迹 PDF 套印）。  
 先按角色选一篇；**当前实现以 overview 与仓库根 README 为准**，不要把早期评审稿当产品承诺。
 
-仓库尚未打 `v*` 标签。Windows 用户用 `OpenTwainPrint-win-x64-setup.exe`（或更小的 `*-headless-setup.exe`）；其它平台用 zip / `*-headless.zip`。应用内「检查更新」要求已发 GitHub Release：推 `v*` 标签，步骤见 [building.md · 打 `v*` Release](building.md#打-v-release应用内升级的前提)。开发者从源码跑见 [building.md](building.md)。
+[下载正式版](https://github.com/songjingwei/open-twain-print/releases/latest) · [发行记录与未发布功能](../CHANGELOG.md) · [从源码运行](building.md)
+
+v0.1.1 支持 macOS 拖拽安装。局域网打印机自动发现和「添加打印机」属于未发布的源码功能，使用 v0.1.1 时请先添加系统打印队列。
 
 ## 先读哪篇
 
 ### 用户（装 Agent、开控制台）
 
-1. [仓库 README · 安装](../README.md#安装) — Windows 双击 setup.exe；macOS 解压 zip 后自启（默认 GUI，headless 不拉窗口）、打开控制台
+1. [仓库 README · 安装](../README.md#安装) — Windows 运行安装程序，macOS 将 DMG 中的应用拖入「应用程序」，只用浏览器或 SDK 可选 Headless
 2. [overview.md](overview.md) — 做什么 / 不做什么、平台、运行形态（GUI / headless）、任务语义
 3. [faq.md](faq.md) — 环回、出纸、`unknown`、GUI vs headless、Linux、Mock、HTTPS
 4. [试卷二次套印精度与偏移标定](overprint-calibration.md) — 配合 [A4 校准页](calibration-a4.pdf) 测量偏差、计算补偿、验证原卷回印
@@ -43,7 +45,7 @@ SDK 包：`@open-twain-print/sdk`。Agent Skill：[skills/open-twain-print/SKILL
 | [SECURITY.md](../SECURITY.md) | 漏洞私下报告；环回不是多用户边界 |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | 如何提 PR |
 | [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md) | 行为准则 |
-| [CHANGELOG.md](../CHANGELOG.md) | 未发版变更（尚无 `v*`） |
+| [CHANGELOG.md](../CHANGELOG.md) | 发行历史与未发布变更 |
 
 ## 全目录
 

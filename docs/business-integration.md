@@ -47,6 +47,14 @@ export async function connect(show: (message: string) => void) {
 
 Windows 扫描仪的 `protocol` 可为 `twain`、`wia` 或 `escl`，同一台设备可能按协议分别列出；请始终使用返回的 `deviceId`，不要用 IP、驱动名或硬件编号代替。Windows 非虚拟打印队列默认开放 PDF 静默打印，支持查询并选择驱动纸盒（`paperTrays`）。Windows 打印 PDF 限制为不超过 10 MiB、1–50 页。`scaling: "none"` 要求每页与所选竖向 `mediaSize` 在两轴上均相差不超过 0.5 mm。`fit` 将每页等比居中到纸张，边缘仍可能受不可打印区域影响。Windows 300 DPI 渲染的纸型上限为宽 450 mm、高 600 mm，驱动未应用请求尺寸时会在送印前返回 `device.capabilityMismatch`。进入 Windows 打印队列后请在系统队列管理作业，`completed` 表示系统已接收，仍需核对实际出纸。
 
+#### 局域网打印机直印（未发布）
+
+Windows 与 macOS 的 `client.discover()` 同时返回系统队列和通过 IPP 验证的网络设备。v0.1.1 尚无独立的网络发现入口。手动添加地址在本机办公界面完成，SDK 提交作业只使用 `deviceId`。不要把用户提供的 URL 填入纸盒或设备 ID。
+
+- 设备可选字段 `relatedDeviceId` 指向同一地址上唯一匹配的 eSCL 或 IPP 设备。可用它提供切换入口，切换后重新查询目标的能力并由用户确认。不能跨设备复用纸盒、扫描参数或校准记录。
+- 直印使用 `printOptions.mediaSizes`、`paperTrays`、`duplexEdges` 等实际返回值。当前只支持 `scaling: "none"` 和 `offsetMm: { x: 0, y: 0 }`。自动纸盒使用 `auto`。需毫米偏移或驱动控制时请选择已校准的系统队列。
+- 直印绕过系统队列。普通 IPP 传输未加密，IPPS 校验证书。设备无法直印时可能标为 `discoveryOnly`，无法读取 IPP 属性时可能不在列表中。[地址格式、设备条件与排查](faq.md#没有安装系统打印机能直接打印吗)
+
 #### 自动选纸与独立纸盒
 
 用 `paperTrays` 的原始值提交。驱动报告自动选纸时只列一个自动项，未报告时 `default` 表示跟随驱动设置。手动送纸是独立纸路。旧版保存的 `default` 预设若无法匹配，请重新选择纸盒并保存，原有偏移不会自动转给另一条纸路。
@@ -206,7 +214,7 @@ Web 控制台和桌面端的预设只填入参数，用户仍需点击开始按�
 
 #### 只读队列与兼容性
 
-过滤 `d.discoveryOnly` 后，用户选择只读队列时可按需调用 `client.capabilities(d.deviceId)` 展示 `printPaperSizes`（优先按 `printPaperSizes.sources` 分组），不要因为存在纸型就开放提交。对于绑定了 IPP/IPPS URI 或可通过 WSD 端口 UUID 定位局域网地址的队列，Agent 会只读查询 IPP `Get-Printer-Attributes`。
+对于 `d.discoveryOnly === true` 的只读设备，可按需调用 `client.capabilities(d.deviceId)` 展示 `printPaperSizes`（优先按 `printPaperSizes.sources` 分组），不要因为存在纸型就开放提交。对于绑定了 IPP/IPPS URI 或可通过 WSD 端口 UUID 定位局域网地址的队列，Agent 会只读查询 IPP `Get-Printer-Attributes`。
 
 按业务操作调用 `client.scan(options)` 或 `client.print(pdf, options)`。每次提交均带 `Idempotency-Key`；同一操作确需重试时请显式传入同一个键 `scan(options, key)` / `print(pdf, options, key)` 并保持参数和文件完全一致。响应丢失时先调用 `jobs(kind)` / `job(kind, jobId)` 核对状态，结果未知时切勿盲目重印。事件仅作变更通知，初连、恢复或漏事件时以 `jobs(kind)`、`job(kind, jobId)`、`pages(jobId)` 为准，使用 `page(jobId, pageId)` 下载扫描页 Blob。
 

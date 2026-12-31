@@ -3,10 +3,15 @@
 All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
-once a `v*` GitHub Release exists. Until then, treat `main` as unreleased.
+and release versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+### Added
+
+- Windows 和 macOS 启动及刷新时通过 Bonjour / mDNS 发现局域网 IPP、IPPS 打印机，保留系统队列。「打印 → 添加打印机」支持验证、保存和移除本机配置的私网地址。
+- 支持 PDF 直印的网络设备可按报告的纸型、纸盒、双面和颜色能力提交作业。发送前复核设备身份及 `Validate-Job`，未通过时不发送 PDF。直印暂不支持毫米偏移校准。
+- 同一地址的 eSCL 和 IPP 设备能一一对应时，设备列表返回可选字段 `relatedDeviceId`，办公界面可在扫描与打印之间切换。macOS 应用增加本地网络用途说明及 Bonjour 服务声明。
 
 ## [0.1.1]
 

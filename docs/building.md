@@ -1,6 +1,6 @@
 # 从源码构建与打包
 
-给改 Agent / SDK / 控制台的人。用户装 Windows 安装包 / 其它平台 zip、开控制台请看 [仓库 README](../README.md#安装用户)。范围与任务语义看 [overview.md](overview.md)。
+本文面向 Agent、SDK、控制台和桌面客户端开发者。安装方式见[仓库 README](../README.md#安装)，平台范围与任务语义见[项目概览](overview.md)。
 
 ## 工具链
 
@@ -9,7 +9,7 @@
 | Node.js | **22**（CI `setup-node` 的 `node-version: 22`） | 未写入 `mise.toml`；本机请自行装 22+ |
 | pnpm | **10.28.2** | `mise.toml`、`package.json` 的 `packageManager` |
 | .NET SDK | **10.0.405**（`rollForward: disable`） | `mise.toml`、`global.json` |
-| Go | **1.27.5** | `mise.toml`、`src/desktop/go.mod`（编桌面壳） |
+| Go | **1.27.5** | `mise.toml` 固定开发版本。`src/desktop/go.mod` 要求 1.27.3 或更高，并固定 MyGo CLI 版本。 |
 
 推荐用 [mise](https://mise.jdx.dev/)：
 
@@ -118,23 +118,16 @@ mise exec -- pnpm package:mac          # Apple Silicon (arm64)
 
 ## 打 `v*` Release（应用内升级的前提）
 
-本机「检查 Agent 更新」**只读 GitHub Releases**，不读 `main`、CI artifact 或本机 `artifacts/`。没有 `v*` 标签且没有挂上资产的 Release 时，界面会显示「还没有正式发行包」——这不是 bug。**发版前请勿忘打这个标签**，否则装好的客户端永远检不到更新。
+「检查 Agent 更新」读取 [GitHub Releases](https://github.com/songjingwei/open-twain-print/releases) 中已发布的 `v*` 版本。提交到 `main`、上传 Actions 测试包或在本机打包都不会触发用户升级。
 
 1. CHANGELOG 里写清这一版要公布的变更。
-2. 在 `main` 打 **semver 标签**，必须是 `v*`（例如 `v0.1.0`；预发行 `v0.1.0-rc.1`）并 **push 该标签**：
-   ```bash
-   git tag v0.1.0
-   git push origin v0.1.0
-   ```
-   手动运行 **Release** 时填写已存在的标签，例如 `v0.1.0`。工作流检出该标签的代码，仅创建新发行版。带预发布后缀的标签会标为预发布。
+2. 从 `main` 上已验证的提交创建新的 `v主版本.次版本.修订号` 标签并推送。先用 `git tag --list 'v*'` 检查已有版本，避免复用。手动运行 **Release** 时填写已存在且尚未发布的标签。工作流检出对应提交，带 `-rc.1` 等后缀的标签会标为预发布。
 3. 等工作流将以下产物上传到 **GitHub Release**。
    - Windows x64 提供完整和 Headless 两个 EXE 安装程序。
    - macOS arm64 提供完整 DMG 和两个版本的 ZIP。完整 DMG 由 MyGo 生成，用户将 `OpenTwainPrint.app` 拖入 Applications 即可。CI 会挂载映像、验证应用入口并在独立端口测试内置服务。拖拽版升级 Agent 时验证新版 DMG 中的应用签名、团队和版本，再把服务解压到用户目录。旧版安装和 Headless 继续使用 ZIP。
    - Linux x64 和 arm64 各提供一个完整版 ZIP，仅用于 HTTP 和 Mock 联调。其他格式可从 CI 的 Artifacts 下载。
    - **`SHA256SUMS.txt`**（必需；应用下载后按此校验，没有哈希不装）
 4. 发布时工作流把 `OTP_APP_VERSION` 写进 Agent 程序集。桌面版本来自 `src/desktop/mygo.json`。客户端只对应 **同一平台 + 同一 full/headless** 的资产。预发行默认不计入检查；本机 `OTP_UPDATE_PRERELEASE=1` 才包含预发行。
-
-当前仓库还没有 `v*` 标签。打了第一个 Release 之后，已装客户端的「检查更新」才能找到包。
 
 ## 登录自启脚本
 
@@ -151,7 +144,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install-autostart.ps1 -Hea
 
 卸载：`uninstall-autostart.ps1`（可选 `-RemoveFiles` / `-RemoveData`）。
 
-**macOS**（默认装到 `~/Applications/OpenTwainPrint`，日志 `~/Library/Logs/OpenTwainPrint/`）：
+**macOS 拖拽版**在菜单栏选择「登录时打开」。以下脚本用于 **ZIP 版**，默认安装到 `~/Applications/OpenTwainPrint`，日志位于 `~/Library/Logs/OpenTwainPrint/`。
 
 ```bash
 bash ./install-autostart-mac.sh
@@ -174,6 +167,7 @@ macOS **日志**在 `~/Library/Logs/OpenTwainPrint/`，不是数据目录。终�
 - [CI](../.github/workflows/ci.yml) 在推送到 `main`、向 `main` 提交 PR 或手动运行时执行。四个目标分别测试并打包，校验 ZIP 内容，在 Actions 运行页面保留 14 天。常规 CI 不读取签名私钥。
 - [Release](../.github/workflows/release.yml) 在 Agent 标签或手动触发时复用 CI，按 [发布文件清单](../tools/release-assets.txt) 上传 7 个包和 `SHA256SUMS.txt`。签名证书可选。首次发行前应配置桌面更新公钥。
 - [Desktop updates](../.github/workflows/desktop-release.yml) 单独发布桌面签名更新，必须配置下文的 MyGo 公私钥。
+- [macOS Signing Verification](../.github/workflows/mac-signing.yml) 可从 `main` 手动触发签名、公证和 Gatekeeper 验证，仅上传测试包。
 
 CI 用 Node **22** + `global.json` 里的 SDK。前端 `pnpm install --frozen-lockfile`。
 
@@ -212,7 +206,7 @@ macOS job 只认这些 **GitHub Actions secret 名**（仓库 Settings → Secre
 
 ## 桌面客户端独立更新
 
-首次安装仍使用完整包。Agent 启动桌面进程，传入环回 URL 和父进程 PID。MyGo 仅管理 `desktop/` 中的应用和资源。退出或更新桌面进程不停止 Agent，重启桌面前请保存尚未提交的操作。扫描、打印、PDF 预览等 SolidJS 页面由 Agent 的 `wwwroot` 提供，随 Agent 发版。独立发布应保持 `--agent-url`、`--parent-pid` 和 `/api/v1` 向后兼容。
+目录版由 Agent 启动 MyGo，传入环回 URL 和父进程 PID。macOS 拖拽版由 MyGo 启动或复用 Agent，服务程序独立存放在 `~/Library/Application Support/OpenTwainPrint/agent/<版本>/`。桌面升级不停止 Agent，重启桌面前请保存尚未提交的操作。扫描、打印、PDF 预览等 SolidJS 页面由 Agent 的 `wwwroot` 提供，随 Agent 发版。独立发布应保持 `--agent-url`、`--parent-pid` 和 `/api/v1` 向后兼容。
 
 1. 在 `src/desktop` 运行 `go tool mygo keygen`，将私钥备份在仓库外。把 `mygo-update.pub` 内容设置为 GitHub Actions 仓库变量 `MYGO_UPDATER_PUBLIC_KEY`，把 `mygo-update.key` 内容设置为同名体系的 Secret `MYGO_UPDATER_PRIVATE_KEY`。签名密钥与平台代码签名证书独立。
 2. **首次完整包发布前配置公钥**。本地打包可通过同名环境变量传入公钥。没有公钥仍可开发和打包，MyGo 不会自更新，需手动安装含公钥的完整包。已有 `.mygo-files` 的客户端在应用内 Agent 升级时会保留，完整包手动重装可替换它。

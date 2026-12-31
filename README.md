@@ -17,6 +17,10 @@
 
 只监听 `http://127.0.0.1:19876`，不对外网口。任务由 HTTP 提交与查询，WebSocket 只推变更。关掉窗口或浏览器后，已提交任务仍由本机进程继续跑。
 
+**下载 [v0.1.1 正式版](https://github.com/songjingwei/open-twain-print/releases/tag/v0.1.1)**　[Windows x64 安装包](https://github.com/songjingwei/open-twain-print/releases/download/v0.1.1/OpenTwainPrint-win-x64-setup.exe) · [Mac Apple Silicon 磁盘映像](https://github.com/songjingwei/open-twain-print/releases/download/v0.1.1/OpenTwainPrint-osx-arm64.dmg)
+
+> **源码新增，尚未发布**　Windows 和 macOS 已加入 Bonjour 网络打印机发现、手动添加 IP 和 PDF 直印。v0.1.1 用户请先把打印机添加到系统，再回到「打印」点「刷新」。
+
 ## 能用在哪
 
 **日常扫打客户端。** 装上就能选本机 / 网络扫描仪和打印机，预览扫描页，把 PDF 或图片打出去。桌面窗口和浏览器控制台都有，用法接近市面上常见的扫描打印软件，不依赖教育业务站。
@@ -29,20 +33,24 @@
 | **macOS Apple Silicon（arm64）** | eSCL | CUPS `lp` |
 | 无硬件 / 开发 | 内置 Mock | 内置 Mock |
 
-Linux 可打包 Agent + 桌面，只有 Mock 与 HTTP，没有真机驱动。
+Linux x64 和 arm64 提供 ZIP，仅供 HTTP 和 Mock 联调，不支持真实设备扫打。
+
+## 客户端预览
+
+以下截图来自当前源码的办公界面，使用模拟复合机演示扫描、打印和任务跟踪。图中的「添加打印机」入口尚未包含在 v0.1.1 中。
 
 <p align="center">
-  <img src="docs/img/scan.png" alt="扫描预览" width="720">
+  <img src="docs/img/scan.png" alt="扫描预览，左侧显示三页练习题的缩略图，右侧设置进纸方式和分辨率" width="860">
 </p>
 <p align="center"><em>扫描：选设备、预览页、导出 JPG / PNG / PDF</em></p>
 
 <p align="center">
-  <img src="docs/img/print.png" alt="打印预览" width="720">
+  <img src="docs/img/print.png" alt="三页 PDF 的打印预览与纸张、纸盒、双面设置" width="860">
 </p>
 <p align="center"><em>打印：PDF / 图片预览、份数、双面、纸盒与缩放</em></p>
 
 <p align="center">
-  <img src="docs/img/jobs.png" alt="任务记录" width="720">
+  <img src="docs/img/jobs.png" alt="任务记录显示已完成的扫描和模拟打印的出纸跟踪详情" width="860">
 </p>
 <p align="center"><em>任务记录：本机扫描 / 打印进度</em></p>
 
@@ -54,12 +62,13 @@ Agent 是同一套。教室用桌面窗口请装**完整包**；机房 / 业务�
 
 | | 完整包 | Headless 包 |
 | --- | --- | --- |
-| Windows | `OpenTwainPrint-win-x64-setup.exe` | `OpenTwainPrint-win-x64-headless-setup.exe` |
-| 窗口 | 有 `desktop/` 时拉起 MyGo 桌面壳（系统 WebView） | 没有桌面文件，不拉窗口 |
-| 浏览器 | 始终 [http://127.0.0.1:19876/](http://127.0.0.1:19876/) | 同样 |
-| 完整包上不开窗 | 向导勾选「不打开桌面窗口」，或 `-Headless` / `OTP_HEADLESS=1` | 不需要 |
+| Windows x64 | `OpenTwainPrint-win-x64-setup.exe` | `OpenTwainPrint-win-x64-headless-setup.exe` |
+| macOS Apple Silicon | `OpenTwainPrint-osx-arm64.dmg` | `OpenTwainPrint-osx-arm64-headless.zip` |
+| 使用方式 | 桌面窗口、浏览器、SDK | 浏览器、SDK |
 
 **关窗口 ≠ 停 Agent。** 浏览器也可打开同源办公界面：[http://127.0.0.1:19876/](http://127.0.0.1:19876/)。
+
+正式包见 [GitHub Releases](https://github.com/songjingwei/open-twain-print/releases/latest)，下载后可用同页的 `SHA256SUMS.txt` 校验文件。Windows 便携 ZIP、macOS Headless DMG 和 Linux 其他格式可从 [CI 构建产物](https://github.com/songjingwei/open-twain-print/actions/workflows/ci.yml) 下载。
 
 ### Windows
 
@@ -82,10 +91,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install-autostart.ps1
 
 卸载：`uninstall-autostart.ps1`（可选 `-RemoveFiles` / `-RemoveData`）。
 
-正式安装包从 [Releases](https://github.com/songjingwei/open-twain-print/releases) 的 `v*` 版本下载。测试包可从 [CI](https://github.com/songjingwei/open-twain-print/actions/workflows/ci.yml) 成功运行页面的 Artifacts 下载。Linux x64 和 arm64 正式版各提供一个完整 ZIP，仅用于 HTTP 和 Mock 联调。Windows 便携 ZIP、macOS Headless DMG 和 Linux 其他格式可从 CI 下载。
-
-**桌面客户端和 Agent 分开更新。** 托盘「检查桌面客户端更新…」通过 MyGo 更新窗口、托盘和原生功能，需要安装时已嵌入更新公钥。办公界面的「检查 Agent 更新」升级扫打引擎、API 和网页资源。Headless 只使用 Agent 更新。两个入口都从 GitHub Releases 获取正式版本，详见[构建和更新](docs/building.md#桌面客户端独立更新)。
-
 ### macOS
 
 仅支持 Apple Silicon（arm64）。从 v0.1.1 起，打开完整版 DMG，把 `OpenTwainPrint.app` 拖入 `Applications`，弹出磁盘映像后从「应用程序」打开。首次启动会把内置服务部署到 `~/Library/Application Support/OpenTwainPrint/agent/`。菜单栏可设置「登录时打开」。关闭窗口或退出桌面后，已启动的 Agent 仍可处理任务。
@@ -99,14 +104,28 @@ bash ./install-autostart-mac.sh
 
 ZIP 版卸载：`uninstall-autostart-mac.sh`（可选 `--remove-files` / `--remove-data`）。日志在 `~/Library/Logs/OpenTwainPrint/`。
 
-### 办公界面（简短）
+### 网络打印机（未发布）
 
-- Windows / macOS 可自动发现局域网 IPP 打印机，也可以在「打印 → 添加打印机」输入私网 IP。支持 PDF 直印的设备无需先加到系统，详见[网络打印说明](docs/faq.md#没有安装系统打印机能直接打印吗)。
+1. 让电脑与打印机接入同一局域网，在「打印」中点「刷新」。macOS 提示访问本地网络时请选择允许。
+2. 如果没有发现设备，点「添加打印机」，输入私网 IP 或 IPP/IPPS 地址，再点「验证并添加」。
+3. 在设备列表手动选择目标。支持 PDF 直印且通过能力检查的设备可以绕过系统队列。普通 IPP 不加密。需要驱动、计费、安全打印或偏移校准时，请选择系统队列。
+
+<p align="center">
+  <img src="docs/img/network.png" alt="添加网络打印机，在 IP 地址或 IPP 地址框中输入示例地址 192.168.1.20" width="540">
+</p>
+
+同一地址只有一台可直印设备和一台 eSCL 扫描仪时，可用「用同一设备扫描 / 打印」切换。[支持条件与排查](docs/faq.md#没有安装系统打印机能直接打印吗)
+
+### 版本更新
+
+办公界面的「检查 Agent 更新」负责扫打引擎、API 和网页。托盘「检查桌面客户端更新…」负责 MyGo 窗口、托盘等原生功能，需要安装包内置更新公钥。Headless 只使用 Agent 更新。[更新方式与限制](docs/faq.md#能自动升级吗)
+
+### 办公界面
 - 设备请手选。列表里标「模拟」的只联调，不会走扫描头也不会出纸。
 - 纸张就位后再开始。仅查看的队列不能提交。
 - 桌面和浏览器的办公界面都支持 PDF、JPG、PNG，可调整文件顺序、页码范围和版式后预览。一次最多 20 个文件、共 50 页，单文件和最终 PDF 各限 10 MB。原卷套印使用单份批阅痕迹 PDF。
 - 展开「扫描预设」或「打印预设」，点击一项即可填入常用设置。确认参数后再开始作业。自己的设置可用「保存当前设置」命名保存，红笔套印预设在「原卷套印」中。
-- `completed` 表示系统已接收作业，**不保证已经出纸**。
+- 打印任务的 `completed` 表示系统队列或打印机已接收作业，**不保证已经出纸**。结果未知时请先核对设备，避免重复打印。
 
 界面细节、套印校准、数据目录见 [FAQ](docs/faq.md) 与 [套印标定](docs/overprint-calibration.md)。
 
@@ -120,33 +139,23 @@ import { createClient } from "@open-twain-print/sdk";
 const client = createClient({ baseUrl: "http://127.0.0.1:19876" });
 
 const devices = await client.discover();
-const scanner = devices.find((d) => d.canScan && !d.discoveryOnly);
-const caps = await client.capabilities(scanner.deviceId);
+const printers = devices.filter(d => d.canPrint && !d.discoveryOnly && !d.mock);
+console.table(printers.map(({ deviceId, name, protocol }) => ({ deviceId, name, protocol })));
 
-const stop = client.watch(
-  (event) => console.log("event:", event),
-  (state) => console.log("ws:", state),
-);
-
-const scan = await client.scan({
-  deviceId: scanner.deviceId,
-  dpi: caps.dpi[0] ?? 300,
-  colorMode: "grayscale",
-  paperSource: caps.paperSources[0] ?? "feeder",
-  pageSize: "A4",
-});
-
-const print = await client.print(pdfBlob, {
-  deviceId: printer.deviceId,
-  mediaSize: { widthMm: 210, heightMm: 297 },
-  scaling: "none",
-  offsetMm: { x: 0, y: 0 },
-  copies: 1,
-  duplex: false,
-  color: true,
-});
-
-stop();
+// 用户选好打印机和纸盒、确认出纸后，再用同一业务操作的幂等键调用。
+async function printA4(deviceId: string, paperTray: string, pdf: Blob, key: string) {
+  if (!printers.some(d => d.deviceId === deviceId)) throw new Error("请重新选择打印机");
+  const caps = await client.capabilities(deviceId);
+  const opts = caps.printOptions;
+  const mediaSize = opts?.mediaSizes.find(s => s.widthMm === 210 && s.heightMm === 297);
+  if (!opts || !mediaSize || !caps.paperTrays?.includes(paperTray) ||
+      !opts.scalingModes.includes("none") || !opts.duplex.includes(false) ||
+      !opts.color.includes(false)) throw new Error("请核对纸盒和 A4 黑白单面打印能力");
+  return client.print(pdf, {
+    deviceId, paperTray, mediaSize, scaling: "none", offsetMm: { x: 0, y: 0 },
+    copies: 1, duplex: false, color: false,
+  }, key);
+}
 ```
 
 也可把 Agent Skill 装进业务仓库：
@@ -155,11 +164,11 @@ stop();
 npx skills add songjingwei/open-twain-print --skill open-twain-print
 ```
 
-HTTP 基路径 `/api/v1`，仅环回。完整路由见 [overview.md](docs/overview.md)。常用：健康检查、设备发现与能力、扫描/打印任务、扫描页下载、`WS /api/v1/events`。
+HTTP 基路径 `/api/v1`，仅环回。接口用法见 [业务接入](docs/business-integration.md)。常用：健康检查、设备发现与能力、扫描/打印任务、扫描页下载、`WS /api/v1/events`。
 
 ## 开发者
 
-需要 Node.js 22+（仓库用 mise 钉 `pnpm 10.28.2`）和 `.NET SDK 10.0.405`。完整构建、打包、e2e、CI Secrets 名称见 [building.md](docs/building.md)。
+需要 Node.js 22、pnpm 10.28.2 和 .NET SDK 10.0.405。构建桌面客户端还需要 Go（`mise.toml` 固定为 1.27.5）。完整构建、打包、e2e、CI Secrets 名称见 [building.md](docs/building.md)。
 
 ```bash
 mise exec -- pnpm install
@@ -197,7 +206,7 @@ mise exec -- pnpm package:linux       # 仅 Agent + 桌面，无真机驱动
 | [overprint-calibration.md](docs/overprint-calibration.md) | 套印偏差与 [A4 校准页](docs/calibration-a4.pdf) |
 | [SECURITY.md](SECURITY.md) | 漏洞私下报告 |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 如何提 PR |
-| [CHANGELOG.md](CHANGELOG.md) | 未发版变更 |
+| [CHANGELOG.md](CHANGELOG.md) | 发行记录和未发布变更 |
 
 ## 许可
 

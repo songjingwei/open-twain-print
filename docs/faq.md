@@ -10,7 +10,9 @@
 
 ## 没有安装系统打印机，能直接打印吗？
 
-Windows x64 和 macOS Apple Silicon 会在启动及刷新时通过 Bonjour / mDNS 查找 `_ipp._tcp` 和 `_ipps._tcp` 服务，同时保留系统打印队列。设备需要在同一局域网内并允许 IPP。macOS 如有提示，请允许访问本地网络。访客 Wi-Fi 隔离、跨网段或禁用组播时，自动发现可能找不到打印机。
+**v0.1.1 用户**请先在系统中添加打印机。Mac 上进入「系统设置 → 打印机与扫描仪」，添加后回到「打印」点「刷新」。「连接正常」只表示界面能连接本机 Agent。
+
+**以下功能尚未发布。** Windows x64 和 macOS Apple Silicon 会在启动及刷新时通过 Bonjour / mDNS 查找 `_ipp._tcp` 和 `_ipps._tcp` 服务，同时保留系统打印队列。设备需要在同一局域网内并允许 IPP。macOS 如有提示，请允许访问本地网络。访客 Wi-Fi 隔离、跨网段或禁用组播时，自动发现可能找不到打印机。
 
 在「打印」中点「添加打印机」，输入 `192.168.1.20`（默认 `ipp://192.168.1.20:631/ipp/print`）或实际的 IPP / IPPS 地址。仅允许其他设备的私网 IPv4、IPv6 ULA 地址和端口 631，IPPS 还支持 443。IPPS 需要受信任且匹配 IP 地址的证书。普通 IPP 不加密，请核对设备并只在可信网络上使用。通过验证的地址保存在本机数据目录的 `network-printers.txt`，最多 16 个。移除已保存的地址不影响 Bonjour 自动发现。
 
@@ -18,7 +20,7 @@ Windows x64 和 macOS Apple Silicon 会在启动及刷新时通过 Bonjour / mDN
 
 ## 打印任务已经 `completed`，为什么打印机还没出纸？
 
-`completed` 只表示作业已进入 **Windows 系统队列** 或 macOS 上 **`lp` 成功**。不保证走纸、碳粉、纸盒对、或已经落到托盘。套印仍要人核对纸面。Windows 进队列之后，取消/暂停走系统打印队列，不走 Agent 的 `DELETE`。
+`completed` 表示 Windows 队列、macOS CUPS 或直连 IPP 打印机已接受作业。不保证走纸、碳粉、纸盒对、或已经落到托盘。套印仍要人核对纸面。Windows 进队列之后，取消/暂停走系统打印队列，不走 Agent 的 `DELETE`。
 
 ## 任务变成 `unknown` 了，业务站可以自动再打一份吗？
 
@@ -66,7 +68,7 @@ HTTPS 页面默认不能打 `http://127.0.0.1`。通常要让本机 Agent 也提
 
 ## 关掉 Windows 窗口，任务会停吗？
 
-**不会。** 关 GUI 窗口 ≠ 停 Agent。这和 headless（安装时就不拉窗口）不是一回事：一个是关壳，一个是根本不开壳。浏览器 <http://127.0.0.1:19876/> 始终可用。要停任务需结束 Agent 进程（若已有托盘：托盘「退出」才会停，不是点窗口关闭）。
+**不会。** 有托盘时关窗会隐藏界面，托盘「退出」只关闭桌面进程。Agent 继续处理已提交的任务，可在浏览器打开 <http://127.0.0.1:19876/> 查看或请求取消。已经交给系统或设备的作业还需检查相应队列。
 
 ## 这套系统做 OCR、批阅、对卷吗？
 
@@ -85,20 +87,20 @@ HTTPS 页面默认不能打 `http://127.0.0.1`。通常要让本机 Agent 也提
 默认数据目录由 .NET `SpecialFolder.LocalApplicationData` 决定，可用 `OTP_DATA_DIR` 覆盖：
 
 - Windows：`%LOCALAPPDATA%\OpenTwainPrint`
-- macOS：`$HOME/.local/share/OpenTwainPrint`（设了 `XDG_DATA_HOME` 则用该目录）。卸载脚本 `--remove-data` 回退同一路径。macOS **进程日志**在 `~/Library/Logs/OpenTwainPrint/`，不要和数据目录搞混。
+- macOS 任务数据默认在 `$HOME/.local/share/OpenTwainPrint`，设置了 `XDG_DATA_HOME` 时使用其下的 `OpenTwainPrint`。拖拽版的 Agent 程序文件在 `~/Library/Application Support/OpenTwainPrint/agent/`。使用 ZIP 登录脚本时，进程日志位于 `~/Library/Logs/OpenTwainPrint/`。
 
 终态任务默认留 7 天（`OTP_RETENTION_DAYS`，`0` 关闭）。扫描页和上传的 PDF 当敏感材料，不要写进日志或埋点。
 
-## 还没有 GitHub Release？
+## Mac 提示无法验证 Install.command，怎么办？
 
-对。工程上有打包和 Release 工作流，仓库 **尚未打 `v*` 标签**。Windows 用户用打出的 `OpenTwainPrint-win-x64-setup.exe`（无 Authenticode 证书时未签名），其它平台用 zip，或等第一次正式发版。安全问题针对当前 `main`，私下走 [SECURITY.md](../SECURITY.md)。
+v0.1.0 完整版使用独立安装脚本。请从 [GitHub Releases](https://github.com/songjingwei/open-twain-print/releases/latest) 下载 v0.1.1 或更新的完整版 DMG，将 `OpenTwainPrint.app` 拖入「应用程序」，弹出映像后再启动。无需放宽系统安全设置。
 
 ## 能自动升级吗？
 
-可以，但依赖 **GitHub Releases 已发布**：办公客户端或浏览器控制台会检查同一平台、同一完整/无窗口包的安装包或 zip，下载后用 `SHA256SUMS.txt` 校验，再覆盖安装。
+办公界面的「检查 Agent 更新」读取 GitHub Releases 的 `v*` 版本，按平台和安装方式下载对应文件，用 `SHA256SUMS.txt` 校验。托盘的「检查桌面客户端更新…」单独使用 MyGo 的 `desktop-v*` 签名更新。网络打印和办公页面随 Agent 升级。
 
-- **Windows**：运行 `OpenTwainPrint-win-x64-*-setup.exe` 的 `/VERYSILENT` 安装，目标仍是 `%LOCALAPPDATA%\OpenTwainPrint\app`。
-- **macOS**：解压 zip 后跑包内 `install-autostart-mac.sh`（会自动识别是否 headless）。
+- **Windows** 使用对应的完整或 Headless 安装程序静默升级。
+- **macOS** 拖拽版从 DMG 校验应用签名和版本后部署新 Agent。旧目录版和 Headless 使用 ZIP 及包内登录脚本。
 - **限制**：进行中的扫描/打印任务会阻止检查与安装；Release 资产缺哈希或校验失败时不会安装；Linux 发行包仅可检查/手动下载，不支持一键覆盖。
 
-没有 `v*` 标签时检查会显示「还没有正式发行包」——这是预期行为。发版时别忘了推 `v*` 标签并等 Release 工作流挂上资产；步骤写在 [building.md · 打 `v*` Release](building.md#打-v-release应用内升级的前提)。本地 `pnpm package:*` 打出的包**不会**被已装客户端检到。
+本地构建和 CI 测试包不会出现在应用内更新列表中。开发者可查阅[发版流程](building.md#打-v-release应用内升级的前提)。
